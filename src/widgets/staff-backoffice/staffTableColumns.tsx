@@ -7,7 +7,6 @@ import {
   Users,
   CheckCircle2,
   AlertTriangle,
-  XCircle,
   FileScan,
   Sparkles,
 } from 'lucide-react';
@@ -415,18 +414,23 @@ export function buildCollectiveTableColumns(params: {
       key: 'aiPreliminary',
       header: 'Đánh giá sơ bộ (AI / OCR)',
       renderCell: (app) => {
-        const count =
-          (app.tt01?.evidenceFiles?.length || 0) +
-          (app.tt02?.evidenceFiles?.length || 0) +
-          (app.tt03?.evidenceFiles?.length || 0) +
-          (app.tt04?.evidenceFiles?.length || 0);
+        const countValid = (files?: Array<any>) =>
+          (files || []).filter(
+            (f) => f && typeof (f.name || f.fileName || f.url || f.id) === 'string' && String(f.name || f.fileName || f.url || f.id).trim().length > 0
+          ).length;
+        const c1 = countValid(app.tt01?.evidenceFiles);
+        const c2 = countValid(app.tt02?.evidenceFiles);
+        const c3 = countValid(app.tt03?.evidenceFiles);
+        const c4 = countValid(app.tt04?.evidenceFiles);
+        const count = c1 + c2 + c3 + c4;
+        const metTtCount = [c1, c2, c3, c4].filter((n) => n > 0).length;
         const isPendingSupplement = app.status === 'city_supplement_pending';
-        if (count < 4) {
+        if (metTtCount < 4) {
           return (
             <div className="space-y-1">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[11px] font-bold bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]">
-                <XCircle size={11.5} className="shrink-0" />
-                <span>AI: Chưa đạt sơ bộ</span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[11px] font-bold bg-[#FEF6EB] text-[#B45309] border border-[#FADDB6]">
+                <AlertTriangle size={11.5} className="shrink-0" />
+                <span>AI: Cần kiểm tra ({metTtCount}/4 TT)</span>
               </span>
               <div className="text-[10.5px] text-[#526B7C]">
                 OCR: Thiếu tệp minh chứng tiêu chuẩn TT01–TT04

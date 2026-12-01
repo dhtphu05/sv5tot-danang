@@ -1,7 +1,7 @@
 {
   "baselineName": "5TOT_DANANG_GOLDEN_FRONTEND_S487A_R3",
   "version": "2.0.0",
-  "createdAt": "2026-12-01T03:53:01.440Z",
+  "createdAt": "2026-12-01T04:00:55.808Z",
   "totalProtectedFiles": 536,
   "files": [
     {
@@ -2641,8 +2641,8 @@
     },
     {
       "path": "src/widgets/staff-backoffice/staffTableColumns.tsx",
-      "sizeBytes": 26298,
-      "sha256": "409ed8baa3b80f52d68be25f77e8aabdd3949058509daf6c8875592ffa5881fe"
+      "sizeBytes": 26680,
+      "sha256": "a8933c22fd3a085b634ae3d59d37ee43b17c750f0b1829da2fc129f212cde51f"
     },
     {
       "path": "src/widgets/student-application/StudentApplicationBodySection.tsx",
