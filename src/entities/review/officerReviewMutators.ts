@@ -23,6 +23,7 @@ import {
   StaffItemReviewStatus,
 } from '../../staff/reviewTypes';
 import {
+  evaluateCriterionAssessment,
   getDeclarationsForRequirement,
   getScopeKey,
 } from '../../staff/reviewSelectors';
@@ -656,7 +657,8 @@ export function buildCompleteCriterionMutation(
 export function buildCompleteApplicationMutation(
   prevWs: ApplicationReviewWorkspaceState,
   currentUser: StaffUser,
-  isSchoolStage: boolean
+  isSchoolStage: boolean,
+  studentApp?: StudentApplicationData
 ): OfficerWorkspaceMutationResult {
   const now = new Date();
   const nowStr = `${now.getDate().toString().padStart(2, '0')}/${(
@@ -687,10 +689,16 @@ export function buildCompleteApplicationMutation(
       const hasFailScope = Object.values(prevWs.scopeRecords || {}).some(
         (r) => r.criterionId === cid && r.status === 'unsuitable'
       );
+      const assessedReadiness = studentApp
+        ? evaluateCriterionAssessment(prevWs, cid, studentApp).eligibilityResult
+        : undefined;
+      const derivedPass = studentApp
+        ? !hasFailScope && assessedReadiness === 'pass'
+        : !hasFailScope;
       nextConclusions[cid] = {
         criterionId: cid,
         stage,
-        conclusion: hasFailScope ? 'fail' : 'pass',
+        conclusion: derivedPass ? 'pass' : 'fail',
         actorId: currentUser.id,
         actorName: currentUser.fullName,
         actorRole: currentUser.roleLabel,

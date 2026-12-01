@@ -80,6 +80,11 @@ import {
   StaffApplicationQueueRouteView,
 } from '../../../widgets/staff-backoffice/StaffQueueAndUtilityViews';
 import { isBackendMode } from '../../../shared/config/executionMode';
+import {
+  subscribeCopilotOcrUpdates,
+  triggerEvidenceOcr,
+  getExactEvidenceOcrResult,
+} from '../../../shared/api/copilotApi';
 
 export interface StaffBackofficeViewsProps {
   currentUser: StaffUser;
@@ -336,12 +341,66 @@ export const StaffBackofficeViews: React.FC<StaffBackofficeViewsProps> = ({
     'all' | 'individual' | 'collective'
   >('all');
   const [, setCollectiveTick] = useState(0);
+  const [ocrTick, setOcrTick] = useState(0);
 
   React.useEffect(() => {
     return subscribeToCollectiveStore(() => {
       setCollectiveTick((t) => t + 1);
     });
   }, []);
+
+  React.useEffect(() => {
+    return subscribeCopilotOcrUpdates(() => {
+      setOcrTick((t) => t + 1);
+    });
+  }, []);
+
+  React.useEffect(() => {
+    if (!isBackendMode()) return;
+    let cancelled = false;
+    const tasks: Promise<any>[] = [];
+    for (const app of applications) {
+      const studentApp = (app as any).studentApplication;
+      if (!studentApp?.criteria) continue;
+      for (const crit of studentApp.criteria) {
+        const reqs =
+          Array.isArray(crit.groups) && crit.groups.length > 0
+            ? crit.groups.flatMap((g: any) => g.requirements || [])
+            : crit.requirements || [];
+        for (const req of reqs) {
+          for (const decl of req.declarations || []) {
+            for (const ev of decl.evidenceFiles || []) {
+              const cached = getExactEvidenceOcrResult(ev.id);
+              if (cached && cached.aiSource === 'openai') continue;
+              tasks.push(
+                triggerEvidenceOcr(
+                  {
+                    evidenceId: ev.id,
+                    fileName: ev.name,
+                    mimeType: ev.fileType,
+                    fileUrl: ev.url,
+                    studentFullName: app.student?.fullName,
+                    studentCode: app.student?.studentCode,
+                    schoolName: app.institution?.officialName,
+                    criterionId: crit.id,
+                    requirementTitle: req.title,
+                    declaredValue: decl.value,
+                  },
+                  false
+                )
+              );
+            }
+          }
+        }
+      }
+    }
+    if (tasks.length > 0 && !cancelled) {
+      void Promise.allSettled(tasks);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [applications]);
 
   const isOfficer = currentUser.primaryRole === 'CITY_OFFICER';
   const isManager = currentUser.primaryRole === 'CITY_MANAGER';
@@ -547,15 +606,14 @@ export const StaffBackofficeViews: React.FC<StaffBackofficeViewsProps> = ({
     [isManager, currentUser, onSelectRoute]
   );
 
-  const applicationTableColumns = useMemo(
-    () =>
-      buildIndividualApplicationTableColumns({
-        isManager,
-        onAssignOfficer,
-        onOpenApplicationReview,
-      }),
-    [isManager, onAssignOfficer, onOpenApplicationReview]
-  );
+  const applicationTableColumns = useMemo(() => {
+    void ocrTick;
+    return buildIndividualApplicationTableColumns({
+      isManager,
+      onAssignOfficer,
+      onOpenApplicationReview,
+    });
+  }, [isManager, onAssignOfficer, onOpenApplicationReview, ocrTick]);
 
   const activeSeasonLabel = currentSeason
     ? `Năm học ${currentSeason.schoolYear}`

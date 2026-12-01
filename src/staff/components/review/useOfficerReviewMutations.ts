@@ -446,7 +446,7 @@ export function useOfficerReviewMutations({
   const handleConfirmCompleteApplicationReview = useCallback((): boolean => {
     if (!effectiveCanMutate || !isCompletionAllowed) return false;
     onMutateWorkspaceState((prevWs) =>
-      buildCompleteApplicationMutation(prevWs, currentUser, isSchoolStage)
+      buildCompleteApplicationMutation(prevWs, currentUser, isSchoolStage, studentApp)
     );
     showToast(
       isSchoolStage
@@ -458,6 +458,7 @@ export function useOfficerReviewMutations({
     effectiveCanMutate,
     isCompletionAllowed,
     isSchoolStage,
+    studentApp,
     onMutateWorkspaceState,
     currentUser,
     showToast,

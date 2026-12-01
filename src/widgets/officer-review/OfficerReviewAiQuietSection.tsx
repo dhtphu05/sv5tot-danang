@@ -49,6 +49,13 @@ export const OfficerReviewAiQuietSection: React.FC<
 }) => {
   const [isExpanded, setIsExpanded] = useState<boolean>(true);
 
+  const passedCritCount =
+    typeof verdict.consistentCriteriaCount === 'number'
+      ? verdict.consistentCriteriaCount
+      : Object.values(verdict.criteriaAssessments || {}).filter(
+          (a: any) => a?.status === 'meets' || a?.verdict === 'preliminary_meets'
+        ).length;
+
   const verdictTone =
     verdict.verdict === 'preliminary_meets'
       ? {
@@ -62,7 +69,7 @@ export const OfficerReviewAiQuietSection: React.FC<
           text: '#B45309',
           bg: '#FEF6EB',
           border: '#FADDB6',
-          label: 'Cần kiểm tra thêm minh chứng',
+          label: `Cần kiểm tra thêm (${passedCritCount}/5 Đạt sơ bộ)`,
           Icon: AlertTriangle,
         };
 

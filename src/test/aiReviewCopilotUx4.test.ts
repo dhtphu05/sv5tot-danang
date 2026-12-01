@@ -18,6 +18,9 @@ import {
 import { INITIAL_STUDENT_APPLICATION } from '../demo/fixtures/initialStudentApplication';
 import { AiFinding, ReviewerAiFeedback } from '../features/ai-review-copilot/copilotTypes';
 import { composeVirtualAiReviewReport } from '../features/ai-review-copilot/reportComposer';
+import { deriveRowAiPreliminarySummary } from '../widgets/staff-backoffice/staffTableColumns';
+import { evaluateCriterionAssessment } from '../staff/reviewSelectors';
+import { getScopeKey } from '../staff/reviewSelectors';
 
 describe('5TOT ĐHĐN — AI-UX4 Preliminary Review Intelligence Suite', () => {
   // Test 1: PRELIMINARY_VERDICT_META linguistic and visual compliance
@@ -713,5 +716,89 @@ describe('5TOT ĐHĐN — AI-UX4 Preliminary Review Intelligence Suite', () => {
     );
 
     assert.equal(assessment.verdict, 'insufficient_evidence');
+  });
+
+  // Test 25: Table row AI summary reads nested studentApplication and never shows 5/5 when holistic/OCR fails
+  it('25. Table deriveRowAiPreliminarySummary reads nested studentApplication and flags incomplete criteria instead of showing 5/5 Đạt sơ bộ', () => {
+    const appWithoutSub = JSON.parse(JSON.stringify(INITIAL_STUDENT_APPLICATION));
+    // Strip ethics supplement declarations & reduce volunteer to 2 days
+    const eth = appWithoutSub.criteria.find((c: any) => c.id === 'ethics');
+    if (eth?.groups) {
+      const supp = eth.groups.find((g: any) => g.id === 'ethics-supplement');
+      if (supp) {
+        supp.requirements.forEach((r: any) => {
+          r.declarations = [];
+        });
+      }
+    }
+
+    const staffRecord: any = {
+      applicationId: 'APP-2026-DN-416240015',
+      student: { fullName: 'Dương Nguyễn Khánh Huyền', studentCode: '416240015' },
+      institution: { id: 'inst-ufl', officialName: 'Trường Đại học Ngoại ngữ - ĐHĐN' },
+      workflowStatus: 'review_completed',
+      totalDeclarations: 13,
+      totalEvidence: 13,
+      criteriaReview: [
+        { criterionId: 'ethics', status: 'reviewed', declaredCount: 2, evidenceCount: 2 },
+        { criterionId: 'academic', status: 'reviewed', declaredCount: 3, evidenceCount: 3 },
+        { criterionId: 'physical', status: 'reviewed', declaredCount: 2, evidenceCount: 2 },
+        { criterionId: 'volunteer', status: 'reviewed', declaredCount: 3, evidenceCount: 3 },
+        { criterionId: 'integration', status: 'reviewed', declaredCount: 3, evidenceCount: 3 },
+      ],
+      studentApplication: appWithoutSub,
+    };
+
+    const tableSummary = deriveRowAiPreliminarySummary(staffRecord);
+    assert.equal(tableSummary.overallStatus, 'needs_check');
+    assert.ok(tableSummary.passedCount < 5);
+    assert.match(tableSummary.badgeLabel, /AI: Cần kiểm tra \(\d\/5 Đạt\)/);
+    assert.equal(tableSummary.criteriaChips[0].aiStatus, 'needs_check'); // ĐĐ must be needs_check
+  });
+
+  // Test 26: Incomplete AT_LEAST_N group prevents automatic criterion completion
+  it('26. Criterion with missing AT_LEAST_N sub-criteria never auto-marks reviewProgress as completed', () => {
+    const appWithoutEthicsSupp = JSON.parse(JSON.stringify(INITIAL_STUDENT_APPLICATION));
+    const eth = appWithoutEthicsSupp.criteria.find((c: any) => c.id === 'ethics');
+    if (eth?.groups) {
+      const supp = eth.groups.find((g: any) => g.id === 'ethics-supplement');
+      if (supp) {
+        supp.requirements.forEach((r: any) => {
+          r.declarations = [];
+        });
+      }
+    }
+    eth.requirements = eth.groups.flatMap((g: any) => g.requirements || []);
+
+    const ws: any = {
+      applicationId: appWithoutEthicsSupp.applicationId,
+      reviewStage: 'CITY',
+      hasStartedReview: true,
+      scopeRecords: {
+        [getScopeKey('ethics-score', 'decl-drl')]: {
+          scopeKey: getScopeKey('ethics-score', 'decl-drl'),
+          criterionId: 'ethics',
+          requirementId: 'ethics-score',
+          declarationId: 'decl-drl',
+          status: 'suitable',
+        },
+        [getScopeKey('ethics-law', 'decl-law')]: {
+          scopeKey: getScopeKey('ethics-law', 'decl-law'),
+          criterionId: 'ethics',
+          requirementId: 'ethics-law',
+          declarationId: 'decl-law',
+          status: 'suitable',
+        },
+      },
+      criterionConclusions: {},
+      criterionCompletedMap: {},
+      evidenceRecords: {},
+      supplementRequests: [],
+      historyEvents: [],
+    };
+
+    const res = evaluateCriterionAssessment(ws, 'ethics', appWithoutEthicsSupp);
+    assert.notEqual(res.reviewProgress, 'completed');
+    assert.equal(res.eligibilityResult, 'undetermined');
   });
 });

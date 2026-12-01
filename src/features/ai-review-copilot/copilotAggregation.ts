@@ -853,7 +853,7 @@ export function evaluateApplicationPreliminaryVerdict(
       ? 'not_meets'
       : 'insufficient_evidence';
 
-  let headline = `AI đã rà soát thông tin của 5 tiêu chí. Có ${unresolvedCount} vấn đề cần kiểm chứng trước khi đưa ra nhận định sơ bộ đầy đủ.`;
+  let headline = `AI đã rà soát thông tin của 5 tiêu chí (${consistentCount}/5 tiêu chí đạt sơ bộ). Có ${unresolvedCount} vấn đề cần kiểm chứng trước khi đưa ra nhận định sơ bộ đầy đủ.`;
   let detail = 'Nhận định sơ bộ dựa trên đối chiếu kê khai và tệp minh chứng. Cán bộ thẩm định quyết định chính thức.';
 
   if (overallVerdict === 'preliminary_meets') {

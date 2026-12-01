@@ -116,13 +116,18 @@ export function deriveRowAiPreliminarySummary(
     { id: 'integration', name: 'Hội nhập tốt' },
   ];
 
+  const studentAppPayload =
+    (app as any).studentApplication || ((app as any).criteria ? app : null);
+
   const chips: RowAiCriterionChip[] = baseOrder.map(({ id, name }) => {
     const found = app.criteriaReview?.find((c) => c.criterionId === id);
     const shortCode = SHORT_CODES[id];
 
-    // 1. If detailed criteria tree exists on app, evaluate strict holistic conditions
-    if ((app as any).criteria) {
-      const holistic = evaluateCriterionHolisticConditions(id, app);
+    // 1. If detailed criteria tree exists on app (either nested in studentApplication or directly),
+    // evaluate strict holistic + OCR conditions identically to OfficerReviewWorkspace.
+    let holisticPassedReason: string | null = null;
+    if (studentAppPayload?.criteria) {
+      const holistic = evaluateCriterionHolisticConditions(id, studentAppPayload);
       if (holistic.verdict !== 'preliminary_meets') {
         return {
           shortCode,
@@ -131,6 +136,7 @@ export function deriveRowAiPreliminarySummary(
           reason: `AI: Cần kiểm tra thêm (${holistic.headline})`,
         };
       }
+      holisticPassedReason = `AI: Đạt sơ bộ (${holistic.metConditionsCount}/${holistic.totalConditionsCount} điều kiện · Đủ minh chứng hợp lệ)`;
     }
 
     if (!found || found.evidenceCount === 0 || found.declaredCount === 0) {
@@ -193,7 +199,9 @@ export function deriveRowAiPreliminarySummary(
       shortCode,
       name,
       aiStatus: 'passed',
-      reason: `AI: Đạt sơ bộ (${found.evidenceCount} minh chứng khớp kê khai)`,
+      reason:
+        holisticPassedReason ||
+        `AI: Đạt sơ bộ (${found.evidenceCount} minh chứng khớp kê khai)`,
     };
   });
 

@@ -1,7 +1,7 @@
 {
   "baselineName": "5TOT_DANANG_GOLDEN_FRONTEND_S487A_R3",
   "version": "2.0.0",
-  "createdAt": "2026-11-26T11:13:43.637Z",
+  "createdAt": "2026-12-01T03:53:01.440Z",
   "totalProtectedFiles": 536,
   "files": [
     {
@@ -1306,8 +1306,8 @@
     },
     {
       "path": "src/entities/review/officerReviewMutators.ts",
-      "sizeBytes": 32644,
-      "sha256": "cbbcc746fbde65910dbd5b8cb3947bcec5510819a77ae91b1858279915583262"
+      "sizeBytes": 32976,
+      "sha256": "b20d85dd1bb17c2a8bfad967362907fb9bd45383aff8a3237b164c0b99e7f00a"
     },
     {
       "path": "src/entities/review/ui/ReviewNotesCard.tsx",
@@ -1456,8 +1456,8 @@
     },
     {
       "path": "src/features/ai-review-copilot/copilotAggregation.ts",
-      "sizeBytes": 40042,
-      "sha256": "a3586d66ccf47523e940b5b318aa71c45bf4b9b7f9f181b8b2f287372d36ccbe"
+      "sizeBytes": 40092,
+      "sha256": "d3349ca80b064f4b40057733c6b707fcac46047ee4b655915923f7056f9cf5bb"
     },
     {
       "path": "src/features/ai-review-copilot/copilotTypes.ts",
@@ -2066,8 +2066,8 @@
     },
     {
       "path": "src/staff/components/review/OfficerReviewWorkspace.tsx",
-      "sizeBytes": 55334,
-      "sha256": "6906ffb5750d24d1efc74d5cbf8c32611d3a306fe0f0da6d29b2ab17817eb14c"
+      "sizeBytes": 56175,
+      "sha256": "6ce3a364e3eed12e45eac5540a63c5b7cfe2da97fe4bf8f19af02fa6a9086a57"
     },
     {
       "path": "src/staff/components/review/ReviewApplicationHeader.tsx",
@@ -2151,8 +2151,8 @@
     },
     {
       "path": "src/staff/components/review/useOfficerReviewMutations.ts",
-      "sizeBytes": 18781,
-      "sha256": "c2295cfc3defb8e45d7a82c19ef588043fdf1b7d5de20a30a76d8844761eb49a"
+      "sizeBytes": 18809,
+      "sha256": "645b2a4c4824d5e7c55ef2cff271ba0e8856e10a12cf16aee39d163ae694d003"
     },
     {
       "path": "src/staff/components/school/SchoolBackofficeViews.tsx",
@@ -2186,8 +2186,8 @@
     },
     {
       "path": "src/staff/components/views/StaffBackofficeViews.tsx",
-      "sizeBytes": 22799,
-      "sha256": "2b722e0f89bc514c548a84728f3bf5e9114d297613dcf7482251b7f43afed88f"
+      "sizeBytes": 24746,
+      "sha256": "b7734bc30dee403380d81fd9d4a94502bb892ac318dd189d8785f03aca61fad9"
     },
     {
       "path": "src/staff/criteriaProgress.ts",
@@ -2316,8 +2316,8 @@
     },
     {
       "path": "src/staff/reviewSelectors.ts",
-      "sizeBytes": 44065,
-      "sha256": "5681c52515cdc6de274e2a4cfbf4c12d0a68f6c0eda53d9f7109530ccf01314c"
+      "sizeBytes": 44166,
+      "sha256": "6f24223d7a31c3c22806e2f385cc637d3b8e5023a37dbc0f0a6c757e4bcbea46"
     },
     {
       "path": "src/staff/reviewTokens.ts",
@@ -2361,8 +2361,8 @@
     },
     {
       "path": "src/test/aiReviewCopilotUx4.test.ts",
-      "sizeBytes": 27847,
-      "sha256": "73705856eb8c03e2e161071f1464cb8b0f9f53bf17a143c7333995a6681c425e"
+      "sizeBytes": 31792,
+      "sha256": "1f5d5f8f24b3c07cbb15990656c2b67b873d18cf43d340ad222edd597f06ee87"
     },
     {
       "path": "src/test/collectiveCommitteeIntegration.test.ts",
@@ -2566,8 +2566,8 @@
     },
     {
       "path": "src/widgets/officer-review/OfficerReviewAiQuietSection.tsx",
-      "sizeBytes": 11382,
-      "sha256": "932050ef0d49ddc9d73990858892d4b5c9e5a5b2f333387c7f7b2e0861ed5938"
+      "sizeBytes": 11696,
+      "sha256": "d597c58f6dcf007fd614efd88047d0b7791e8ffb35052f647166d487276086dd"
     },
     {
       "path": "src/widgets/officer-review/OfficerReviewBannersAndGuards.tsx",
@@ -2641,8 +2641,8 @@
     },
     {
       "path": "src/widgets/staff-backoffice/staffTableColumns.tsx",
-      "sizeBytes": 25812,
-      "sha256": "eecd62273665ebb6873b2ab9f13b6eec2b24ddc1c64373c2285d87201d56cf7f"
+      "sizeBytes": 26298,
+      "sha256": "409ed8baa3b80f52d68be25f77e8aabdd3949058509daf6c8875592ffa5881fe"
     },
     {
       "path": "src/widgets/student-application/StudentApplicationBodySection.tsx",

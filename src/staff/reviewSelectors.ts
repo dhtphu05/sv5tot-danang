@@ -812,8 +812,10 @@ export function evaluateCriterionAssessment(
     eligibilityResult = derivedReadiness;
   }
 
+  const hasIncompleteGroup = groupAssessments.some((g) => !g.isComplete);
   const isAllItemsReviewed =
     totalItemCount > 0 &&
+    !hasIncompleteGroup &&
     (reviewedItemCount >= totalItemCount || groupAssessments.every((g) => g.isComplete));
 
   let reviewProgress: CriterionReviewProgress = 'not_reviewed';

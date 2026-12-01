@@ -788,7 +788,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
       <div className="w-full bg-white rounded-[6px] px-3.5 py-2.5 border border-[#DFE5EC] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[12.5px]">
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2">
-            <span className="text-[#64748B] font-medium">Tiến độ kết luận:</span>
+            <span className="text-[#64748B] font-medium">Kết luận của cán bộ:</span>
             <span className="font-bold text-[#0F172A] tabular-nums">
               {dossierReview.concludedCriteriaCount}/5 tiêu chí đã kết luận
             </span>
@@ -818,7 +818,20 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-end sm:self-auto">
+        <div className="flex items-center gap-2 flex-wrap self-end sm:self-auto">
+          {!isSchoolStage &&
+            dossierReview.passedCriteriaCount === 5 &&
+            applicationAiVerdict.consistentCriteriaCount < 5 && (
+              <span
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[11.5px] font-bold bg-[#FEF6EB] text-[#B45309] border border-[#FADDB6]"
+                title="AI phát hiện một số tiêu chí chưa đủ điều kiện/minh chứng theo Hướng dẫn số 14-HD/BTK-HSVTP dù cán bộ đã kết luận Đạt trước đó"
+              >
+                <AlertTriangle size={12.5} className="shrink-0 text-[#D97706]" />
+                <span>
+                  AI/OCR đối chiếu: {applicationAiVerdict.consistentCriteriaCount}/5 tiêu chí Đạt sơ bộ
+                </span>
+              </span>
+            )}
           {dossierReview.concludedCriteriaCount === 0 ? (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[12px] font-medium bg-[#F1F5F9] text-[#64748B] border border-[#E2E8F0]">
               <span>{isSchoolStage ? 'Đang xét sơ tuyển' : 'Đang thẩm định'} (chưa có tiêu chí kết luận)</span>
