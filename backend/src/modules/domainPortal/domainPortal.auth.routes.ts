@@ -548,11 +548,14 @@ export function registerAuthPortalRoutes(router: Router, deps: AuthPortalRouteDe
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let dbStudent: any = null;
-    if (!registeredStudent && !isTestStudentAlias) {
+    if (enforceProdAuth || (!registeredStudent && !isTestStudentAlias)) {
       dbStudent = await resolveDbUser();
     }
 
-    if (!registeredStudent && !dbStudent && !seededStudent && !isTestStudentAlias) {
+    if (
+      (enforceProdAuth && !dbStudent?.passwordHash) ||
+      (!registeredStudent && !dbStudent && !seededStudent && !isTestStudentAlias)
+    ) {
       res.status(401).json({
         success: false,
         errorCode: 'INVALID_CREDENTIALS',

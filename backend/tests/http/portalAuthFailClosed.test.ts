@@ -6,6 +6,8 @@ import type { Request, Response } from 'express';
 import { registerAuthPortalRoutes } from '../../src/modules/domainPortal/domainPortal.auth.routes';
 import {
   STAFF_SEED_ACCOUNTS,
+  SEEDED_STUDENTS,
+  portalState,
   requireAllowedRoles,
   requirePortalAuthenticatedMiddleware,
   resetDomainPortalState,
@@ -18,6 +20,7 @@ import { FakeSessionRepository } from '../fakes/fakeSessionRepository';
 
 const seededAdmin = STAFF_SEED_ACCOUNTS.find((account) => account.role === 'ADMIN')!;
 const seededOfficer = STAFF_SEED_ACCOUNTS.find((account) => account.role === 'SCHOOL_OFFICER')!;
+const seededStudent = SEEDED_STUDENTS[0]!;
 const adminSeedPassword = ['MatKhau', '@2026'].join('');
 const officerSeedPassword = ['0901', '1950'].join('');
 const storedPassword = ['StoredOnly', '@Fixture123'].join('');
@@ -45,11 +48,17 @@ async function withAuthServer(
   }
 }
 
-async function login(baseUrl: string, email: string, password?: string, enforce = '1') {
+async function login(
+  baseUrl: string,
+  email: string,
+  password?: string,
+  enforce = '1',
+  preferredTrack: 'STAFF' | 'INDIVIDUAL' = 'STAFF'
+) {
   return fetch(`${baseUrl}/api/v2/portal/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-enforce-production-auth': enforce },
-    body: JSON.stringify({ email, password, preferredTrack: 'STAFF' }),
+    body: JSON.stringify({ email, password, preferredTrack }),
   });
 }
 
@@ -138,6 +147,80 @@ describe('Portal authentication fails closed', () => {
   it('preserves an explicit demo login within the test runtime', async () => {
     await withAuthServer(new FakeIdentityRepository(), async (baseUrl) => {
       assert.equal((await login(baseUrl, seededAdmin.email, undefined, '0')).status, 200);
+    });
+  });
+
+  it('rejects a seeded student login by email or student code when the database user is missing', async () => {
+    const identityRepo = new FakeIdentityRepository();
+    await withAuthServer(identityRepo, async (baseUrl) => {
+      for (const identifier of [seededStudent.email, seededStudent.studentCode]) {
+        const response = await login(baseUrl, identifier, adminSeedPassword, '1', 'INDIVIDUAL');
+        assert.equal(response.status, 401);
+        const body = await response.json() as { errorCode: string; data?: { token?: string } };
+        assert.equal(body.errorCode, 'INVALID_CREDENTIALS');
+        assert.equal(body.data?.token, undefined);
+      }
+      assert.equal(identityRepo.users.size, 0);
+      assert.equal(portalState.sessions.size, 0);
+    });
+  });
+
+  it('rejects a seeded student credential when the database user has no password hash', async () => {
+    const identityRepo = new FakeIdentityRepository();
+    const user = await identityRepo.createStudent({
+      email: seededStudent.email, studentCode: seededStudent.studentCode,
+      fullName: 'Student auth fixture', institutionId: seededStudent.institutionId,
+      passwordHash: await defaultPasswordHasher.hash(storedPassword),
+    });
+    identityRepo.users.set(user.id, { ...user, passwordHash: null });
+    await withAuthServer(identityRepo, async (baseUrl) => {
+      assert.equal((await login(baseUrl, seededStudent.email, adminSeedPassword, '1', 'INDIVIDUAL')).status, 401);
+      assert.equal(portalState.sessions.size, 0);
+    });
+  });
+
+  it('rejects seeded student credentials when database identity lookups fail', async () => {
+    class UnavailableIdentityRepository extends FakeIdentityRepository {
+      override async findByEmail(): Promise<never> { throw new Error('Identity lookup unavailable'); }
+      override async findByStudentCode(): Promise<never> { throw new Error('Identity lookup unavailable'); }
+    }
+    await withAuthServer(new UnavailableIdentityRepository(), async (baseUrl) => {
+      const response = await login(baseUrl, seededStudent.email, adminSeedPassword, '1', 'INDIVIDUAL');
+      assert.equal(response.status, 401);
+      assert.equal(portalState.sessions.size, 0);
+    });
+  });
+
+  it('does not restore a deleted student account from a cached registered-student hash', async () => {
+    await withAuthServer(new FakeIdentityRepository(), async (baseUrl) => {
+      portalState.registeredStudents.set(seededStudent.email, {
+        ...seededStudent, passwordHash: await defaultPasswordHasher.hash(storedPassword),
+      });
+      assert.equal((await login(baseUrl, seededStudent.email, storedPassword, '1', 'INDIVIDUAL')).status, 401);
+      assert.equal(portalState.sessions.size, 0);
+    });
+  });
+
+  it('accepts a student stored hash and rejects the seed fallback for that student', async () => {
+    const identityRepo = new FakeIdentityRepository();
+    await identityRepo.createStudent({
+      email: seededStudent.email, studentCode: seededStudent.studentCode,
+      fullName: 'Student auth fixture', institutionId: seededStudent.institutionId,
+      passwordHash: await defaultPasswordHasher.hash(storedPassword),
+    });
+    await withAuthServer(identityRepo, async (baseUrl) => {
+      assert.equal((await login(baseUrl, seededStudent.email, adminSeedPassword, '1', 'INDIVIDUAL')).status, 401);
+      const response = await login(baseUrl, seededStudent.email, storedPassword, '1', 'INDIVIDUAL');
+      assert.equal(response.status, 200);
+      const body = await response.json() as { data: { token: string; user: { role: string } } };
+      assert.ok(body.data.token);
+      assert.equal(body.data.user.role, 'STUDENT');
+    });
+  });
+
+  it('preserves an explicit seeded student demo login within the test runtime', async () => {
+    await withAuthServer(new FakeIdentityRepository(), async (baseUrl) => {
+      assert.equal((await login(baseUrl, seededStudent.email, undefined, '0', 'INDIVIDUAL')).status, 200);
     });
   });
 });
