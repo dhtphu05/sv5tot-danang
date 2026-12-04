@@ -6,7 +6,7 @@
  * - LEVEL 1 & 2: Two-level Information Architecture & Workspace Bridge (UX4-01 to UX4-03)
  * - RBAC & ROLE ISOLATION: Admin separation from City review & Committee decisions (UX4-04 to UX4-06)
  * - SEASON LIFECYCLE: 7 Canonical season states, single-active rule & guards (UX4-07 to UX4-09)
- * - 3-LEVEL INSTITUTIONS: 8 UDN members mapped to 1 review unit 'unit-udn' (UX4-10 to UX4-14)
+ * - 3-LEVEL INSTITUTIONS: 9 UDN members mapped to 1 review unit 'unit-udn' (UX4-10 to UX4-14)
  * - CRITERIA VERSIONING: Immutable applied versions & draft duplication (UX4-15 to UX4-16)
  * - DUAL TRACK SEPARATION: Individual 05 criteria vs Collective TT01–TT04 (UX4-17 to UX4-20)
  * - STAFF MANAGEMENT & SAFETY: 5 roles, deactivation safety guard against orphaned dossiers (UX4-21 to UX4-23)
@@ -204,18 +204,18 @@ describe('5TOT ĐHĐN — UX-S4 Admin Workspace & Program Navigation Suite', () 
     assert.strictEqual(dut.organizationContext, 'Đại học Đà Nẵng');
   });
 
-  test('UX4-11: All 8 UDN member institutions strictly consolidate to shared unit-udn review unit', () => {
+  test('UX4-11: All 9 UDN member institutions strictly consolidate to shared unit-udn review unit', () => {
     const udnMembers = INITIAL_INSTITUTIONS.filter((i) => i.isUnderUdn);
-    assert.strictEqual(udnMembers.length, 8, 'Must have exactly 8 UDN member institutions');
+    assert.strictEqual(udnMembers.length, 9, 'Must have exactly 9 UDN member institutions');
 
-    const expectedCodes = ['DUT', 'DUE', 'UED', 'UFL', 'UTE', 'VKU', 'VNUK', 'UDCK'];
+    const expectedCodes = ['DUT', 'DUE', 'UED', 'UFL', 'UTE', 'VKU', 'SMP', 'VNUK', 'UDCK'];
     const actualCodes = udnMembers.map((m) => m.code);
     for (const code of expectedCodes) {
       assert.ok(actualCodes.includes(code), `UDN member ${code} must be present`);
     }
 
     const expectedUnitIds = new Set(udnMembers.map((m) => m.schoolReviewUnitId));
-    assert.strictEqual(expectedUnitIds.size, 1, 'All 8 UDN member schools route to shared unit-udn');
+    assert.strictEqual(expectedUnitIds.size, 1, 'All 9 UDN member schools route to shared unit-udn');
     assert.ok(expectedUnitIds.has('unit-udn'));
   });
 
@@ -241,18 +241,18 @@ describe('5TOT ĐHĐN — UX-S4 Admin Workspace & Program Navigation Suite', () 
     assert.strictEqual(dtuOnly.length, 1);
     assert.strictEqual(dtuOnly[0].schoolReviewUnitId, 'unit-dtu');
 
-    // Filter UDN shared review unit ('unit-udn') returns all 8 UDN member institutions
+    // Filter UDN shared review unit ('unit-udn') returns all 9 UDN member institutions
     const udnGroup = filterInstitutions(INITIAL_INSTITUTIONS, '', 'all', 'all', 'unit-udn');
-    assert.strictEqual(udnGroup.length, 8);
+    assert.strictEqual(udnGroup.length, 9);
   });
 
-  test('UX4-14: Invariant: City registry defines 25 active institutions across 18 active review units', () => {
+  test('UX4-14: Invariant: City registry defines 26 active institutions across 18 active review units', () => {
     const udnInstitutions = INITIAL_INSTITUTIONS.filter(
       (i) => i.schoolReviewUnitId === 'unit-udn'
     );
-    assert.strictEqual(udnInstitutions.length, 8);
-    assert.strictEqual(INITIAL_INSTITUTIONS.filter((i) => i.status === 'active').length, 25);
-    assert.strictEqual(INITIAL_INSTITUTIONS.length, 25);
+    assert.strictEqual(udnInstitutions.length, 9);
+    assert.strictEqual(INITIAL_INSTITUTIONS.filter((i) => i.status === 'active').length, 26);
+    assert.strictEqual(INITIAL_INSTITUTIONS.length, 26);
   });
 
   // ===========================================================================
@@ -362,7 +362,7 @@ describe('5TOT ĐHĐN — UX-S4 Admin Workspace & Program Navigation Suite', () 
   });
 
   test('UX4-20: Collective applications do NOT pass through School Review Unit batch forwarding', () => {
-    // Collective applications are evaluated directly at City level; they do not require UDN 8-member 1-batch decision 182
+    // Collective applications are evaluated directly at City level; they do not require UDN 9-member 1-batch decision 182
     const collectiveTrack = CANONICAL_AWARD_PROGRAM.tracks.find(
       (t) => t.code === 'COLLECTIVE'
     );

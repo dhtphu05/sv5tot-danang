@@ -4,7 +4,7 @@
  *
  * Implements Prompt 14 Sections 32–38, 65–68, 94:
  * - Isolated and replaceable data source (never hardcoded inside UI components).
- * - Displays full official Vietnamese institution names across all 31 active training institutions in Da Nang.
+ * - Displays full official Vietnamese institution names for participating training institutions.
  * - Supports accent-insensitive search by full name, partial name, or common keyword.
  * - Does NOT require the Student to know or select parent UDN workspace semantics.
  */
@@ -17,69 +17,74 @@ export interface ParticipatingInstitution {
   searchKeywords: string[];
 }
 
-/**
- * Isolated fixture representing the authoritative registry of all 31 active
- * participating universities, academies, branch campuses, and colleges in Da Nang.
- */
-export const DANANG_INSTITUTION_REGISTRY: ParticipatingInstitution[] = [
-  // 08 Trường / Viện / Phân hiệu thành viên thuộc Đại học Đà Nẵng (định tuyến về unit-udn)
-  {
-    id: 'inst-dut',
-    officialName: 'Trường Đại học Bách khoa - Đại học Đà Nẵng',
-    organizationContext: 'Đại học Đà Nẵng',
-    educationLevelHint: 'Đại học',
-    searchKeywords: ['bach khoa', 'bk', 'dut', 'dhbk', 'ky thuat'],
-  },
+export const UDN_MEMBER_INSTITUTIONS = [
   {
     id: 'inst-due',
+    code: 'DUE',
     officialName: 'Trường Đại học Kinh tế - Đại học Đà Nẵng',
-    organizationContext: 'Đại học Đà Nẵng',
-    educationLevelHint: 'Đại học',
     searchKeywords: ['kinh te', 'due', 'dhkt', 'tai chinh'],
   },
   {
-    id: 'inst-ufl',
-    officialName: 'Trường Đại học Ngoại ngữ - Đại học Đà Nẵng',
-    organizationContext: 'Đại học Đà Nẵng',
-    educationLevelHint: 'Đại học',
-    searchKeywords: ['ngoai ngu', 'ufl', 'dhnn', 'ngon ngu'],
+    id: 'inst-dut',
+    code: 'DUT',
+    officialName: 'Trường Đại học Bách khoa - Đại học Đà Nẵng',
+    searchKeywords: ['bach khoa', 'bk', 'dut', 'dhbk', 'ky thuat'],
   },
   {
     id: 'inst-ued',
+    code: 'UED',
     officialName: 'Trường Đại học Sư phạm - Đại học Đà Nẵng',
-    organizationContext: 'Đại học Đà Nẵng',
-    educationLevelHint: 'Đại học',
     searchKeywords: ['su pham', 'ued', 'dhsp', 'giao duc'],
   },
   {
+    id: 'inst-ufl',
+    code: 'UFL',
+    officialName: 'Trường Đại học Ngoại ngữ - Đại học Đà Nẵng',
+    searchKeywords: ['ngoai ngu', 'ufl', 'ufls', 'dhnn', 'ngon ngu'],
+  },
+  {
     id: 'inst-ute',
+    code: 'UTE',
     officialName: 'Trường Đại học Sư phạm Kỹ thuật - Đại học Đà Nẵng',
-    organizationContext: 'Đại học Đà Nẵng',
-    educationLevelHint: 'Đại học',
     searchKeywords: ['su pham ky thuat', 'spkt', 'ute'],
   },
   {
     id: 'inst-vku',
-    officialName:
+    code: 'VKU',
+    officialName: 'Trường Đại học CNTT & TT Việt - Hàn, Đại học Đà Nẵng',
+    searchKeywords: [
+      'viet han', 'cntt', 'truyen thong', 'vku', 'it',
       'Trường Đại học Công nghệ Thông tin và Truyền thông Việt - Hàn, Đại học Đà Nẵng',
-    organizationContext: 'Đại học Đà Nẵng',
-    educationLevelHint: 'Đại học',
-    searchKeywords: ['viet han', 'cntt', 'truyen thong', 'vku', 'it'],
+    ],
+  },
+  {
+    id: 'inst-smp',
+    code: 'SMP',
+    officialName: 'Trường Y Dược, Đại học Đà Nẵng',
+    searchKeywords: ['y duoc', 'smp', 'truong y duoc', 'khoa y duoc'],
   },
   {
     id: 'inst-vnuk',
+    code: 'VNUK',
     officialName: 'Viện Nghiên cứu và Đào tạo Việt - Anh, Đại học Đà Nẵng',
-    organizationContext: 'Đại học Đà Nẵng',
-    educationLevelHint: 'Đại học',
     searchKeywords: ['viet anh', 'vnuk', 'quoc te'],
   },
   {
     id: 'inst-udck',
+    code: 'UDCK',
     officialName: 'Phân hiệu Đại học Đà Nẵng tại Kon Tum',
-    organizationContext: 'Đại học Đà Nẵng',
-    educationLevelHint: 'Đại học',
     searchKeywords: ['kon tum', 'udck', 'phan hieu kon tum', 'dhdn kon tum'],
   },
+].map((institution) => ({
+  ...institution,
+  organizationContext: 'Đại học Đà Nẵng',
+  educationLevelHint: 'Đại học' as const,
+})) satisfies Array<ParticipatingInstitution & { code: string }>;
+
+export const UDN_MEMBER_INSTITUTION_IDS = UDN_MEMBER_INSTITUTIONS.map(({ id }) => id);
+
+export const DANANG_INSTITUTION_REGISTRY: ParticipatingInstitution[] = [
+  ...UDN_MEMBER_INSTITUTIONS,
 
   // 17 Trường Đại học, Học viện, Phân hiệu và Cao đẳng độc lập thuộc danh sách chính thức
   {
@@ -217,6 +222,40 @@ export function normalizeVietnameseText(input: string): string {
     .trim();
 }
 
+export function normalizeTrainingInstitutionId(id: string): string {
+  return id === 'inst-ufls' ? 'inst-ufl' : id;
+}
+
+export function findParticipatingInstitutionById(id: string): ParticipatingInstitution | undefined {
+  const canonicalId = normalizeTrainingInstitutionId(id);
+  return DANANG_INSTITUTION_REGISTRY.find((institution) => institution.id === canonicalId);
+}
+
+export const DEFAULT_TRAINING_INSTITUTION = findParticipatingInstitutionById('inst-dut')!;
+
+function normalizeInstitutionName(name: string): string {
+  return normalizeVietnameseText(name).replace(/[-–—,]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export function findParticipatingInstitutionByName(name: string): ParticipatingInstitution | undefined {
+  const query = normalizeInstitutionName(name);
+  if (!query) return undefined;
+
+  let bestMatch: ParticipatingInstitution | undefined;
+  let bestLength = 0;
+  for (const institution of DANANG_INSTITUTION_REGISTRY) {
+    for (const nameOrKeyword of [institution.officialName, ...institution.searchKeywords]) {
+      const normalizedName = normalizeInstitutionName(nameOrKeyword);
+      if (query === normalizedName) return institution;
+      if (normalizedName.length >= 4 && normalizedName.length > bestLength && query.includes(normalizedName)) {
+        bestMatch = institution;
+        bestLength = normalizedName.length;
+      }
+    }
+  }
+  return bestMatch;
+}
+
 /**
  * Filters a list of participating institutions using Vietnamese accent-insensitive
  * matching across officialName, organizationContext, and common searchKeywords.
@@ -228,23 +267,19 @@ export function filterInstitutionsByQuery(
   const trimmed = rawQuery.trim();
   if (!trimmed) return institutions;
 
-  const normalizedQuery = normalizeVietnameseText(trimmed);
-  const rawLower = trimmed.toLowerCase();
+  const normalizedQuery = normalizeInstitutionName(trimmed);
 
   return institutions.filter((item) => {
-    const rawMatch = item.officialName.toLowerCase().includes(rawLower);
-    if (rawMatch) return true;
-
-    const normOfficial = normalizeVietnameseText(item.officialName);
+    const normOfficial = normalizeInstitutionName(item.officialName);
     if (normOfficial.includes(normalizedQuery)) return true;
 
     const normContext = item.organizationContext
-      ? normalizeVietnameseText(item.organizationContext)
+      ? normalizeInstitutionName(item.organizationContext)
       : '';
     if (normContext.includes(normalizedQuery)) return true;
 
     return item.searchKeywords.some((kw) =>
-      normalizeVietnameseText(kw).includes(normalizedQuery)
+      normalizeInstitutionName(kw).includes(normalizedQuery)
     );
   });
 }
@@ -265,12 +300,3 @@ export async function fetchParticipatingInstitutions(options?: {
   }
   return [...DANANG_INSTITUTION_REGISTRY];
 }
-
-/**
- * Filtered list of 08 member universities and institutes in Da Nang
- * officially belonging to Đại học Đà Nẵng.
- */
-export const UDN_MEMBER_INSTITUTIONS: ParticipatingInstitution[] =
-  DANANG_INSTITUTION_REGISTRY.filter(
-    (item) => item.organizationContext === 'Đại học Đà Nẵng'
-  );

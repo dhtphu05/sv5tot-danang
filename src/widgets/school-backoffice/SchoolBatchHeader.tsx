@@ -5,6 +5,7 @@
 
 import React from 'react';
 import { Building2, ArrowRight, CheckCircle2, AlertCircle, X, Check } from 'lucide-react';
+import { UDN_MEMBER_INSTITUTION_IDS } from '../../demo/fixtures/institutionRegistry';
 import { StaffRouteId } from '../../staff/types';
 import { Button } from '../../components/buttons/Button';
 
@@ -50,7 +51,7 @@ export const SchoolBatchHeader: React.FC<SchoolBatchHeaderProps> = ({
               <>
                 <span>·</span>
                 <span className="text-[#0B64A0] font-medium">
-                  Đại diện 08 trường thành viên
+                  Đại diện {UDN_MEMBER_INSTITUTION_IDS.length} cơ sở thành viên
                 </span>
               </>
             )}

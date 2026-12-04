@@ -31,7 +31,7 @@ describe('Backend V2: Institution Domain Service Unit Tests', () => {
 
     const byId = await service.getInstitutionById('inst-due');
     assert.equal(byId.code, 'DUE');
-    assert.equal(byId.shortName, 'DUE');
+    assert.equal(byId.officialName, 'Trường Đại học Kinh tế - Đại học Đà Nẵng');
   });
 
   it('performs accent-insensitive search and keyword matching', async () => {
@@ -48,9 +48,28 @@ describe('Backend V2: Institution Domain Service Unit Tests', () => {
     assert.ok(searchDue.data.some((i) => i.code === 'DUE'));
   });
 
+  it('returns the canonical institution for the legacy Ngoại ngữ ID', async () => {
+    const institution = await service.getInstitutionById('inst-ufls');
+    assert.equal(institution.id, 'inst-ufl');
+  });
+
+  it('applies administrative writes to the physical Ngoại ngữ ID without redirecting', async () => {
+    await assert.rejects(service.setInstitutionStatus('inst-ufls', false), { status: 404 });
+    await fakeRepo.create({
+      code: 'UFLS',
+      shortName: 'UFLS',
+      officialName: 'Trường Ngoại ngữ cũ',
+      group: 'UD_MEMBER_UNIVERSITY',
+    });
+    const changed = await service.setInstitutionStatus('inst-ufls', false);
+    assert.equal(changed.id, 'inst-ufls');
+    assert.equal(changed.isActive, false);
+    assert.equal((await fakeRepo.findById('inst-ufl'))?.isActive, true);
+  });
+
   it('filters by institution group (UD_MEMBER_UNIVERSITY vs AFFILIATED_UNIVERSITY)', async () => {
     const udMembers = await service.getInstitutions({ group: 'UD_MEMBER_UNIVERSITY' });
-    assert.ok(udMembers.data.length >= 7);
+    assert.deepEqual(udMembers.data.map(({ code }) => code), ['DUE', 'DUT', 'UED', 'UFL', 'UTE', 'VKU', 'SMP', 'VNUK', 'UDCK']);
     assert.ok(udMembers.data.every((i) => i.group === 'UD_MEMBER_UNIVERSITY'));
 
     const affiliated = await service.getInstitutions({ group: 'AFFILIATED_UNIVERSITY' });

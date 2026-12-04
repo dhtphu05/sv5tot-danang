@@ -6,7 +6,7 @@
  * Implements Student-Account Collective Application Initialization:
  * - Allows any authenticated student to initialize a Collective SV5T application directly inside their account.
  * - Pre-fills institution, faculty, class/chi hội, and contact phone from the student's profile.
- * - Automatically resolves the corresponding School Review Unit (routing 08 UDN schools to unit-udn and 23 standalone schools 1:1).
+ * - Automatically resolves the corresponding School Review Unit (routing the nine UDN institutions to unit-udn).
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
@@ -21,7 +21,11 @@ import {
   resolveSchoolReviewUnit,
   SchoolReviewUnitId,
 } from '../../staff/schoolReviewTypes';
-import { DANANG_INSTITUTION_REGISTRY } from '../../demo/fixtures/institutionRegistry';
+import {
+  DANANG_INSTITUTION_REGISTRY,
+  DEFAULT_TRAINING_INSTITUTION,
+  findParticipatingInstitutionById,
+} from '../../demo/fixtures/institutionRegistry';
 import { resolveInstitutionFromUniversity } from '../../demo/fixtures/studentApplication';
 import { getAllCollectiveApplications } from '../../staff/collectiveStore';
 import { isBackendMode } from '../../shared/config/executionMode';
@@ -76,15 +80,15 @@ export const CreateCollectiveModal: React.FC<CreateCollectiveModalProps> = ({
 }) => {
   const defaultResolvedInstitution = useMemo(() => {
     if (initialInstitutionId) {
-      const matched = DANANG_INSTITUTION_REGISTRY.find((i) => i.id === initialInstitutionId);
+      const matched = findParticipatingInstitutionById(initialInstitutionId);
       if (matched) return matched;
     }
     if (initialUniversity) {
       const resolved = resolveInstitutionFromUniversity(initialUniversity);
-      const matched = DANANG_INSTITUTION_REGISTRY.find((i) => i.id === resolved.institutionId);
+      const matched = findParticipatingInstitutionById(resolved.institutionId);
       if (matched) return matched;
     }
-    return DANANG_INSTITUTION_REGISTRY[0];
+    return DEFAULT_TRAINING_INSTITUTION;
   }, [initialInstitutionId, initialUniversity]);
 
   const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>(
@@ -121,7 +125,7 @@ export const CreateCollectiveModal: React.FC<CreateCollectiveModalProps> = ({
 
   const selectedInstitution = useMemo(() => {
     return (
-      DANANG_INSTITUTION_REGISTRY.find((i) => i.id === selectedInstitutionId) ||
+      findParticipatingInstitutionById(selectedInstitutionId) ||
       defaultResolvedInstitution
     );
   }, [selectedInstitutionId, defaultResolvedInstitution]);

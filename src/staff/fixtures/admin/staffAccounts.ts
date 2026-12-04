@@ -85,7 +85,7 @@ export const INITIAL_STAFF_ACCOUNTS: StaffAccount[] = [
     lastActiveAt: 'Vừa xong · Hôm nay',
     createdAt: '01/07/2026',
     phone: '0905 111 222',
-    notes: 'Tài khoản xét duyệt cấp trường của Hội đồng Sơ tuyển Đại học Đà Nẵng (08 trường/viện thành viên).',
+    notes: 'Tài khoản xét duyệt cấp trường của Hội đồng Sơ tuyển Đại học Đà Nẵng (các cơ sở thành viên).',
   },
   ...INITIAL_INSTITUTIONS.filter((inst) => !inst.isUnderUdn && inst.status === 'active').map(
     (inst): StaffAccount => ({

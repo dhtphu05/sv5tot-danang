@@ -119,9 +119,10 @@ describe('5TOT Đà Nẵng — LEAN-4 Production Lean School Review Suite (SF01�
       ['inst-vku', 'unit-udn'],
       ['inst-vnuk', 'unit-udn'],
       ['inst-smp', 'unit-udn'],
+      ['inst-udck', 'unit-udn'],
     ];
 
-    test('SF01: All 8 UDN member institutions resolve strictly to shared unit-udn hub', () => {
+    test('SF01: All 9 UDN member institutions resolve strictly to shared unit-udn hub', () => {
       for (const [instId, expectedUnitId] of udnMemberPairs) {
         const app = createMockSchoolApp({
           institution: { id: instId, officialName: `Đơn vị ${instId}` },
@@ -142,7 +143,7 @@ describe('5TOT Đà Nẵng — LEAN-4 Production Lean School Review Suite (SF01�
       assert.equal(isApplicationInSchoolScope(DTU_OFFICER, appDtu), true);
     });
 
-    test('SF03: UDN School Officer retrieves applications strictly in unit-udn scope across all 8 UDN schools', () => {
+    test('SF03: UDN School Officer retrieves applications strictly in unit-udn scope across all 9 UDN schools', () => {
       const mixedApps: StaffApplicationRecord[] = [
         ...udnMemberPairs.map(([instId, unitId], idx) =>
           createMockSchoolApp({
@@ -159,7 +160,7 @@ describe('5TOT Đà Nẵng — LEAN-4 Production Lean School Review Suite (SF01�
       ];
 
       const udnScoped = getApplicationsForSchoolOfficer(mixedApps, UDN_OFFICER);
-      assert.equal(udnScoped.length, 8);
+      assert.equal(udnScoped.length, 9);
       assert.ok(udnScoped.some((a) => a.institution.id === 'inst-dut'));
       assert.ok(udnScoped.some((a) => a.institution.id === 'inst-due'));
       assert.ok(!udnScoped.some((a) => a.institution.id === 'inst-dtu'));
@@ -208,7 +209,7 @@ describe('5TOT Đà Nẵng — LEAN-4 Production Lean School Review Suite (SF01�
       const udnConfig = AUTHORITATIVE_SCHOOL_REVIEW_UNITS.find((u) => u.id === 'unit-udn');
       assert.ok(udnConfig);
       assert.equal(udnConfig.code, 'UDN');
-      assert.equal(udnConfig.memberInstitutionIds.length, 8);
+      assert.equal(udnConfig.memberInstitutionIds.length, 9);
     });
 
     test('SF08: Non-school role (e.g. CITY_OFFICER) cannot review school applications', () => {

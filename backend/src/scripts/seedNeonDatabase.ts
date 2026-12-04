@@ -1,6 +1,6 @@
 /**
  * 5TOT Đà Nẵng — Authoritative Neon PostgreSQL Seed Script (Production Ready)
- * Seeds all Da Nang Institutions (08 UDN member schools + 23 standalone universities/colleges + 1 suspended),
+ * Seeds all Da Nang Institutions (09 UDN member institutions and standalone institutions),
  * School Review Units (shared `unit-udn` + 23 standalone units), Active Season (2025-2026),
  * Criteria Definitions, Collective Units, and Multi-School Accounts.
  */
@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { dbManager } from '../shared/database/prismaClient';
 import { defaultPasswordHasher } from '../modules/auth/passwordHasher';
 import { FACULTIES_SEED_2026 } from './seedFaculties2026';
+import { UDN_MEMBER_INSTITUTIONS } from '../modules/institutions/udnMemberInstitutions';
 import {
   CloudflareR2StorageClient,
   verifyEvidenceMagicBytes,
@@ -71,71 +72,11 @@ const INSTITUTIONS_SEED: {
     group: 'UD_MEMBER_UNIVERSITY',
     hasStudentAssoc: true,
   },
-  // 08 UDN Member Institutions / Units in Da Nang
-  {
-    id: 'inst-dut',
-    code: 'DUT',
-    officialName: 'Trường Đại học Bách khoa – Đại học Đà Nẵng',
-    shortName: 'ĐH Bách khoa - ĐHĐN',
-    group: 'UD_MEMBER_UNIVERSITY',
+  ...UDN_MEMBER_INSTITUTIONS.map(({ id, code, officialName, shortName }) => ({
+    id, code, officialName, shortName,
+    group: 'UD_MEMBER_UNIVERSITY' as const,
     hasStudentAssoc: true,
-  },
-  {
-    id: 'inst-due',
-    code: 'DUE',
-    officialName: 'Trường Đại học Kinh tế – Đại học Đà Nẵng',
-    shortName: 'ĐH Kinh tế - ĐHĐN',
-    group: 'UD_MEMBER_UNIVERSITY',
-    hasStudentAssoc: true,
-  },
-  {
-    id: 'inst-ued',
-    code: 'UED',
-    officialName: 'Trường Đại học Sư phạm – Đại học Đà Nẵng',
-    shortName: 'ĐH Sư phạm - ĐHĐN',
-    group: 'UD_MEMBER_UNIVERSITY',
-    hasStudentAssoc: true,
-  },
-  {
-    id: 'inst-ufl',
-    code: 'UFL',
-    officialName: 'Trường Đại học Ngoại ngữ – Đại học Đà Nẵng',
-    shortName: 'ĐH Ngoại ngữ - ĐHĐN',
-    group: 'UD_MEMBER_UNIVERSITY',
-    hasStudentAssoc: true,
-  },
-  {
-    id: 'inst-ute',
-    code: 'UTE',
-    officialName: 'Trường Đại học Sư phạm Kỹ thuật – Đại học Đà Nẵng',
-    shortName: 'ĐH Sư phạm Kỹ thuật - ĐHĐN',
-    group: 'UD_MEMBER_UNIVERSITY',
-    hasStudentAssoc: true,
-  },
-  {
-    id: 'inst-vku',
-    code: 'VKU',
-    officialName: 'Trường Đại học Công nghệ Thông tin và Truyền thông Việt – Hàn – Đại học Đà Nẵng',
-    shortName: 'ĐH CNTT & TT Việt - Hàn',
-    group: 'UD_MEMBER_UNIVERSITY',
-    hasStudentAssoc: true,
-  },
-  {
-    id: 'inst-vnuk',
-    code: 'VNUK',
-    officialName: 'Viện Nghiên cứu và Đào tạo Việt – Anh – Đại học Đà Nẵng',
-    shortName: 'Viện NC&ĐT Việt - Anh',
-    group: 'UD_MEMBER_UNIVERSITY',
-    hasStudentAssoc: true,
-  },
-  {
-    id: 'inst-udck',
-    code: 'UDCK',
-    officialName: 'Phân hiệu Đại học Đà Nẵng tại Kon Tum',
-    shortName: 'Phân hiệu ĐHĐN tại Kon Tum',
-    group: 'UD_MEMBER_UNIVERSITY',
-    hasStudentAssoc: true,
-  },
+  })),
   // 17 Trường Đại học, Học viện, Cao đẳng độc lập theo danh sách chính thức
   {
     id: 'inst-dtu',
@@ -289,7 +230,7 @@ const SCHOOL_REVIEW_UNITS_SEED: {
     institutionId: 'inst-udn',
     code: 'SRU-UDN',
     officialName: 'Đại học Đà Nẵng',
-    shortName: 'ĐH Đà Nẵng (08 trường thành viên)',
+    shortName: 'ĐH Đà Nẵng (09 cơ sở thành viên)',
     unitType: 'BAN_THU_KY',
   },
   ...INSTITUTIONS_SEED.filter(

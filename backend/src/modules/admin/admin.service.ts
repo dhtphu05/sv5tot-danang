@@ -276,7 +276,7 @@ export class AdminService {
         passed: mappingCheck.valid,
         severity: 'BLOCKING',
         detailVi: mappingCheck.valid
-          ? `Tất cả trường đang hoạt động đã được phân tuyến hợp lệ (8 trường thành viên ĐHĐN thuộc unit-udn).`
+          ? `Tất cả trường đang hoạt động đã được phân tuyến hợp lệ (${mappingCheck.udnMemberInstitutionIds.length} cơ sở thành viên ĐHĐN thuộc unit-udn).`
           : mappingCheck.errors[0],
         actionRoute: '/staff/admin/institutions',
       },

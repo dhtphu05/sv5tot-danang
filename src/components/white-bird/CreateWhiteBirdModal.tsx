@@ -22,7 +22,11 @@ import {
   resolveSchoolReviewUnit,
   SchoolReviewUnitId,
 } from '../../staff/schoolReviewTypes';
-import { DANANG_INSTITUTION_REGISTRY } from '../../demo/fixtures/institutionRegistry';
+import {
+  DANANG_INSTITUTION_REGISTRY,
+  DEFAULT_TRAINING_INSTITUTION,
+  findParticipatingInstitutionById,
+} from '../../demo/fixtures/institutionRegistry';
 import { resolveInstitutionFromUniversity } from '../../demo/fixtures/studentApplication';
 import { Button } from '../buttons/Button';
 import { Input } from '../forms/Input';
@@ -98,15 +102,15 @@ export const CreateWhiteBirdModal: React.FC<CreateWhiteBirdModalProps> = ({
 
   const defaultResolvedInstitution = useMemo(() => {
     if (initialInstitutionId) {
-      const matched = DANANG_INSTITUTION_REGISTRY.find((i) => i.id === initialInstitutionId);
+      const matched = findParticipatingInstitutionById(initialInstitutionId);
       if (matched) return matched;
     }
     if (initialUniversity) {
       const resolved = resolveInstitutionFromUniversity(initialUniversity);
-      const matched = DANANG_INSTITUTION_REGISTRY.find((i) => i.id === resolved.institutionId);
+      const matched = findParticipatingInstitutionById(resolved.institutionId);
       if (matched) return matched;
     }
-    return DANANG_INSTITUTION_REGISTRY[0];
+    return DEFAULT_TRAINING_INSTITUTION;
   }, [initialInstitutionId, initialUniversity]);
 
   const [category, setCategory] = useState<WhiteBirdCategory | null>(
@@ -218,7 +222,7 @@ export const CreateWhiteBirdModal: React.FC<CreateWhiteBirdModalProps> = ({
 
   const selectedInstitution = useMemo(() => {
     return (
-      DANANG_INSTITUTION_REGISTRY.find((i) => i.id === selectedInstitutionId) ||
+      findParticipatingInstitutionById(selectedInstitutionId) ||
       defaultResolvedInstitution
     );
   }, [selectedInstitutionId, defaultResolvedInstitution]);

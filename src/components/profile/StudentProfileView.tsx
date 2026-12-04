@@ -37,7 +37,12 @@ import {
   UpdateStudentProfileInput,
   ProfileCompletenessResult,
 } from '../../entities/application/studentApplicationTypes';
-import { DANANG_INSTITUTION_REGISTRY } from '../../demo/fixtures/institutionRegistry';
+import {
+  DANANG_INSTITUTION_REGISTRY,
+  findParticipatingInstitutionById,
+  findParticipatingInstitutionByName,
+  normalizeTrainingInstitutionId,
+} from '../../demo/fixtures/institutionRegistry';
 import {
   CANONICAL_FACULTIES_2026,
   getFacultiesByInstitution,
@@ -130,7 +135,7 @@ export function mergeStudentProfileSnapshots(
     if (!Number.isNaN(bv) && bv > 0) return bv;
     return fallback;
   };
-  const instId = pickStr('institutionId', 'inst-dut');
+  const instId = normalizeTrainingInstitutionId(pickStr('institutionId', 'inst-dut'));
   const matchedInst = CANONICAL_INSTITUTION_OPTIONS.find((opt) => opt.id === instId);
   return {
     fullName: pickStr('fullName'),
@@ -222,13 +227,9 @@ function buildFallbackStudentProfile(
   ) {
     return structuredClone(DEFAULT_CANONICAL_STUDENT_PROFILE);
   }
-  const matchedInst = CANONICAL_INSTITUTION_OPTIONS.find(
-    (opt) =>
-      opt.id === fallbackStudent?.institutionId ||
-      (fallbackStudent?.university &&
-        (opt.name.toLowerCase().includes(fallbackStudent.university.toLowerCase()) ||
-          fallbackStudent.university.toLowerCase().includes(opt.name.split(' - ')[0].toLowerCase())))
-  );
+  const matchedInst =
+    (fallbackStudent?.institutionId ? findParticipatingInstitutionById(fallbackStudent.institutionId) : undefined) ??
+    (fallbackStudent?.university ? findParticipatingInstitutionByName(fallbackStudent.university) : undefined);
   const baseFallback: StudentProfileDto = {
     fullName: fallbackStudent?.fullName || '',
     studentCode: (fallbackStudent?.studentCode || fallbackStudent?.studentId || '').toUpperCase(),
@@ -241,7 +242,7 @@ function buildFallbackStudentProfile(
     homeProvince: '',
     institutionId: matchedInst?.id || fallbackStudent?.institutionId || 'inst-dut',
     institutionName:
-      matchedInst?.name ||
+      matchedInst?.officialName ||
       fallbackStudent?.university ||
       'Trường Đại học Bách khoa - Đại học Đà Nẵng',
     facultyDepartmentId: fallbackStudent?.facultyDepartmentId || '',

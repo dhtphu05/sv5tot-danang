@@ -16,36 +16,19 @@ import type {
   SharedUdnReviewerAuditContext,
 } from './schoolReviewUnit.types';
 import { ApiError } from '../../shared/errors/apiError';
+import { normalizeInstitutionId, UDN_MEMBER_INSTITUTION_IDS, UDN_MEMBER_INSTITUTIONS } from '../institutions/udnMemberInstitutions';
 
 /**
  * Authoritative Canonical Routing Mapping:
  * Maps training institution ID -> authoritative School Review Unit ID
- * - 08 UDN member institutions in Da Nang -> `unit-udn` ('Đại học Đà Nẵng')
- * - 23+1 Standalone universities/academies/colleges -> their respective `unit-*`
+ * - UDN member institutions -> shared unit-udn
+ * - Standalone institutions -> respective review units
  */
-export const AUTHORITATIVE_UDN_MEMBER_INSTITUTION_IDS = [
-  'inst-dut',
-  'inst-due',
-  'inst-ued',
-  'inst-ufl',
-  'inst-ute',
-  'inst-vku',
-  'inst-vnuk',
-  'inst-smp',
-] as const;
+export const AUTHORITATIVE_UDN_MEMBER_INSTITUTION_IDS = UDN_MEMBER_INSTITUTION_IDS;
 
 export const CANONICAL_INSTITUTION_TO_REVIEW_UNIT: Record<string, string> = {
-  // 08 Đại học Đà Nẵng member universities/institutes (+ legacy aliases)
-  'inst-dut': 'unit-udn',
-  'inst-due': 'unit-udn',
-  'inst-ued': 'unit-udn',
-  'inst-ufl': 'unit-udn',
+  ...Object.fromEntries(AUTHORITATIVE_UDN_MEMBER_INSTITUTION_IDS.map((id) => [id, 'unit-udn'])),
   'inst-ufls': 'unit-udn',
-  'inst-ute': 'unit-udn',
-  'inst-vku': 'unit-udn',
-  'inst-vnuk': 'unit-udn',
-  'inst-udck': 'unit-udn',
-  'inst-smp': 'unit-udn',
 
   // 17 Active Standalone Universities / Colleges / Campuses
   'inst-dtu': 'unit-dtu',
@@ -102,9 +85,10 @@ export class SchoolReviewUnitService {
     trainingInstitutionId: string,
     _track: SchoolReviewTrack = 'INDIVIDUAL'
   ): Promise<SchoolReviewUnitResolutionResult> {
+    const canonicalId = normalizeInstitutionId(trainingInstitutionId);
     // Validate Institution exists if institutionRepo is available.
     if (this.institutionRepo) {
-      const inst = await this.institutionRepo.findById(trainingInstitutionId);
+      const inst = await this.institutionRepo.findById(canonicalId);
       if (!inst) {
         return {
           resolved: false,
@@ -117,14 +101,14 @@ export class SchoolReviewUnitService {
     }
 
     // 3. Resolve via authoritative mapping, falling back to memberInstitutionId lookup
-    const mappedUnitId = CANONICAL_INSTITUTION_TO_REVIEW_UNIT[trainingInstitutionId];
+    const mappedUnitId = CANONICAL_INSTITUTION_TO_REVIEW_UNIT[canonicalId];
     let unit: SchoolReviewUnitDto | null = null;
 
     if (mappedUnitId) {
       unit = await this.unitRepo.findById(mappedUnitId);
     }
-    if (!unit) {
-      unit = await this.unitRepo.findByMemberInstitutionId(trainingInstitutionId);
+    if (!unit && mappedUnitId !== 'unit-udn') {
+      unit = await this.unitRepo.findByMemberInstitutionId(canonicalId);
     }
 
     if (!unit) {
@@ -298,7 +282,7 @@ export class SchoolReviewUnitService {
       );
       if (missing.length > 0) {
         throw ApiError.badRequest(
-          `Đơn vị xét sơ tuyển Đại học Đà Nẵng (unit-udn) bắt buộc phải bao gồm đầy đủ 8 cơ sở đào tạo thành viên (${missing.join(', ')}).`,
+          `Đơn vị xét sơ tuyển Đại học Đà Nẵng (unit-udn) bắt buộc phải bao gồm đầy đủ ${AUTHORITATIVE_UDN_MEMBER_INSTITUTION_IDS.length} cơ sở đào tạo thành viên (${missing.join(', ')}).`,
           'UDN_SHARED_UNIT_INVARIANT_VIOLATION'
         );
       }
@@ -316,8 +300,8 @@ export class SchoolReviewUnitService {
   }
 
   /**
-   * Validates that all active institutions are mapped to an active School Review Unit
-   * and that the 8 UDN member schools remain mapped to `unit-udn`.
+   * Validates that all active training institutions are mapped to an active School Review Unit
+   * and that the UDN member institutions remain mapped to `unit-udn`.
    */
   public async validateAllMappings(): Promise<{
     valid: boolean;
@@ -329,17 +313,23 @@ export class SchoolReviewUnitService {
     const units = await this.unitRepo.list();
     const errors: string[] = [];
     const udnMemberIds = [...AUTHORITATIVE_UDN_MEMBER_INSTITUTION_IDS];
-
+    const unmappedInstitutionIds: string[] = [];
     const udnUnit = units.find((u) => u.id === 'unit-udn');
     if (!udnUnit || !udnUnit.isActive) {
       errors.push('Đơn vị xét sơ tuyển dùng chung Đại học Đà Nẵng (unit-udn) chưa tồn tại hoặc đang bị vô hiệu hóa.');
     }
 
-    const unmappedInstitutionIds: string[] = [];
     if (this.institutionRepo) {
       const allInst = await this.institutionRepo.list({ limit: 100 });
+      const listedMemberIds = new Set(allInst.data.filter((inst) => inst.group === 'UD_MEMBER_UNIVERSITY').map(({ id }) => id));
+      for (const { id, officialName, code } of UDN_MEMBER_INSTITUTIONS) {
+        if (!listedMemberIds.has(id) || (udnUnit && !udnUnit.memberInstitutionIds.includes(id))) {
+          unmappedInstitutionIds.push(id);
+          errors.push(`Trường "${officialName}" (${code}) chưa có trong danh mục phân tuyến Đại học Đà Nẵng.`);
+        }
+      }
       for (const inst of allInst.data) {
-        if (!inst.isActive) continue;
+        if (!inst.isActive || inst.group === 'CITY_YOUTH_UNION_UNIT' || unmappedInstitutionIds.includes(inst.id)) continue;
         const resolution = await this.resolveUnitForInstitution(inst.id, 'INDIVIDUAL');
         if (!resolution.resolved) {
           unmappedInstitutionIds.push(inst.id);

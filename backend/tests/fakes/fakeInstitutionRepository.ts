@@ -13,6 +13,7 @@ import {
   UpdateInstitutionInput,
 } from '../../src/modules/institutions/institution.types';
 import { PaginatedResult } from '../../src/shared/query/pagination';
+import { normalizeInstitutionName, UDN_MEMBER_INSTITUTIONS, UDN_MEMBER_INSTITUTION_IDS } from '../../src/modules/institutions/udnMemberInstitutions';
 
 export class FakeInstitutionRepository implements IInstitutionRepository {
   private institutions: Map<string, InstitutionDto> = new Map();
@@ -25,95 +26,14 @@ export class FakeInstitutionRepository implements IInstitutionRepository {
 
   private seedDefaultInstitutions(): void {
     const defaultData: Array<Omit<InstitutionDto, 'createdAt' | 'updatedAt'>> = [
-      {
-        id: 'inst-dut',
-        code: 'DUT',
-        officialName: 'Trường Đại học Bách khoa - Đại học Đà Nẵng',
-        shortName: 'DUT',
-        group: 'UD_MEMBER_UNIVERSITY',
+      ...UDN_MEMBER_INSTITUTIONS.map(({ id, code, officialName, shortName, legacyNames }) => ({
+        id, code, officialName, shortName,
+        group: 'UD_MEMBER_UNIVERSITY' as const,
         hasStudentAssoc: true,
         isActive: true,
         organizationContext: 'Đại học Đà Nẵng',
-        searchKeywords: ['bach khoa', 'bk', 'dut', 'dhbk'],
-      },
-      {
-        id: 'inst-due',
-        code: 'DUE',
-        officialName: 'Trường Đại học Kinh tế - Đại học Đà Nẵng',
-        shortName: 'DUE',
-        group: 'UD_MEMBER_UNIVERSITY',
-        hasStudentAssoc: true,
-        isActive: true,
-        organizationContext: 'Đại học Đà Nẵng',
-        searchKeywords: ['kinh te', 'due', 'dhkt'],
-      },
-      {
-        id: 'inst-ued',
-        code: 'UED',
-        officialName: 'Trường Đại học Sư phạm - Đại học Đà Nẵng',
-        shortName: 'UED',
-        group: 'UD_MEMBER_UNIVERSITY',
-        hasStudentAssoc: true,
-        isActive: true,
-        organizationContext: 'Đại học Đà Nẵng',
-        searchKeywords: ['su pham', 'ued', 'dhsp'],
-      },
-      {
-        id: 'inst-ufl',
-        code: 'UFL',
-        officialName: 'Trường Đại học Ngoại ngữ - Đại học Đà Nẵng',
-        shortName: 'UFL',
-        group: 'UD_MEMBER_UNIVERSITY',
-        hasStudentAssoc: true,
-        isActive: true,
-        organizationContext: 'Đại học Đà Nẵng',
-        searchKeywords: ['ngoai ngu', 'ufl', 'dhnn'],
-      },
-      {
-        id: 'inst-ute',
-        code: 'UTE',
-        officialName: 'Trường Đại học Sư phạm Kỹ thuật - Đại học Đà Nẵng',
-        shortName: 'UTE',
-        group: 'UD_MEMBER_UNIVERSITY',
-        hasStudentAssoc: true,
-        isActive: true,
-        organizationContext: 'Đại học Đà Nẵng',
-        searchKeywords: ['su pham ky thuat', 'spkt', 'ute'],
-      },
-      {
-        id: 'inst-vku',
-        code: 'VKU',
-        officialName:
-          'Trường Đại học Công nghệ Thông tin và Truyền thông Việt - Hàn - Đại học Đà Nẵng',
-        shortName: 'VKU',
-        group: 'UD_MEMBER_UNIVERSITY',
-        hasStudentAssoc: true,
-        isActive: true,
-        organizationContext: 'Đại học Đà Nẵng',
-        searchKeywords: ['viet han', 'cntt', 'truyen thong', 'vku'],
-      },
-      {
-        id: 'inst-smp',
-        code: 'SMP',
-        officialName: 'Trường Y Dược - Đại học Đà Nẵng',
-        shortName: 'SMP',
-        group: 'UD_MEMBER_UNIVERSITY',
-        hasStudentAssoc: true,
-        isActive: true,
-        organizationContext: 'Đại học Đà Nẵng',
-        searchKeywords: ['y duoc', 'khoa y duoc', 'smp'],
-      },
-      {
-        id: 'inst-vnuk',
-        code: 'VNUK',
-        officialName: 'Viện Nghiên cứu và Đào tạo Việt - Anh - Đại học Đà Nẵng',
-        shortName: 'VNUK',
-        group: 'UD_MEMBER_UNIVERSITY',
-        hasStudentAssoc: true,
-        isActive: true,
-        organizationContext: 'Đại học Đà Nẵng',
-        searchKeywords: ['viet anh', 'vnuk'],
-      },
+        searchKeywords: [...legacyNames],
+      })),
       {
         id: 'inst-dtu',
         code: 'DTU',
@@ -249,17 +169,19 @@ export class FakeInstitutionRepository implements IInstitutionRepository {
       result = result.filter((i) => i.isActive === filter.isActive);
     }
     if (filter.search) {
-      const q = filter.search.toLowerCase();
-      result = result.filter(
-        (i) =>
-          i.officialName.toLowerCase().includes(q) ||
-          i.shortName.toLowerCase().includes(q) ||
-          i.code.toLowerCase().includes(q) ||
-          (i.searchKeywords && i.searchKeywords.some((k) => k.toLowerCase().includes(q)))
+      const query = normalizeInstitutionName(filter.search);
+      result = result.filter((institution) =>
+        [institution.officialName, institution.shortName, institution.code, ...(institution.searchKeywords ?? [])]
+          .some((value) => normalizeInstitutionName(value).includes(query))
       );
     }
 
-    result.sort((a, b) => a.code.localeCompare(b.code));
+    if (filter.group === 'UD_MEMBER_UNIVERSITY') {
+      result = result.filter(({ id }) => UDN_MEMBER_INSTITUTION_IDS.includes(id));
+      result.sort((a, b) => UDN_MEMBER_INSTITUTION_IDS.indexOf(a.id) - UDN_MEMBER_INSTITUTION_IDS.indexOf(b.id));
+    } else {
+      result.sort((a, b) => a.code.localeCompare(b.code));
+    }
 
     const limit = filter.limit ?? 50;
     const items = result.slice(0, limit);

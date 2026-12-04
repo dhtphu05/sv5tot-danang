@@ -17,6 +17,7 @@
  * - Reuses SharedOperationalTable (variant="operational", zebra striping, sticky header).
  */
 
+import { UDN_MEMBER_INSTITUTION_IDS } from '../../../demo/fixtures/institutionRegistry';
 import React, { useState, useMemo } from 'react';
 import {
   Search,
@@ -769,7 +770,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                     ))}
                   </select>
                   <p className="text-[11px] text-[#15803D]">
-                    Theo quy chế 02 cấp TP. Đà Nẵng: 08 trường/viện thuộc ĐHĐN gom về unit-udn, và 23 trường ĐH/HV/CĐ độc lập xét sơ tuyển trực tiếp trước khi trình Hội Sinh viên TP. Đà Nẵng.
+                    Theo quy chế 02 cấp TP. Đà Nẵng: {UDN_MEMBER_INSTITUTION_IDS.length} cơ sở thành viên ĐHĐN gom về unit-udn, và các trường ĐH/HV/CĐ độc lập xét sơ tuyển trực tiếp trước khi trình Hội Sinh viên TP. Đà Nẵng.
                   </p>
                 </div>
               )}

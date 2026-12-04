@@ -8,7 +8,7 @@
  * - Title: "Tạo tài khoản sinh viên"
  * - Supporting: "Đăng ký để bắt đầu hoặc tiếp tục chuẩn bị hồ sơ Sinh viên 5 tốt cấp Thành phố Đà Nẵng."
  * - Fields: Họ và tên, Email, Trường / đơn vị đào tạo (searchable InstitutionCombobox),
- *   Khoa / Ban đào tạo (dropdown for 08 UDN schools, direct text input for 23 standalone institutions),
+ *   Khoa / Ban đào tạo (dropdown for institutions with a faculty catalog, direct text input for the others),
  *   Mã số sinh viên, Mật khẩu ("Ít nhất 8 ký tự."), Xác nhận mật khẩu ("Mật khẩu xác nhận chưa khớp.").
  */
 

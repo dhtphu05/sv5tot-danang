@@ -4,6 +4,7 @@ import type { SeasonService } from '../seasons/season.service';
 import type { AwardSeasonDto } from '../seasons/season.types';
 import { normalizeAcademicYearCode } from '../seasons/seasonTimeline.helper';
 import type { SchoolReviewUnitService } from '../schoolReviewUnits/schoolReviewUnit.service';
+import { getUdnMemberInstitution, normalizeInstitutionId } from '../institutions/udnMemberInstitutions';
 import {
   applyProgramSchoolReviewAction,
   assertProgramSchoolReviewOpen,
@@ -92,6 +93,12 @@ function applicantFields(
       if (typeof incoming[name] === 'string' || (name === 'representative' && incoming[name] && typeof incoming[name] === 'object')) {
         mutable[name] = incoming[name];
       }
+    }
+    if (typeof mutable.institutionId === 'string') {
+      const institutionId = normalizeInstitutionId(mutable.institutionId);
+      mutable.institutionId = institutionId;
+      const member = getUdnMemberInstitution(institutionId);
+      if (member) mutable.institutionName = member.officialName;
     }
   }
   for (const code of allowedCodes) {

@@ -4,7 +4,7 @@
  * 1. Business Workflow Rules & Role Invariants
  * 2. Shared Dossier Presentation Invariants across Student, School, City, and Committee
  * 3. Reviewer Action Synchronization (City, School, Committee)
- * 4. UDN 8-Member Consolidation & One-Batch Invariant
+ * 4. UDN 9-Member Consolidation & One-Batch Invariant
  * 5. Direct-to-City Collective Workflow Isolation (TT01–TT04)
  * 6. Responsive QA & Layout Boundaries
  */
@@ -52,7 +52,7 @@ describe('5TOT ĐHĐN — UX-S5 Final Integration & Acceptance Suite', () => {
     assert.strictEqual(CRITERIA.integration.number, 5);
   });
 
-  test('UX5-02: All 25 active institutions resolve to their 18 respective units while preserving school identities', () => {
+  test('UX5-02: All 26 active institutions resolve to their 18 respective units while preserving school identities', () => {
     assert.strictEqual(AUTHORITATIVE_SCHOOL_REVIEW_UNITS.length, 18);
 
     for (const unit of AUTHORITATIVE_SCHOOL_REVIEW_UNITS) {

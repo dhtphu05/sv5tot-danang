@@ -7,7 +7,7 @@
  *   - Scenario A: First-Admin Bootstrap (`GET /api/v2/admin/bootstrap/status`, `POST /api/v2/admin/bootstrap/initialize`, permanent lock after first admin, rate limit / invalid setup token protection)
  *   - Scenario B: Create & Copy Season (`2026-2027` cloned from `2025-2026` without copying applications/evidence/decisions)
  *   - Scenario C: Criteria Configuration (05 Individual + TT01–TT04 Collective with TT02 100% & TT03 >= 20% on totalMembers, Advisory Dry-Run Evaluator, Frozen Historical Criteria Protection)
- *   - Scenario D: Institution & School Review Unit Management (`unit-udn` 8-school mapping invariant, soft-deactivation `PATCH /api/v2/institutions/:id/status`, mapping validation)
+ *   - Scenario D: Institution & School Review Unit Management (`unit-udn` 9-school mapping invariant, soft-deactivation `PATCH /api/v2/institutions/:id/status`, mapping validation)
  *   - Scenario E: Staff Account Provisioning (`SCHOOL_OFFICER`, `CITY_OFFICER`, `CITY_COMMITTEE`, invite activation, invite resend, password reset, last-ADMIN lockout prevention)
  *   - Scenario F: 8-Gate Season Readiness Validation & Activation (`GET /api/v2/admin/seasons/:id/readiness`, `POST /api/v2/admin/seasons/:id/activate`, archiving prior active season)
  *   - Scenario G: Role Boundary Negative Tests (`STUDENT`, `SCHOOL_OFFICER`, `CITY_OFFICER`, `CITY_COMMITTEE` blocked from `/api/v2/admin/*`; `ADMIN` blocked from School/City/Committee substantive review/decision actions)
@@ -453,17 +453,35 @@ describe('ADMIN-REVAMP: Complete Administration & Zero-Manual-Seed E2E Acceptanc
   // ===========================================================================
   // SCENARIO D: INSTITUTION & SCHOOL REVIEW UNIT MANAGEMENT (AD19–AD27)
   // ===========================================================================
-  describe('Scenario D: Institution Registry & unit-udn 8-School Mapping Invariant (AD19–AD27)', () => {
-    it('AD19–AD22: Validates that all 8 UDN member schools route to unit-udn and standalone schools have 1:1 units', async () => {
+  describe('Scenario D: Institution Registry & unit-udn 9-School Mapping Invariant (AD19–AD27)', () => {
+    it('AD19–AD22: Validates that all 9 UDN member schools route to unit-udn and standalone schools have 1:1 units', async () => {
       const valRes = await fetch(`${baseUrl}/api/v2/school-review-units/mapping/validate`);
       assert.equal(valRes.status, 200);
       const valBody = (await valRes.json()) as any;
       assert.equal(valBody.data.valid, true);
       assert.equal(valBody.data.udnSharedUnitId, 'unit-udn');
-      assert.equal(valBody.data.udnMemberInstitutionIds.length, 8);
+      assert.deepEqual(valBody.data.udnMemberInstitutionIds, [
+        'inst-due', 'inst-dut', 'inst-ued', 'inst-ufl', 'inst-ute',
+        'inst-vku', 'inst-smp', 'inst-vnuk', 'inst-udck',
+      ]);
     });
 
-    it('AD23–AD25: Rejects breaking the unit-udn 8-school mapping invariant with 400 UDN_SHARED_UNIT_INVARIANT_VIOLATION', async () => {
+    it('lists UDN member institutions in canonical order, excluding the parent institution', async () => {
+      const listRes = await fetch(`${baseUrl}/api/v2/institutions?group=UD_MEMBER_UNIVERSITY`);
+      assert.equal(listRes.status, 200);
+      const { data } = await listRes.json() as { data: { data: { code: string; officialName: string }[] } };
+      assert.deepEqual(data.data.map(({ code }) => code), ['DUE', 'DUT', 'UED', 'UFL', 'UTE', 'VKU', 'SMP', 'VNUK', 'UDCK']);
+      assert.equal(data.data[5].officialName, 'Trường Đại học CNTT & TT Việt - Hàn, Đại học Đà Nẵng');
+      assert.equal(data.data[6].officialName, 'Trường Y Dược, Đại học Đà Nẵng');
+
+      const partialRes = await fetch(`${baseUrl}/api/v2/institutions?group=UD_MEMBER_UNIVERSITY&limit=2`);
+      assert.equal(partialRes.status, 200);
+      const { data: page } = await partialRes.json() as { data: { data: { code: string }[]; pagination: { hasMore: boolean } } };
+      assert.deepEqual(page.data.map(({ code }) => code), ['DUE', 'DUT']);
+      assert.equal(page.pagination.hasMore, true);
+    });
+
+    it('AD23–AD25: Rejects breaking the unit-udn 9-school mapping invariant with 400 UDN_SHARED_UNIT_INVARIANT_VIOLATION', async () => {
       const badUpdateRes = await fetch(`${baseUrl}/api/v2/school-review-units/unit-udn`, {
         method: 'PUT',
         headers: {
@@ -471,7 +489,10 @@ describe('ADMIN-REVAMP: Complete Administration & Zero-Manual-Seed E2E Acceptanc
           Authorization: `Bearer ${bootstrappedAdminToken}`,
         },
         body: JSON.stringify({
-          memberInstitutionIds: ['inst-dut', 'inst-due'], // Missing 6 UDN schools
+          memberInstitutionIds: [
+            'inst-due', 'inst-dut', 'inst-ued', 'inst-ufl', 'inst-ute',
+            'inst-vku', 'inst-smp', 'inst-vnuk',
+          ], // Missing Kon Tum
         }),
       });
       assert.equal(badUpdateRes.status, 400);

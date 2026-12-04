@@ -14,6 +14,7 @@ import type { SessionService } from '../sessions/session.service';
 import type { SystemRoleCode } from '../identity/identity.types';
 import { defaultPasswordHasher } from '../auth/passwordHasher';
 import { getEnvironment } from '../../config/environment';
+import { normalizeInstitutionId, normalizeInstitutionName, UDN_MEMBER_INSTITUTIONS } from '../institutions/udnMemberInstitutions';
 import {
   isNeonDbSyncEnabled,
   schedulePortalStateNeonDbSync,
@@ -84,61 +85,19 @@ export const ALLOWED_EXTENSIONS = new Set([
   'xlsx',
 ]);
 
+const udnSchoolRouting = Object.fromEntries(
+  UDN_MEMBER_INSTITUTIONS.map(({ id, officialName }) => [
+    id,
+    { unitId: 'unit-udn', unitName: 'Đại học Đà Nẵng', instName: officialName },
+  ])
+);
+
 export const SCHOOL_UNIT_MAP: Record<
   string,
   { unitId: string; unitName: string; instName: string }
 > = {
-  // 08 UDN Member Institutions -> shared `unit-udn` ('Đại học Đà Nẵng')
-  'inst-dut': {
-    unitId: 'unit-udn',
-    unitName: 'Đại học Đà Nẵng',
-    instName: 'Trường Đại học Bách khoa – ĐHĐN',
-  },
-  'inst-due': {
-    unitId: 'unit-udn',
-    unitName: 'Đại học Đà Nẵng',
-    instName: 'Trường Đại học Kinh tế – ĐHĐN',
-  },
-  'inst-ued': {
-    unitId: 'unit-udn',
-    unitName: 'Đại học Đà Nẵng',
-    instName: 'Trường Đại học Sư phạm – ĐHĐN',
-  },
-  'inst-ufl': {
-    unitId: 'unit-udn',
-    unitName: 'Đại học Đà Nẵng',
-    instName: 'Trường Đại học Ngoại ngữ – ĐHĐN',
-  },
-  'inst-ufls': {
-    unitId: 'unit-udn',
-    unitName: 'Đại học Đà Nẵng',
-    instName: 'Trường Đại học Ngoại ngữ – ĐHĐN',
-  },
-  'inst-ute': {
-    unitId: 'unit-udn',
-    unitName: 'Đại học Đà Nẵng',
-    instName: 'Trường Đại học Sư phạm Kỹ thuật – ĐHĐN',
-  },
-  'inst-vku': {
-    unitId: 'unit-udn',
-    unitName: 'Đại học Đà Nẵng',
-    instName: 'Trường Đại học Công nghệ Thông tin và Truyền thông Việt – Hàn – ĐHĐN',
-  },
-  'inst-vnuk': {
-    unitId: 'unit-udn',
-    unitName: 'Đại học Đà Nẵng',
-    instName: 'Viện Nghiên cứu và Đào tạo Việt – Anh – ĐHĐN',
-  },
-  'inst-udck': {
-    unitId: 'unit-udn',
-    unitName: 'Đại học Đà Nẵng',
-    instName: 'Phân hiệu Đại học Đà Nẵng tại Kon Tum',
-  },
-  'inst-smp': {
-    unitId: 'unit-udn',
-    unitName: 'Đại học Đà Nẵng',
-    instName: 'Trường Y Dược – ĐHĐN',
-  },
+  ...udnSchoolRouting,
+  'inst-ufls': udnSchoolRouting['inst-ufl'],
 
   // 17 Active Standalone Universities / Academies / Campuses / Colleges theo danh sách chính thức
   'inst-dtu': {
@@ -244,7 +203,7 @@ export const STAFF_SEED_ACCOUNTS: Array<{
   unitLabel: string;
   institutionId?: string;
 }> = [
-  // 01 Cán bộ sơ tuyển cụm Đại học Đà Nẵng (`unit-udn`) phụ trách 08 trường/viện thành viên ĐHĐN
+  // 01 Cán bộ sơ tuyển cụm Đại học Đà Nẵng (`unit-udn`) phụ trách các cơ sở thành viên ĐHĐN
   {
     id: 'staff-sch-udn',
     email: 'canbo.udn@udn.vn',
@@ -961,13 +920,19 @@ export function isLegacyMockOrTestAppId(id?: string | null): boolean {
 export function inferInstitutionIdFromName(rawName?: string | null): string | null {
   const lower = String(rawName || '').trim().toLowerCase();
   if (!lower) return null;
+  const normalized = normalizeInstitutionName(lower);
+  const legacyMember = UDN_MEMBER_INSTITUTIONS.find(({ legacyNames }) =>
+    legacyNames.some((name) => normalizeInstitutionName(name) === normalized)
+  );
+  if (legacyMember) return legacyMember.id;
+
   for (const [instId, info] of Object.entries(SCHOOL_UNIT_MAP)) {
     const instLower = info.instName.toLowerCase();
     if (
       lower === instLower ||
       lower.replace(/–/g, '-').includes(instLower.replace(/–/g, '-'))
     ) {
-      return instId === 'inst-ufls' ? 'inst-ufl' : instId;
+      return normalizeInstitutionId(instId);
     }
   }
   if (lower.includes('duy tân')) return 'inst-dtu';

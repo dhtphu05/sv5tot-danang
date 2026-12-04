@@ -4,7 +4,7 @@
  * 1. Accurate Human Review Progress & "Đạt bao nhiêu" Calculation Engine
  * 2. Criteria Met Filtering (met_5, met_4, met_3, met_1_2, met_0, fully_reviewed, partially_reviewed)
  * 3. Excel OpenXML (.xlsx) Binary Generation & Formula Injection Protection
- * 4. UDN 8-Member Institutions Rollup & 1-Batch Decision 182 Invariant
+ * 4. UDN 9-Member Institutions Rollup & 1-Batch Decision 182 Invariant
  * 5. City Shared Review Queue & Committee Decision Distinction
  */
 
@@ -306,10 +306,10 @@ describe('5TOT ĐHĐN — UX-S3 Application Management & Analytics Suite', () =>
   });
 
   /* -------------------------------------------------------------
-   * 4. UDN 8-MEMBER INSTITUTIONS ROLLUP & 1-BATCH POLICY
+   * 4. UDN 9-MEMBER INSTITUTIONS ROLLUP & 1-BATCH POLICY
    * ------------------------------------------------------------- */
-  test('UX3-11: UDN 8 member institutions are recognized and preserve member school identity', () => {
-    const udnMemberCodes = ['DUT', 'DUE', 'UED', 'UFL', 'UTE', 'VKU', 'VNUK', 'SMP'];
+  test('UX3-11: UDN 9 member institutions are recognized and preserve member school identity', () => {
+    const udnMemberCodes = ['DUT', 'DUE', 'UED', 'UFL', 'UTE', 'VKU', 'SMP', 'VNUK', 'UDCK'];
     const udnMemberIds = [
       'inst-dut',
       'inst-due',
@@ -319,10 +319,11 @@ describe('5TOT ĐHĐN — UX-S3 Application Management & Analytics Suite', () =>
       'inst-vku',
       'inst-vnuk',
       'inst-smp',
+      'inst-udck',
     ];
 
-    assert.strictEqual(udnMemberCodes.length, 8);
-    assert.strictEqual(udnMemberIds.length, 8);
+    assert.strictEqual(udnMemberCodes.length, 9);
+    assert.strictEqual(udnMemberIds.length, 9);
 
     // Each member institution has unique id and belongs under UDN jurisdiction
     for (const id of udnMemberIds) {

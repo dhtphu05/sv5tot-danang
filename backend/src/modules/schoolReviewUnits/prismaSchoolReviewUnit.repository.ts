@@ -15,6 +15,7 @@ import { getEnvironment } from '../../config/environment';
 import { ApiError } from '../../shared/errors/apiError';
 import { dbManager } from '../../shared/database/prismaClient';
 import type { PrismaClient } from '@prisma/client';
+import { normalizeInstitutionId, UDN_MEMBER_INSTITUTION_IDS } from '../institutions/udnMemberInstitutions';
 
 interface RawSchoolReviewUnitRecord {
   id: string;
@@ -68,24 +69,10 @@ export class PrismaSchoolReviewUnitRepository implements ISchoolReviewUnitReposi
   }
 
   public async findByMemberInstitutionId(institutionId: string): Promise<SchoolReviewUnitDto | null> {
-    const prisma = await this.getPrisma();
-    const uIds = [
-      'inst-dut',
-      'inst-due',
-      'inst-ued',
-      'inst-ufl',
-      'inst-ute',
-      'inst-vku',
-      'inst-vnuk',
-      'inst-udck',
-      'inst-smp',
-    ];
-    if (uIds.includes(institutionId)) {
-      const udn = (await prisma.schoolReviewUnit.findUnique({
-        where: { id: 'unit-udn' },
-      })) as RawSchoolReviewUnitRecord | null;
-      if (udn) return this.mapToDto(udn);
+    if (UDN_MEMBER_INSTITUTION_IDS.includes(normalizeInstitutionId(institutionId))) {
+      return this.findById('unit-udn');
     }
+    const prisma = await this.getPrisma();
     const unit = (await prisma.schoolReviewUnit.findFirst({
       where: {
         OR: [
@@ -142,17 +129,6 @@ export class PrismaSchoolReviewUnitRepository implements ISchoolReviewUnitReposi
   }
 
   private mapToDto(unit: RawSchoolReviewUnitRecord): SchoolReviewUnitDto {
-    const udnMemberIds = [
-      'inst-dut',
-      'inst-due',
-      'inst-ued',
-      'inst-ufl',
-      'inst-ute',
-      'inst-vku',
-      'inst-vnuk',
-      'inst-udck',
-      'inst-smp',
-    ];
     return {
       id: unit.id,
       institutionId: unit.institutionId,
@@ -162,7 +138,7 @@ export class PrismaSchoolReviewUnitRepository implements ISchoolReviewUnitReposi
       unitType: unit.unitType as ReviewUnitType,
       isActive: unit.isActive,
       memberInstitutionIds:
-        unit.id === 'unit-udn' ? udnMemberIds : [unit.institutionId],
+        unit.id === 'unit-udn' ? [...UDN_MEMBER_INSTITUTION_IDS] : [unit.institutionId],
       createdAt: unit.createdAt,
       updatedAt: unit.updatedAt,
     };

@@ -5,11 +5,13 @@
  *
  * Implements Two-Level Review Architecture for Thành phố Đà Nẵng:
  * - Exactly TWO official review levels:
- *     Level 1: Cấp Trường / Đơn vị xét sơ tuyển (24 đơn vị: Đại học Đà Nẵng + 23 trường ĐH, HV, CĐ độc lập)
+ *     Level 1: Cấp Trường / Đơn vị xét sơ tuyển (18 đơn vị: Đại học Đà Nẵng + 17 trường ĐH, HV, CĐ độc lập)
  *     Level 2: Cấp Thành phố Đà Nẵng (Ban Thư ký Hội Sinh viên TP. Đà Nẵng / Hội đồng xét chọn cấp Thành phố)
- * - Đại học Đà Nẵng (`unit-udn`) là 01 Đơn vị xét sơ tuyển tập trung cho 08 trường/viện thành viên ĐHĐN tại Đà Nẵng.
+ * - Đại học Đà Nẵng (`unit-udn`) là 01 Đơn vị xét sơ tuyển tập trung cho 9 cơ sở thành viên ĐHĐN.
  * - Thông tin trường gốc (Training Institution) của từng sinh viên được giữ nguyên xuyên suốt.
  */
+
+import { UDN_MEMBER_INSTITUTION_IDS } from '../demo/fixtures/institutionRegistry';
 
 // =============================================================================
 // 1. REVIEW STAGES (Hai cấp thẩm định chính thức)
@@ -65,7 +67,7 @@ export const REVIEW_STAGE_META: Record<ReviewStage, ReviewStageMeta> = {
 // =============================================================================
 
 export type SchoolReviewUnitId =
-  | 'unit-udn'                  // 1. Đại học Đà Nẵng (Hub xét sơ cho 08 trường/viện/phân hiệu thành viên ĐHĐN)
+  | 'unit-udn'                  // 1. Đại học Đà Nẵng (Hub xét sơ cho 9 cơ sở thành viên ĐHĐN)
   | 'unit-dtu'                  // 2. Đại học Duy Tân
   | 'unit-dqu'                  // 3. Trường Đại học Quảng Nam
   | 'unit-tyd'                  // 4. Trường Đại học Kỹ thuật Y - Dược Đà Nẵng
@@ -134,7 +136,7 @@ export interface SchoolReviewUnit {
 
 /**
  * Danh mục thẩm quyền chính thức của 18 Đơn vị xét sơ tuyển đang hoạt động
- * (01 đầu mối chung Đại học Đà Nẵng cho 08 trường/viện/phân hiệu thành viên + 17 đơn vị độc lập)
+ * (01 đầu mối chung Đại học Đà Nẵng cho 9 cơ sở thành viên + 17 đơn vị độc lập)
  */
 export const AUTHORITATIVE_SCHOOL_REVIEW_UNITS: SchoolReviewUnit[] = [
   {
@@ -146,17 +148,8 @@ export const AUTHORITATIVE_SCHOOL_REVIEW_UNITS: SchoolReviewUnit[] = [
     contactEmail: 'canbo.udn@udn.vn',
     contactPhone: '0236 3822 041',
     unitOfficerName: 'Cán bộ xét cấp trường Đại học Đà Nẵng',
-    memberInstitutionIds: [
-      'inst-dut',
-      'inst-due',
-      'inst-ufl',
-      'inst-ued',
-      'inst-ute',
-      'inst-vku',
-      'inst-vnuk',
-      'inst-udck',
-    ],
-    description: 'Đơn vị xét sơ tuyển tập trung cho toàn bộ 08 trường thành viên, viện và phân hiệu thuộc Đại học Đà Nẵng.',
+    memberInstitutionIds: UDN_MEMBER_INSTITUTION_IDS,
+    description: `Đơn vị xét sơ tuyển tập trung cho ${UDN_MEMBER_INSTITUTION_IDS.length} cơ sở thành viên thuộc Đại học Đà Nẵng.`,
   },
   {
     id: 'unit-dtu',
@@ -370,21 +363,12 @@ export const AUTHORITATIVE_SCHOOL_REVIEW_UNITS: SchoolReviewUnit[] = [
 
 /**
  * Mapping dứt khoát từ Training Institution ID -> School Review Unit ID
- * - 08 trường/viện/phân hiệu thành viên ĐHĐN -> Định tuyến chung về 'unit-udn'
+ * - 9 cơ sở thành viên ĐHĐN -> Định tuyến chung về 'unit-udn'
  * - 17 cơ sở đào tạo độc lập -> Tự đảm nhận xét sơ tại đơn vị riêng
  */
 export const INSTITUTION_TO_SCHOOL_REVIEW_UNIT_MAP: Record<string, SchoolReviewUnitId> = {
-  // Thành viên Đại học Đà Nẵng -> Định tuyến về 'unit-udn'
-  'inst-dut': 'unit-udn',
-  'inst-due': 'unit-udn',
-  'inst-ued': 'unit-udn',
-  'inst-ufl': 'unit-udn',
+  ...Object.fromEntries(UDN_MEMBER_INSTITUTION_IDS.map((id) => [id, 'unit-udn'])),
   'inst-ufls': 'unit-udn',
-  'inst-ute': 'unit-udn',
-  'inst-vku': 'unit-udn',
-  'inst-vnuk': 'unit-udn',
-  'inst-udck': 'unit-udn',
-  'inst-smp': 'unit-udn',
 
   // 17 cơ sở đào tạo độc lập thuộc danh sách chính thức
   'inst-dtu': 'unit-dtu',
@@ -408,16 +392,8 @@ export const INSTITUTION_TO_SCHOOL_REVIEW_UNIT_MAP: Record<string, SchoolReviewU
 };
 
 const LEGACY_UDN_MEMBER_UNIT_IDS = new Set<string>([
-  'unit-dut',
-  'unit-due',
-  'unit-ued',
-  'unit-ufl',
+  ...UDN_MEMBER_INSTITUTION_IDS.map((id) => id.replace(/^inst-/, 'unit-')),
   'unit-ufls',
-  'unit-ute',
-  'unit-vku',
-  'unit-smp',
-  'unit-vnuk',
-  'unit-udck',
   'unit-kontum',
 ]);
 

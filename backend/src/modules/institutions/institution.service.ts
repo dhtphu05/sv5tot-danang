@@ -14,6 +14,7 @@ import type {
 } from './institution.types';
 import type { PaginatedResult } from '../../shared/query/pagination';
 import { ApiError } from '../../shared/errors/apiError';
+import { normalizeInstitutionId } from './udnMemberInstitutions';
 
 export class InstitutionService {
   constructor(private readonly institutionRepo: IInstitutionRepository) {}
@@ -23,6 +24,10 @@ export class InstitutionService {
   }
 
   public async getInstitutionById(id: string): Promise<InstitutionDto> {
+    return this.requirePhysicalInstitution(normalizeInstitutionId(id));
+  }
+
+  private async requirePhysicalInstitution(id: string): Promise<InstitutionDto> {
     const institution = await this.institutionRepo.findById(id);
     if (!institution) {
       throw ApiError.notFound('Cơ sở đào tạo');
@@ -50,23 +55,21 @@ export class InstitutionService {
   }
 
   public async updateInstitution(id: string, input: UpdateInstitutionInput): Promise<InstitutionDto> {
-    // Ensure exists
-    await this.getInstitutionById(id);
-    return this.institutionRepo.update(id, input);
+    const institution = await this.requirePhysicalInstitution(id);
+    return this.institutionRepo.update(institution.id, input);
   }
 
   /**
    * Soft-deactivates or activates a training institution without deleting historical applications.
    */
   public async setInstitutionStatus(id: string, isActive: boolean): Promise<InstitutionDto> {
-    await this.getInstitutionById(id);
-    return this.institutionRepo.update(id, { isActive });
+    const institution = await this.requirePhysicalInstitution(id);
+    return this.institutionRepo.update(institution.id, { isActive });
   }
 
   public async getFaculties(institutionId: string): Promise<FacultyDepartmentDto[]> {
-    // Ensure institution exists
-    await this.getInstitutionById(institutionId);
-    return this.institutionRepo.getFaculties(institutionId);
+    const institution = await this.getInstitutionById(institutionId);
+    return this.institutionRepo.getFaculties(institution.id);
   }
 
   public async getClasses(facultyDepartmentId: string): Promise<AcademicClassDto[]> {

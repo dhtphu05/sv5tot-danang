@@ -18,12 +18,12 @@
 ## SLIDE 02 | Phạm vi xử lý hồ sơ theo đơn vị
 *Mỗi tài khoản làm việc trong phạm vi hồ sơ được phân quyền*
 
-- **Đầu mối Đại học Đà Nẵng (`unit-udn`):** Tổng hợp và xét sơ tuyển hồ sơ sinh viên từ **08 trường/viện thành viên** (`DUT`, `DUE`, `UED`, `UFL`, `UTE`, `VKU`, `SMP`, `VNUK`); trang bị bộ lọc riêng theo từng trường thành viên.
+- **Đầu mối Đại học Đà Nẵng (`unit-udn`):** Tổng hợp và xét sơ tuyển hồ sơ từ **9 cơ sở thành viên** (`DUE`, `DUT`, `UED`, `UFL`, `UTE`, `VKU`, `SMP`, `VNUK`, `UDCK`). Bộ lọc cho phép chọn từng cơ sở.
 - **Các trường Đại học, Học viện, Cao đẳng độc lập (Đà Nẵng & Quảng Nam):** Rà soát sơ tuyển và lập danh sách đề nghị của chính đơn vị mình.
 - **Hồ sơ Tập thể và 9/1** được phân về đơn vị sơ tuyển theo trường ghi trên hồ sơ. Mở tab tương ứng trong **Hồ sơ sơ tuyển** hoặc **Danh sách đề nghị**.
 
 ![Màn hình danh sách có bộ lọc trường thành viên](./images/g2_s02_pham_vi_don_vi.png)
-*Phạm vi phân quyền xử lý hồ sơ theo đơn vị và bộ lọc 08 trường/viện thành viên Đại học Đà Nẵng.*
+*Phạm vi phân quyền xử lý hồ sơ theo đơn vị và bộ lọc cơ sở thành viên Đại học Đà Nẵng.*
 
 ---
 

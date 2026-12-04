@@ -19,6 +19,7 @@ import { getEnvironment } from '../../config/environment';
 import { ApiError } from '../../shared/errors/apiError';
 import { dbManager } from '../../shared/database/prismaClient';
 import type { PrismaClient } from '@prisma/client';
+import { normalizeInstitutionName, UDN_MEMBER_INSTITUTION_IDS, UDN_MEMBER_INSTITUTIONS } from './udnMemberInstitutions';
 
 interface RawInstitutionRecord {
   id: string;
@@ -85,23 +86,33 @@ export class PrismaInstitutionRepository implements IInstitutionRepository {
   public async list(filter: InstitutionListFilter): Promise<PaginatedResult<InstitutionDto>> {
     const prisma = await this.getPrisma();
     const limit = filter.limit ?? 50;
-
+    const isUdnMemberList = filter.group === 'UD_MEMBER_UNIVERSITY';
     const where: Record<string, unknown> = {};
     if (filter.group) where['group'] = filter.group;
+    if (isUdnMemberList) where['id'] = { in: UDN_MEMBER_INSTITUTION_IDS };
     if (filter.isActive !== undefined) where['isActive'] = filter.isActive;
     if (filter.search) {
+      const normalizedSearch = normalizeInstitutionName(filter.search);
+      const memberMatches = UDN_MEMBER_INSTITUTIONS.filter(({ officialName, shortName, legacyNames }) =>
+        [officialName, shortName, ...legacyNames].some((name) => normalizeInstitutionName(name).includes(normalizedSearch))
+      ).map(({ id }) => id);
+
       where['OR'] = [
         { officialName: { contains: filter.search, mode: 'insensitive' } },
         { shortName: { contains: filter.search, mode: 'insensitive' } },
         { code: { contains: filter.search, mode: 'insensitive' } },
+        ...(memberMatches.length > 0 ? [{ id: { in: memberMatches } }] : []),
       ];
     }
 
     const items = (await prisma.institution.findMany({
       where,
-      take: limit + 1,
+      ...(isUdnMemberList ? {} : { take: limit + 1 }),
       orderBy: { code: 'asc' },
     })) as RawInstitutionRecord[];
+    if (isUdnMemberList) {
+      items.sort((a, b) => UDN_MEMBER_INSTITUTION_IDS.indexOf(a.id) - UDN_MEMBER_INSTITUTION_IDS.indexOf(b.id));
+    }
 
     const hasMore = items.length > limit;
     const paged = hasMore ? items.slice(0, limit) : items;

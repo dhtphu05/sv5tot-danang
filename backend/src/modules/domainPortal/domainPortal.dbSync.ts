@@ -8,6 +8,7 @@
 import { getEnvironment } from '../../config/environment';
 import { dbManager, executeWithNeonRetry } from '../../shared/database/prismaClient';
 import { defaultPasswordHasher } from '../auth/passwordHasher';
+import { normalizeInstitutionId } from '../institutions/udnMemberInstitutions';
 import {
   portalState,
   SCHOOL_UNIT_MAP,
@@ -315,30 +316,31 @@ function mapJudgmentEnum(
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function syncStudentApplicationToRelationalTables(prisma: any, app: Record<string, any>): Promise<void> {
+export async function syncStudentApplicationToRelationalTables(prisma: any, app: Record<string, any>): Promise<void> {
   const appId = String(app?.applicationId || '').trim();
   const studentCode = String(app?.student?.studentId || '').trim();
   if (!appId || !studentCode) return;
   if (!isTestRuntime() && isLegacyMockOrTestAppId(appId)) return;
 
-  const inferredByName = inferInstitutionIdFromName(
-    app?.applicantProfileSnapshot?.institutionName ||
-      app?.student?.university ||
-      app?.trainingInstitutionName ||
-      app?.schoolReviewUnitName
-  );
-  const byUnitId = Object.entries(SCHOOL_UNIT_MAP).find(
-    ([, v]) => v.unitId === app?.schoolReviewUnitId
-  )?.[0];
+  const persistedInstId = [app?.applicantProfileSnapshot?.institutionId, app?.trainingInstitutionId]
+    .filter((value): value is string => typeof value === 'string')
+    .map(normalizeInstitutionId)
+    .find((id) => Object.hasOwn(SCHOOL_UNIT_MAP, id));
+  const byUnitId =
+    app?.schoolReviewUnitId && app.schoolReviewUnitId !== 'unit-udn'
+      ? Object.entries(SCHOOL_UNIT_MAP).find(([, unit]) => unit.unitId === app.schoolReviewUnitId)?.[0]
+      : undefined;
   const rawInstId =
-    (byUnitId && byUnitId !== 'inst-dut' ? byUnitId : undefined) ||
-    (inferredByName && inferredByName !== 'inst-dut' ? inferredByName : undefined) ||
-    app?.applicantProfileSnapshot?.institutionId ||
+    persistedInstId ||
     byUnitId ||
-    inferredByName ||
+    inferInstitutionIdFromName(
+      app?.applicantProfileSnapshot?.institutionName ||
+        app?.student?.university ||
+        app?.trainingInstitutionName
+    ) ||
     'inst-dut';
-  const validInstId = SCHOOL_UNIT_MAP[rawInstId] ? rawInstId : 'inst-dut';
-  const mappedUnit = SCHOOL_UNIT_MAP[validInstId] || SCHOOL_UNIT_MAP['inst-dut'];
+  const validInstId = Object.hasOwn(SCHOOL_UNIT_MAP, rawInstId) ? rawInstId : 'inst-dut';
+  const mappedUnit = SCHOOL_UNIT_MAP[validInstId];
   const validUnitId = mappedUnit.unitId;
 
   const email = String(
@@ -384,6 +386,7 @@ async function syncStudentApplicationToRelationalTables(prisma: any, app: Record
       OR: [{ studentCode }, { email }],
     },
   });
+  const wasExistingUser = Boolean(user);
   if (!user) {
     const regStudent =
       portalState.registeredStudents.get(email.toLowerCase()) ||
@@ -413,17 +416,6 @@ async function syncStudentApplicationToRelationalTables(prisma: any, app: Record
         },
       })
       .catch(() => {});
-  } else if (app.applicantProfileSnapshot || fullName !== user.fullName) {
-    user = await prisma.user
-      .update({
-        where: { id: user.id },
-        data: {
-          fullName,
-          institutionId: validInstId,
-          profile: app.applicantProfileSnapshot ?? user.profile,
-        },
-      })
-      .catch(() => user);
   }
 
   // 3. Collect all declarations per criterion (handling both crit.groups and crit.requirements)
@@ -524,6 +516,25 @@ async function syncStudentApplicationToRelationalTables(prisma: any, app: Record
     },
   });
 
+  const isSubmitted = Boolean(existingByUserSeason && (
+    existingByUserSeason.submittedToSchoolAt ||
+    existingByUserSeason.currentReviewStage !== 'STUDENT_DRAFT' ||
+    existingByUserSeason.schoolPreliminaryStatus !== 'NOT_SUBMITTED'
+  ));
+  const isIncomingDraft = isDraftAppStatus(app.status, app.schoolPreliminaryStatus, app.submittedAt);
+  if (wasExistingUser && !isSubmitted && isIncomingDraft && (app.applicantProfileSnapshot || fullName !== user.fullName)) {
+    await prisma.user
+      .update({
+        where: { id: user.id },
+        data: {
+          fullName,
+          institutionId: validInstId,
+          profile: app.applicantProfileSnapshot ?? user.profile,
+        },
+      })
+      .catch(() => user);
+  }
+
   const activeOpenSuppsCount = Array.isArray(app.supplementRequests)
     ? app.supplementRequests.filter(
         (s: Record<string, any>) => s.status === 'active' || s.status === 'open'
@@ -540,8 +551,11 @@ async function syncStudentApplicationToRelationalTables(prisma: any, app: Record
     where: { id: targetDbAppId },
     update: {
       applicationCode: appId,
-      institutionId: validInstId,
-      schoolReviewUnitId: validUnitId,
+      ...(isSubmitted ? {} : {
+        institutionId: validInstId,
+        schoolReviewUnitId: validUnitId,
+        applicantProfileSnapshot: app.applicantProfileSnapshot || null,
+      }),
       facultyName: String(app?.student?.faculty || 'Khoa Đào tạo'),
       className: String(
         app?.applicantProfileSnapshot?.className || app?.student?.class || '22CLC1'
@@ -549,7 +563,6 @@ async function syncStudentApplicationToRelationalTables(prisma: any, app: Record
       academicYear: 'Năm học 2025–2026',
       studentCodeSnapshot: studentCode,
       fullNameSnapshot: fullName,
-      applicantProfileSnapshot: app.applicantProfileSnapshot || null,
       declaredCriteriaCount,
       totalEvidenceCount,
       openSupplementCount: activeOpenSuppsCount,
