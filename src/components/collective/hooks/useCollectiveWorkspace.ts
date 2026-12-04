@@ -125,8 +125,10 @@ export function useCollectiveWorkspace({
 
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
-  // Synchronize when application prop updates
+  // Keep declaration drafts while evidence updates the application.
   useEffect(() => {
+    if (editingReqId !== null) return;
+
     setTt01RecognitionStatus(
       application.tt01.recognitionStatus ||
         (application.tt01.isRecognizedSchoolLevel || !application.tt01.decisionNumber
@@ -162,7 +164,7 @@ export function useCollectiveWorkspace({
     setTt04ConfirmationDate(application.tt04.confirmationDate || '');
     setTt04DocNumber(application.tt04.confirmationDocNumber || '');
     setTt04Notes(application.tt04.notes || '');
-  }, [application]);
+  }, [application, editingReqId]);
 
   // Derived calculations using pure functions
   const sharedTotalMembers = application.tt02.totalMembers;
@@ -483,6 +485,7 @@ export function useCollectiveWorkspace({
     });
 
     if (result.success && result.application) {
+      handleCancelEdit();
       setIsPreSubmitOpen(false);
       showToast(
         isResubmittingSupplement

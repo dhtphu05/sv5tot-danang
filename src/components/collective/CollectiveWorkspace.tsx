@@ -435,6 +435,7 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
         application={currentApp}
         onConfirmSubmit={handleConfirmSubmit}
         onSelectRequirement={(reqId) => {
+          if (reqId !== activeReqId) handleCancelEdit();
           setActiveReqId(reqId);
           setIsPreSubmitOpen(false);
         }}

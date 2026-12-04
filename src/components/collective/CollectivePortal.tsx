@@ -621,6 +621,7 @@ export const CollectivePortal: React.FC<CollectivePortalProps> = ({
         {/* TAB 2: KHÔNG GIAN KÊ KHAI 04 TIÊU CHUẨN */}
         {activeTab === 'application' && (
           <CollectiveWorkspace
+            key={currentApp.id}
             application={currentApp}
             onBackToList={() => setActiveTab('overview')}
             currentUserEmail={currentApp.preparedByUserEmail}
