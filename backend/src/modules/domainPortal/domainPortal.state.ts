@@ -1490,6 +1490,10 @@ export function appendPortalAuditLog(
 }
 
 export function shouldEnforceProductionPortalAuth(req: Request): boolean {
+  const runtimeEnvironment = process.env.NODE_ENV?.toLowerCase();
+  if (runtimeEnvironment === 'production' || runtimeEnvironment === 'staging' || !isTestRuntime()) {
+    return true;
+  }
   const overrideHeader = req.headers['x-enforce-production-auth'];
   if (overrideHeader === '1') return true;
   if (overrideHeader === '0') return false;

@@ -313,6 +313,7 @@ export function registerAuthPortalRoutes(router: Router, deps: AuthPortalRouteDe
         return !enforceProdAuth;
       }
       const dbUser = await resolveDbUser();
+      if (enforceProdAuth && !dbUser?.passwordHash) return false;
       if (dbUser?.passwordHash) {
         const matchedDbHash = await defaultPasswordHasher
           .verify(dbUser.passwordHash, password!)
