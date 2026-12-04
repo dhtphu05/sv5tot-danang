@@ -3,6 +3,7 @@
  * Pre-seeded with authentic School Review Units from AUTHORITATIVE_SCHOOL_REVIEW_UNITS.
  */
 
+import { UDN_MEMBER_INSTITUTION_IDS } from '../../src/modules/institutions/udnMemberInstitutions';
 import { ISchoolReviewUnitRepository } from '../../src/modules/schoolReviewUnits/schoolReviewUnit.repository';
 import {
   SchoolReviewUnitDto,
@@ -31,16 +32,7 @@ export class FakeSchoolReviewUnitRepository implements ISchoolReviewUnitReposito
         contactEmail: 'hsv@udn.vn',
         contactPhone: '0236 3822 041',
         unitOfficerName: 'Nguyễn Văn An',
-        memberInstitutionIds: [
-          'inst-dut',
-          'inst-due',
-          'inst-ued',
-          'inst-ufl',
-          'inst-ute',
-          'inst-vku',
-          'inst-smp',
-          'inst-vnuk',
-        ],
+        memberInstitutionIds: [...UDN_MEMBER_INSTITUTION_IDS],
         description: 'Đơn vị xét sơ tuyển tập trung cho toàn bộ các trường thành viên UDN.',
       },
       {

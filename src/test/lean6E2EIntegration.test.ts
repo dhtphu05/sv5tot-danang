@@ -306,7 +306,7 @@ describe('5TOT ĐHĐN — LEAN-6 Full End-to-End System Integration Suite', () =
   // 4. UDN01–UDN09 & FW01–FW17: UDN Consolidation & One-Time Batch Forwarding
   // =========================================================================
   describe('UDN01–UDN09 & FW01–FW17: UDN Consolidation & One-Time Forwarding', () => {
-    it('UDN01–UDN03: All 8 UDN member institutions consolidate into shared unit-udn while preserving student identity', () => {
+    it('UDN01–UDN03: All 9 UDN member institutions consolidate into shared unit-udn while preserving student identity', () => {
       const udnMembers: Array<[string, string]> = [
         ['inst-dut', 'unit-udn'],
         ['inst-due', 'unit-udn'],
@@ -316,8 +316,9 @@ describe('5TOT ĐHĐN — LEAN-6 Full End-to-End System Integration Suite', () =
         ['inst-vku', 'unit-udn'],
         ['inst-vnuk', 'unit-udn'],
         ['inst-smp', 'unit-udn'],
+        ['inst-udck', 'unit-udn'],
       ];
-      assert.strictEqual(udnMembers.length, 8);
+      assert.strictEqual(udnMembers.length, 9);
 
       for (const [instId, expectedUnitId] of udnMembers) {
         const r = resolveSchoolReviewUnit(instId);

@@ -6,6 +6,11 @@
 
 import { isBackendMode } from '../../shared/config/executionMode';
 import { apiRequest } from '../../shared/api/httpClient';
+import {
+  DEFAULT_TRAINING_INSTITUTION,
+  findParticipatingInstitutionById,
+  normalizeTrainingInstitutionId,
+} from '../../demo/fixtures/institutionRegistry';
 import { StudentProfileDto } from '../../entities/application/studentApplicationTypes';
 import {
   canEditSchoolSupplement,
@@ -152,23 +157,13 @@ export function createWhiteBirdApplication(payload: {
       ? (payload.nominationTitle?.trim() || `Báo cáo thành tích cá nhân – ${payload.nomineeName.trim()}`)
       : (payload.nominationTitle?.trim() || 'Hồ sơ đề cử Giải thưởng 9/1 cấp Thành phố');
 
-  const institutionId = payload.institutionId || 'inst-dut';
-  const institutionName = payload.institutionName || 'Trường Đại học Bách khoa - Đại học Đà Nẵng';
-
-  const udnInstIds = new Set([
-    'inst-dut',
-    'inst-due',
-    'inst-ued',
-    'inst-ufl',
-    'inst-ufls',
-    'inst-ute',
-    'inst-vku',
-    'inst-smp',
-    'inst-vnuk',
-  ]);
-  const derivedUnitId = udnInstIds.has(institutionId.toLowerCase())
-    ? 'unit-udn'
-    : `unit-${institutionId.toLowerCase().replace(/^inst-/, '')}`;
+  const institutionId = normalizeTrainingInstitutionId(payload.institutionId || DEFAULT_TRAINING_INSTITUTION.id);
+  const institutionName =
+    payload.institutionName ||
+    findParticipatingInstitutionById(institutionId)?.officialName ||
+    DEFAULT_TRAINING_INSTITUTION.officialName;
+  const routing = resolveProgramSchoolUnit(institutionId);
+  const derivedUnitId = routing.unit?.id || `unit-${institutionId.toLowerCase().replace(/^inst-/, '')}`;
 
   const newApp: WhiteBirdApplication = {
     id,
@@ -180,7 +175,7 @@ export function createWhiteBirdApplication(payload: {
     institutionId,
     institutionName,
     schoolReviewUnitId: payload.schoolReviewUnitId || derivedUnitId,
-    schoolReviewUnitName: payload.schoolReviewUnitName || `Hội Sinh viên ${institutionName}`,
+    schoolReviewUnitName: payload.schoolReviewUnitName || routing.unit?.officialName || `Hội Sinh viên ${institutionName}`,
     facultyName: (payload.facultyName || '').trim(),
     className: (payload.className || '').trim(),
     academicYear,

@@ -18,6 +18,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { formatAcademicYearLabel } from '@5tot/contracts';
+import { normalizeTrainingInstitutionId } from '../../../demo/fixtures/institutionRegistry';
 import {
   StaffApplicationRecord,
   StaffNotificationItem,
@@ -27,6 +28,7 @@ import {
 import { Season } from '../../adminTypes';
 import {
   AUTHORITATIVE_SCHOOL_REVIEW_UNITS,
+  normalizeLegacySchoolReviewUnitId,
   SCHOOL_PRELIMINARY_STATUS_META,
   SchoolForwardingRecommendation,
 } from '../../schoolReviewTypes';
@@ -92,7 +94,7 @@ export const SchoolBackofficeViews: React.FC<SchoolBackofficeViewsProps> = ({
   onRecordRecommendation,
   onForwardToCity,
 }) => {
-  const userUnitId = currentUser.schoolReviewUnitId || 'unit-udn';
+  const userUnitId = normalizeLegacySchoolReviewUnitId(currentUser.schoolReviewUnitId || 'unit-udn');
   const isUdn = userUnitId === 'unit-udn';
   const unitConfig = AUTHORITATIVE_SCHOOL_REVIEW_UNITS.find(
     (u) => u.id === userUnitId
@@ -174,11 +176,13 @@ export const SchoolBackofficeViews: React.FC<SchoolBackofficeViewsProps> = ({
         if (inst) map.set(inst.id, inst.officialName);
       }
     }
-    for (const a of schoolApps) {
-      map.set(a.institution.id, a.institution.officialName);
+    if (!isUdn) {
+      for (const { institution } of schoolApps) {
+        map.set(institution.id, institution.officialName);
+      }
     }
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
-  }, [schoolApps, unitConfig]);
+  }, [isUdn, schoolApps, unitConfig]);
 
   const filteredApps = useMemo(() => {
     return schoolApps.filter((app) => {
@@ -192,7 +196,7 @@ export const SchoolBackofficeViews: React.FC<SchoolBackofficeViewsProps> = ({
 
       if (
         institutionFilter !== 'all' &&
-        app.institution.id !== institutionFilter
+        normalizeTrainingInstitutionId(app.institution.id) !== institutionFilter
       ) {
         return false;
       }

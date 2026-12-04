@@ -209,7 +209,7 @@ function mapBackendSnapshotToFrontend(raw: any, serverSeasons?: ServerSeason[]):
   );
   if (Array.isArray(raw.institutions)) {
     for (const srvInst of raw.institutions) {
-      if (!srvInst?.id) continue;
+      if (!srvInst?.id || srvInst.id === 'inst-udn' || srvInst.id === 'inst-ufls') continue;
       const existing = baseInstMap.get(srvInst.id);
       if (existing) {
         baseInstMap.set(srvInst.id, {

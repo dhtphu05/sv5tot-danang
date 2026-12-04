@@ -134,7 +134,7 @@ describe('5TOT ĐHĐN — Lean UX Feedback Consolidation (Fix 01–Fix 10)', () 
     assert.equal(AUTHORITATIVE_SCHOOL_REVIEW_UNITS.length, 18);
     const udn = AUTHORITATIVE_SCHOOL_REVIEW_UNITS.find((u) => u.id === 'unit-udn');
     assert.ok(udn);
-    assert.equal(udn?.memberInstitutionIds.length, 8);
+    assert.equal(udn?.memberInstitutionIds.length, 9);
 
     // Sidebar active resolution
     const activeForwardId = resolveActiveSidebarNavId('school_forwarded', mockSchoolOfficer);

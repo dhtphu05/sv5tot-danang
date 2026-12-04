@@ -63,7 +63,8 @@ describe('Program school preliminary review', () => {
       const id = `school-review-${track}`;
       const path = `${base}/${id}`;
       const draft = {
-        institutionId: track === 'collective' ? 'inst-dut' : 'inst-dtu',
+        institutionId: track === 'collective' ? 'inst-smp' : 'inst-dtu',
+        ...(track === 'collective' ? { institutionName: 'Trường Y Dược - Đại học Đà Nẵng' } : {}),
         schoolReviewUnitId: wrongOfficer.schoolReviewUnitId,
         collectiveName: 'Tập thể kiểm thử',
         nomineeName: 'Sinh viên kiểm thử',
@@ -99,8 +100,12 @@ describe('Program school preliminary review', () => {
       assert.equal((await call(otherOwner, path + '/submit', 'POST')).status, 403);
       const submitted = await call(owner, path + '/submit', 'POST');
       assert.equal(submitted.status, 200);
-      const { data } = await submitted.json() as { data: { status: string; schoolReview: { unitId: string; version: number; status: string } } };
+      const { data } = await submitted.json() as { data: { status: string; institutionId: string; institutionName: string; schoolReview: { unitId: string; version: number; status: string } } };
       assert.equal(data.status, 'school_review');
+      assert.equal(data.institutionId, draft.institutionId);
+      if (track === 'collective') {
+        assert.equal(data.institutionName, 'Trường Y Dược, Đại học Đà Nẵng');
+      }
       assert.equal(data.schoolReview.unitId, schoolOfficer.schoolReviewUnitId);
       assert.equal(data.schoolReview.status, 'pending');
 

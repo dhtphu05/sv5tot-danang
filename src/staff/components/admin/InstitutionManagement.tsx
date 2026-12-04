@@ -15,6 +15,7 @@
  * - CSV Export capability.
  */
 
+import { UDN_MEMBER_INSTITUTION_IDS } from '../../../demo/fixtures/institutionRegistry';
 import React, { useState, useMemo } from 'react';
 import {
   Search,
@@ -365,7 +366,7 @@ export const InstitutionManagement: React.FC<InstitutionManagementProps> = ({
             className="h-[36px] px-3 text-[12.5px] font-semibold text-[#172A3A] bg-[#F8FBFD] border border-[#DCE7EE] rounded-[8px] outline-none cursor-pointer"
           >
             <option value="all">Tất cả Hội đồng Sơ tuyển</option>
-            <option value="udn">Đại học Đà Nẵng (8 trường thành viên)</option>
+            <option value="udn">Đại học Đà Nẵng ({UDN_MEMBER_INSTITUTION_IDS.length} cơ sở thành viên)</option>
             <option value="independent">Đơn vị đào tạo độc lập</option>
           </select>
 
@@ -495,7 +496,7 @@ export const InstitutionManagement: React.FC<InstitutionManagementProps> = ({
                     <span>Quy tắc định tuyến khối Đại học Đà Nẵng</span>
                   </div>
                   <p className="leading-relaxed text-[#355870]">
-                    08 trường/viện thành viên Đại học Đà Nẵng dùng chung đầu mối <strong>Đại học Đà Nẵng (unit-udn)</strong> để tổng hợp <strong>01 danh sách đề nghị</strong> kèm <strong>01 văn bản quyết định (.PDF)</strong> trình lên <strong>Hội Sinh viên Việt Nam TP. Đà Nẵng</strong>.
+                    {UDN_MEMBER_INSTITUTION_IDS.length} cơ sở thành viên Đại học Đà Nẵng dùng chung đầu mối <strong>Đại học Đà Nẵng (unit-udn)</strong> để tổng hợp <strong>01 danh sách đề nghị</strong> kèm <strong>01 văn bản quyết định (.PDF)</strong> trình lên <strong>Hội Sinh viên Việt Nam TP. Đà Nẵng</strong>.
                   </p>
                 </div>
               )}

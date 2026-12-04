@@ -1,8 +1,10 @@
 /**
- * 5TOT Đà Nẵng — Danh mục 49 Khoa trực thuộc 08 Trường / Viện thành viên ĐHĐN tại Đà Nẵng (Cập nhật 2026)
+ * 5TOT Đà Nẵng — Danh mục Khoa trực thuộc 9 cơ sở thành viên Đại học Đà Nẵng (Cập nhật 2026)
  * Cơ quan quản lý: Thành Đoàn Đà Nẵng · Hội Sinh viên Việt Nam TP. Đà Nẵng
  * Phục vụ định tuyến đăng ký tài khoản, hồ sơ sinh viên và xét sơ tuyển (đầu mối chung unit-udn).
  */
+
+import { normalizeTrainingInstitutionId } from './institutionRegistry';
 
 export interface CanonicalFaculty {
   id: string;
@@ -78,6 +80,12 @@ export const CANONICAL_FACULTIES_2026: CanonicalFaculty[] = [
   { id: 'fac-vnuk-ktkd', institutionId: 'inst-vnuk', schoolReviewUnitId: 'unit-udn', code: 'VNUK_KT_KD', name: 'Khoa Kinh tế và Kinh doanh', isActive: true },
   { id: 'fac-vnuk-cntttt', institutionId: 'inst-vnuk', schoolReviewUnitId: 'unit-udn', code: 'VNUK_CNTT_TT', name: 'Khoa Công nghệ thông tin và Truyền thông', isActive: true },
   { id: 'fac-vnuk-khcn', institutionId: 'inst-vnuk', schoolReviewUnitId: 'unit-udn', code: 'VNUK_KH_CN', name: 'Khoa Khoa học và Công nghệ', isActive: true },
+
+  // 9. Phân hiệu Đại học Đà Nẵng tại Kon Tum (UDCK) - 04 Khoa
+  { id: 'fac-udck-kt', institutionId: 'inst-udck', schoolReviewUnitId: 'unit-udn', code: 'UDCK_KT', name: 'Khoa Kinh tế', isActive: true },
+  { id: 'fac-udck-spkhxh', institutionId: 'inst-udck', schoolReviewUnitId: 'unit-udn', code: 'UDCK_SP_KHXH', name: 'Khoa Sư phạm và Khoa học Xã hội', isActive: true },
+  { id: 'fac-udck-ktnn', institutionId: 'inst-udck', schoolReviewUnitId: 'unit-udn', code: 'UDCK_KT_NN', name: 'Khoa Kỹ thuật - Nông nghiệp', isActive: true },
+  { id: 'fac-udck-cntt', institutionId: 'inst-udck', schoolReviewUnitId: 'unit-udn', code: 'UDCK_CNTT', name: 'Khoa Công nghệ Thông tin', isActive: true },
 ];
 
 /**
@@ -85,7 +93,8 @@ export const CANONICAL_FACULTIES_2026: CanonicalFaculty[] = [
  */
 export function getFacultiesByInstitution(institutionId?: string | null): CanonicalFaculty[] {
   if (!institutionId) return [];
-  return CANONICAL_FACULTIES_2026.filter((f) => f.institutionId === institutionId && f.isActive);
+  const canonicalId = normalizeTrainingInstitutionId(institutionId);
+  return CANONICAL_FACULTIES_2026.filter((f) => f.institutionId === canonicalId && f.isActive);
 }
 
 /**

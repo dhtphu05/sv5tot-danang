@@ -20,6 +20,7 @@ import {
   Inbox,
   CheckCheck,
 } from 'lucide-react';
+import { normalizeTrainingInstitutionId, UDN_MEMBER_INSTITUTION_IDS } from '../../demo/fixtures/institutionRegistry';
 import { StaffApplicationRecord } from '../../staff/types';
 import {
   getApplicationCriteriaSummary,
@@ -92,7 +93,7 @@ export const SchoolForwardingTable: React.FC<SchoolForwardingTableProps> = ({
       // 1. Institution Filter
       if (
         institutionFilter !== 'all' &&
-        app.institution?.id !== institutionFilter
+        normalizeTrainingInstitutionId(app.institution?.id || '') !== institutionFilter
       ) {
         return false;
       }
@@ -228,7 +229,7 @@ export const SchoolForwardingTable: React.FC<SchoolForwardingTableProps> = ({
               className="h-[34px] px-3 rounded-[7px] bg-[#F7FAFC] border border-[#DCE7EE] text-[12.5px] font-semibold text-[#172A3A] cursor-pointer"
             >
               <option value="all">
-                {isUdn ? 'Tất cả 08 trường thành viên' : 'Tất cả đơn vị trực thuộc'}
+                {isUdn ? `Tất cả ${UDN_MEMBER_INSTITUTION_IDS.length} cơ sở thành viên` : 'Tất cả đơn vị trực thuộc'}
               </option>
               {memberInstitutions.map((m) => (
                 <option key={m.id} value={m.id}>

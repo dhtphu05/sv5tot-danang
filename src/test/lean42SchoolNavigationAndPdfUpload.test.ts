@@ -625,7 +625,7 @@ describe('LEAN-4.2: School Navigation & Workflow Deduplication (28 Tests)', () =
     assert.equal(unitUdn.code, 'UDN');
   });
 
-  it('27. 8 UDN member institutions consolidate to unit-udn while standalone institutions map 1:1', () => {
+  it('27. 9 UDN member institutions consolidate to unit-udn while standalone institutions map 1:1', () => {
     const udnMembers: Array<[string, string]> = [
       ['inst-dut', 'unit-udn'],
       ['inst-due', 'unit-udn'],
@@ -634,9 +634,10 @@ describe('LEAN-4.2: School Navigation & Workflow Deduplication (28 Tests)', () =
       ['inst-ute', 'unit-udn'],
       ['inst-vku', 'unit-udn'],
       ['inst-smp', 'unit-udn'],
+      ['inst-udck', 'unit-udn'],
       ['inst-vnuk', 'unit-udn'],
     ];
-    assert.equal(udnMembers.length, 8);
+    assert.equal(udnMembers.length, 9);
     for (const [instId, expectedUnitId] of udnMembers) {
       assert.equal(INSTITUTION_TO_SCHOOL_REVIEW_UNIT_MAP[instId], expectedUnitId);
       const resolved = resolveSchoolReviewUnit(instId);

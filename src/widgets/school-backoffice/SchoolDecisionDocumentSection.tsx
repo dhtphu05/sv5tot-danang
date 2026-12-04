@@ -7,6 +7,7 @@
 
 import React, { RefObject } from 'react';
 import { FileText, Eye, Trash2, FileCheck2, CheckCircle2, Upload, FileUp } from 'lucide-react';
+import { UDN_MEMBER_INSTITUTION_IDS } from '../../demo/fixtures/institutionRegistry';
 import { DecisionDocumentMetadata } from '../../staff/schoolReviewTypes';
 import { Button } from '../../components/buttons/Button';
 
@@ -73,7 +74,7 @@ export const SchoolDecisionDocumentSection: React.FC<
             </div>
             <p className="text-[12px] text-[#475569] mt-0.5">
               {isUdn
-                ? 'Đính kèm 01 tệp văn bản / tờ trình PDF đề xuất chính thức của Đại học Đà Nẵng (tổng hợp chung cho 08 trường thành viên).'
+                ? `Đính kèm 01 tệp văn bản / tờ trình PDF đề xuất chính thức của Đại học Đà Nẵng (tổng hợp chung cho ${UDN_MEMBER_INSTITUTION_IDS.length} cơ sở thành viên).`
                 : `Đính kèm 01 tệp văn bản / tờ trình PDF đề nghị chính thức có chữ ký và đóng dấu của ${unitName}.`}
             </p>
           </div>

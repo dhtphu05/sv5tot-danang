@@ -3,11 +3,12 @@
  * Extracted subcomponent for InstitutionManagement.tsx to keep file size modular (<1,000 lines).
  *
  * Enforces ADMIN-REVAMP Section 9:
- * - 8 UDN member schools (DUT, DUE, UED, UFL, UTE, VKU, VNUK, SMP) map to `unit-udn`
+ * - The nine UDN member institutions map to `unit-udn`
  * - One forwarding batch per School Review Unit per season
  * - Student original institution identity remains distinct
  */
 
+import { UDN_MEMBER_INSTITUTION_IDS } from '../../../demo/fixtures/institutionRegistry';
 import React from 'react';
 import {
   Building2,
@@ -53,8 +54,8 @@ export const SchoolReviewUnitMappingPanel: React.FC<
             </span>
           </div>
           <p className="text-[12px] text-[#526B7C] mt-0.5">
-            08 đơn vị thành viên Đại học Đà Nẵng phân tuyến về Cụm ĐHĐN (unit-udn) và
-            23 cơ sở đào tạo độc lập có Hội đồng Sơ tuyển cấp Trường riêng (01 đợt trình
+            {UDN_MEMBER_INSTITUTION_IDS.length} cơ sở thành viên Đại học Đà Nẵng phân tuyến về Cụm ĐHĐN (unit-udn) và
+            các cơ sở đào tạo độc lập có Hội đồng Sơ tuyển cấp Trường riêng (01 đợt trình
             danh sách/mùa) lập tờ trình đề nghị lên Hội Sinh viên TP. Đà Nẵng.
           </p>
         </div>
@@ -70,7 +71,7 @@ export const SchoolReviewUnitMappingPanel: React.FC<
             <>
               <CheckCircle2 size={14} />
               <span>
-                Phân tuyến hợp lệ ({mappingValidation.udnMemberCount}/8 đơn vị
+                Phân tuyến hợp lệ ({mappingValidation.udnMemberCount}/{UDN_MEMBER_INSTITUTION_IDS.length} cơ sở
                 thành viên ĐHĐN · {units.length} đơn vị sơ tuyển)
               </span>
             </>

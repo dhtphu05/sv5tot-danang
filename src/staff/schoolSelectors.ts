@@ -14,6 +14,7 @@
 import { StaffApplicationRecord, StaffUser } from './types';
 import {
   AUTHORITATIVE_SCHOOL_REVIEW_UNITS,
+  normalizeLegacySchoolReviewUnitId,
   resolveSchoolReviewUnit,
   SchoolPreliminaryStatus,
   SchoolReviewUnitId,
@@ -35,24 +36,10 @@ import {
 // 1. INSTITUTION & REVIEW UNIT SCOPE RESOLUTION
 // =============================================================================
 
-const LEGACY_UDN_MEMBER_UNIT_IDS = new Set<string>([
-  'unit-dut',
-  'unit-due',
-  'unit-ued',
-  'unit-ufl',
-  'unit-ute',
-  'unit-vku',
-  'unit-smp',
-  'unit-vnuk',
-  'unit-udck',
-]);
-
 function normalizeSchoolUnitId(
   unitId?: SchoolReviewUnitId | null
 ): SchoolReviewUnitId {
-  if (!unitId) return 'unit-udn';
-  if (LEGACY_UDN_MEMBER_UNIT_IDS.has(unitId)) return 'unit-udn';
-  return unitId;
+  return normalizeLegacySchoolReviewUnitId(unitId || 'unit-udn');
 }
 
 /**

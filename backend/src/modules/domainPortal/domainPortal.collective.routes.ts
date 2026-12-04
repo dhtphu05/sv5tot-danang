@@ -30,6 +30,7 @@ import {
 } from './domainPortal.dbSync';
 import { extractEvidenceWithOpenAI } from '../copilot/openaiOcr.service';
 import { ApiError } from '../../shared/errors/apiError';
+import { getUdnMemberInstitution, normalizeInstitutionId } from '../institutions/udnMemberInstitutions';
 import {
   assertProgramOwner,
   canEditProgramDeclarations,
@@ -94,14 +95,14 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     const {
       collectiveName,
       collectiveType,
-      institutionId,
+      institutionId: requestedInstitutionId,
       institutionName,
       facultyName,
       academicYear,
       contactPhone,
     } = (req.body || {}) as Record<string, string>;
 
-    if (!collectiveName || !collectiveType || !institutionId) {
+    if (!collectiveName || !collectiveType || !requestedInstitutionId) {
       res.status(400).json({
         success: false,
         errorCode: 'MISSING_REQUIRED_FIELDS',
@@ -110,6 +111,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       return;
     }
 
+    const institutionId = normalizeInstitutionId(requestedInstitutionId);
     const mappedUnit = SCHOOL_UNIT_MAP[institutionId];
     const id = `COL-${randomUUID()}`;
     const created: Record<string, any> = {
@@ -118,7 +120,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       collectiveType,
       institutionId,
       institutionName:
-        institutionName || mappedUnit?.instName || 'Trường Đại học Bách khoa – ĐHĐN',
+        getUdnMemberInstitution(institutionId)?.officialName || institutionName || mappedUnit?.instName || 'Trường Đại học Bách khoa – ĐHĐN',
       schoolReviewUnitId: mappedUnit?.unitId,
       schoolReviewUnitName: mappedUnit?.unitName,
       facultyName: facultyName || 'Khoa Đào tạo',
@@ -162,11 +164,13 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     if (collectiveName) app.collectiveName = collectiveName;
     if (collectiveType) app.collectiveType = collectiveType;
     if (institutionId) {
-      app.institutionId = institutionId;
-      app.schoolReviewUnitId = SCHOOL_UNIT_MAP[institutionId]?.unitId;
-      app.schoolReviewUnitName = SCHOOL_UNIT_MAP[institutionId]?.unitName;
+      app.institutionId = normalizeInstitutionId(institutionId);
+      app.schoolReviewUnitId = SCHOOL_UNIT_MAP[app.institutionId]?.unitId;
+      app.schoolReviewUnitName = SCHOOL_UNIT_MAP[app.institutionId]?.unitName;
     }
-    if (institutionName) app.institutionName = institutionName;
+    const member = institutionId && getUdnMemberInstitution(institutionId);
+    if (member) app.institutionName = member.officialName;
+    else if (institutionName) app.institutionName = institutionName;
     if (facultyName) app.facultyName = facultyName;
     if (contactPhone) app.contactPhone = contactPhone;
     app.updatedAt = new Date().toISOString();

@@ -32,6 +32,8 @@ import {
 } from 'lucide-react';
 import { HsvEmblem } from '../brand/HsvLogo';
 import { StaffRouteId } from '../../staff/types';
+import { UDN_MEMBER_INSTITUTION_IDS } from '../../demo/fixtures/institutionRegistry';
+import { INITIAL_INSTITUTIONS, INITIAL_SCHOOL_REVIEW_UNITS } from '../../staff/fixtures/admin/institutions';
 import { MANAGER_DEMO_SCENARIOS } from '../../staff/fixtures/demoScenarios';
 import {
   PROTOTYPE_SCENARIOS,
@@ -577,7 +579,7 @@ export const DemoLauncherPage: React.FC<DemoLauncherPageProps> = ({
                 </h2>
               </div>
               <span className="text-[12px] font-semibold text-[#526B7C]">
-                Toàn quyền cấu hình · 31 Cơ sở đào tạo tại Đà Nẵng · 05 Tiêu chí cấp Thành phố Đà Nẵng
+                Toàn quyền cấu hình · {INITIAL_INSTITUTIONS.length} cơ sở đào tạo · 05 Tiêu chí cấp Thành phố Đà Nẵng
               </span>
             </div>
 
@@ -592,8 +594,8 @@ export const DemoLauncherPage: React.FC<DemoLauncherPageProps> = ({
                 {
                   routeId: 'admin_institutions' as StaffRouteId,
                   code: 'ĐƠN VỊ',
-                  title: 'Quản lý 31 Cơ sở đào tạo & 24 Đơn vị xét sơ tuyển tại Đà Nẵng',
-                  desc: 'Đầy đủ 08 đơn vị thành viên ĐH Đà Nẵng (unit-udn) và 23 trường Đại học, Học viện, Cao đẳng độc lập trên địa bàn Thành phố.',
+                  title: `Quản lý ${INITIAL_INSTITUTIONS.length} cơ sở đào tạo và ${INITIAL_SCHOOL_REVIEW_UNITS.length} đơn vị xét sơ tuyển`,
+                  desc: `${UDN_MEMBER_INSTITUTION_IDS.length} cơ sở thành viên Đại học Đà Nẵng và các trường Đại học, Học viện, Cao đẳng độc lập.`,
                 },
                 {
                   routeId: 'admin_users' as StaffRouteId,

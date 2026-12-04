@@ -7,7 +7,11 @@ import {
   CRITERIA_DEFINITIONS_LIST,
   resolveMultiplicity,
 } from './criteriaDefinitions';
-import { DANANG_INSTITUTION_REGISTRY } from './institutionRegistry';
+import {
+  DEFAULT_TRAINING_INSTITUTION,
+  findParticipatingInstitutionById,
+  findParticipatingInstitutionByName,
+} from './institutionRegistry';
 import { resolveSchoolReviewUnit, SchoolReviewUnitId } from '../../staff/schoolReviewTypes';
 import {
   ApplicationEvidence,
@@ -264,66 +268,17 @@ export function resolveInstitutionFromUniversity(
   schoolReviewUnitName: string;
   educationLevelHint: 'Đại học' | 'Cao đẳng';
 } {
-  const normalizedInstId =
-    fallbackInstId === 'inst-ufls' ? 'inst-ufl' : fallbackInstId;
-
-  if (normalizedInstId) {
-    const byId = DANANG_INSTITUTION_REGISTRY.find(
-      (inst) => inst.id === normalizedInstId
-    );
-    if (byId) {
-      const routing = resolveSchoolReviewUnit(byId.id);
-      return {
-        institutionId: byId.id,
-        institutionName: university || byId.officialName,
-        schoolReviewUnitId: routing.unit?.id || 'unit-udn',
-        schoolReviewUnitName: routing.unit?.officialName || 'Đại học Đà Nẵng',
-        educationLevelHint: byId.educationLevelHint || 'Đại học',
-      };
-    }
-  }
-
-  const norm = (university || '').trim().toLowerCase();
-  if (norm) {
-    const exactMatch = DANANG_INSTITUTION_REGISTRY.find(
-      (inst) =>
-        inst.officialName.toLowerCase() === norm ||
-        inst.officialName.toLowerCase().replace(/–/g, '-') === norm.replace(/–/g, '-') ||
-        inst.searchKeywords.some((kw) => kw.toLowerCase() === norm)
-    );
-    const partialMatch =
-      exactMatch ||
-      DANANG_INSTITUTION_REGISTRY.find((inst) => {
-        const off = inst.officialName.toLowerCase();
-        const normalizedDashOff = off.replace(/–/g, '-');
-        const normalizedDashNorm = norm.replace(/–/g, '-');
-        return (
-          normalizedDashNorm.includes(normalizedDashOff) ||
-          normalizedDashOff.includes(normalizedDashNorm) ||
-          (inst.searchKeywords || []).some((kw) =>
-            kw.length >= 4 && normalizedDashNorm.includes(kw.toLowerCase())
-          )
-        );
-      });
-
-    if (partialMatch) {
-      const routing = resolveSchoolReviewUnit(partialMatch.id);
-      return {
-        institutionId: partialMatch.id,
-        institutionName: university || partialMatch.officialName,
-        schoolReviewUnitId: routing.unit?.id || 'unit-udn',
-        schoolReviewUnitName: routing.unit?.officialName || 'Đại học Đà Nẵng',
-        educationLevelHint: partialMatch.educationLevelHint || 'Đại học',
-      };
-    }
-  }
-
+  const institution =
+    (fallbackInstId ? findParticipatingInstitutionById(fallbackInstId) : undefined) ??
+    (university ? findParticipatingInstitutionByName(university) : undefined) ??
+    DEFAULT_TRAINING_INSTITUTION;
+  const routing = resolveSchoolReviewUnit(institution.id);
   return {
-    institutionId: 'inst-dut',
-    institutionName: university || 'Trường Đại học Bách khoa – ĐHĐN',
-    schoolReviewUnitId: 'unit-udn',
-    schoolReviewUnitName: 'Đại học Đà Nẵng',
-    educationLevelHint: 'Đại học',
+    institutionId: institution.id,
+    institutionName: university || institution.officialName,
+    schoolReviewUnitId: routing.unit?.id || 'unit-udn',
+    schoolReviewUnitName: routing.unit?.officialName || 'Đại học Đà Nẵng',
+    educationLevelHint: institution.educationLevelHint || 'Đại học',
   };
 }
 

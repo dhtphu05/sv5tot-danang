@@ -26,6 +26,7 @@ import {
 } from './domainPortal.state';
 import { dbManager } from '../../shared/database/prismaClient';
 import { defaultPasswordHasher } from '../auth/passwordHasher';
+import { getUdnMemberInstitution, normalizeInstitutionId } from '../institutions/udnMemberInstitutions';
 
 export interface AuthPortalRouteDeps {
   sessionService: SessionService;
@@ -99,7 +100,7 @@ export function registerAuthPortalRoutes(router: Router, deps: AuthPortalRouteDe
   // 1. AUTHENTICATION (/api/v2/portal/auth/*)
   // =========================================================================
   router.post('/auth/register', async (req: Request, res: Response): Promise<void> => {
-    const { fullName, email, studentCode, institutionId, institutionName, password, facultyDepartmentId, facultyName } = (req.body || {}) as {
+    const { fullName, email, studentCode, institutionId: requestedInstitutionId, institutionName, password, facultyDepartmentId, facultyName } = (req.body || {}) as {
       fullName?: string;
       email?: string;
       studentCode?: string;
@@ -110,7 +111,7 @@ export function registerAuthPortalRoutes(router: Router, deps: AuthPortalRouteDe
       facultyName?: string;
     };
 
-    if (!fullName || !email || !studentCode || !institutionId) {
+    if (!fullName || !email || !studentCode || !requestedInstitutionId) {
       res.status(400).json({
         success: false,
         errorCode: 'VALIDATION_ERROR',
@@ -119,6 +120,7 @@ export function registerAuthPortalRoutes(router: Router, deps: AuthPortalRouteDe
       return;
     }
 
+    const institutionId = normalizeInstitutionId(requestedInstitutionId);
     const normalizedEmail = email.trim().toLowerCase();
     const normalizedCode = studentCode.trim().toUpperCase();
 
@@ -162,6 +164,7 @@ export function registerAuthPortalRoutes(router: Router, deps: AuthPortalRouteDe
     }
 
     const resolvedInstName =
+      getUdnMemberInstitution(institutionId)?.officialName ||
       institutionName ||
       SCHOOL_UNIT_MAP[institutionId]?.instName ||
       'Trường Đại học Bách khoa – ĐHĐN';

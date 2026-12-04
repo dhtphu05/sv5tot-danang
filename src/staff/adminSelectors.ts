@@ -23,7 +23,7 @@ import {
   SeasonReadinessReport,
   StaffAccount,
 } from './adminTypes';
-import { normalizeVietnameseText } from '../demo/fixtures/institutionRegistry';
+import { normalizeVietnameseText, UDN_MEMBER_INSTITUTION_IDS } from '../demo/fixtures/institutionRegistry';
 import {
   ALL_CAPABILITY_METADATA,
   INITIAL_COLLECTIVE_CRITERIA_CONFIG,
@@ -40,16 +40,7 @@ import {
   validateSeasonTimeline,
 } from '@5tot/contracts';
 
-export const CANONICAL_UDN_INSTITUTION_IDS = [
-  'inst-dut',
-  'inst-due',
-  'inst-ued',
-  'inst-ufl',
-  'inst-ute',
-  'inst-vku',
-  'inst-smp',
-  'inst-vnuk',
-] as const;
+export const CANONICAL_UDN_INSTITUTION_IDS = UDN_MEMBER_INSTITUTION_IDS;
 
 // =============================================================================
 // 1. INSTITUTIONS & SCHOOL REVIEW UNITS SELECTORS & VALIDATORS
@@ -130,9 +121,15 @@ export function validateSchoolReviewUnitMapping(
   const errors: string[] = [];
   const activeInstitutions = institutions.filter((i) => i.status === 'active');
   const unmappedInstitutions = activeInstitutions.filter((i) => !i.schoolReviewUnitId);
-  const udnMemberCount = institutions.filter(
-    (i) => i.isUnderUdn && Boolean(i.schoolReviewUnitId)
-  ).length;
+  const udnUnit = reviewUnits.find((unit) => unit.id === 'unit-udn');
+  const missingUdnMembers = CANONICAL_UDN_INSTITUTION_IDS.filter((id) =>
+    !udnUnit?.memberInstitutionIds.includes(id) ||
+    !institutions.some((institution) => institution.id === id && institution.schoolReviewUnitId === 'unit-udn')
+  );
+  const udnMemberCount = CANONICAL_UDN_INSTITUTION_IDS.length - missingUdnMembers.length;
+  if (missingUdnMembers.length > 0) {
+    errors.push(`Chưa phân tuyến đủ các cơ sở thành viên về Đại học Đà Nẵng: ${missingUdnMembers.join(', ')}.`);
+  }
 
   if (unmappedInstitutions.length > 0) {
     errors.push(
@@ -492,7 +489,7 @@ export function evaluateSeasonReadiness(params: {
     passed: unitMappingValidation.isValid,
     severity: 'blocking',
     detailVi: unitMappingValidation.isValid
-      ? 'Tất cả cơ sở đào tạo đang hoạt động đã được gán hợp lệ với Hội đồng Sơ tuyển cấp Trường/Đơn vị (08 trường ĐHĐN gom về unit-udn, các trường độc lập xét trực tiếp).'
+      ? `Tất cả cơ sở đào tạo đang hoạt động đã được gán hợp lệ với Hội đồng Sơ tuyển cấp Trường/Đơn vị (${UDN_MEMBER_INSTITUTION_IDS.length} cơ sở ĐHĐN gom về unit-udn, các trường độc lập xét trực tiếp).`
       : unitMappingValidation.errors[0],
     targetRoute: 'admin_institutions',
     actionLabelVi: 'Gán đơn vị xét sơ tuyển',

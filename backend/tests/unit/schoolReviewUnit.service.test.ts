@@ -19,26 +19,62 @@ describe('Backend V2: School Review Unit Domain Service Unit Tests', () => {
     service = new SchoolReviewUnitService(fakeUnitRepo, fakeInstRepo);
   });
 
-  it('routes all 8 UDN member universities to unit-udn (Đại học Đà Nẵng)', async () => {
+  it('routes all 9 UDN member institutions to unit-udn (Đại học Đà Nẵng)', async () => {
     const udnMembers = [
-      'inst-dut',
       'inst-due',
+      'inst-dut',
       'inst-ued',
       'inst-ufl',
       'inst-ute',
       'inst-vku',
       'inst-smp',
       'inst-vnuk',
+      'inst-udck',
     ];
 
     for (const instId of udnMembers) {
-      const resolution = await service.resolveUnitForInstitution(instId, 'INDIVIDUAL');
-      assert.equal(resolution.resolved, true, `Failed for ${instId}`);
-      assert.ok(resolution.unit);
-      assert.equal(resolution.unit.id, 'unit-udn');
-      assert.equal(resolution.unit.code, 'UDN');
-      assert.equal(resolution.unit.officialName, 'Đại học Đà Nẵng');
+      for (const track of ['INDIVIDUAL', 'COLLECTIVE', 'WHITE_BIRD'] as const) {
+        const resolution = await service.resolveUnitForInstitution(instId, track);
+        assert.equal(resolution.resolved, true, `Failed for ${instId} in ${track}`);
+        assert.equal(resolution.trainingInstitutionId, instId);
+        assert.ok(resolution.unit);
+        assert.equal(resolution.unit.id, 'unit-udn');
+        assert.equal(resolution.unit.code, 'UDN');
+        assert.equal(resolution.unit.officialName, 'Đại học Đà Nẵng');
+      }
     }
+  });
+
+  it('resolves the legacy Ngoại ngữ ID using the canonical institution', async () => {
+    const resolution = await service.resolveUnitForInstitution('inst-ufls');
+    assert.equal(resolution.resolved, true);
+    assert.equal(resolution.unit?.id, 'unit-udn');
+  });
+
+  it('flags a missing canonical member institution in the routing check', async () => {
+    const list = fakeInstRepo.list.bind(fakeInstRepo);
+    fakeInstRepo.list = async (filter) => {
+      const page = await list(filter);
+      return { ...page, data: page.data.filter(({ id }) => id !== 'inst-udck') };
+    };
+
+    const result = await service.validateAllMappings();
+    assert.equal(result.valid, false);
+    assert.ok(result.unmappedInstitutionIds.includes('inst-udck'));
+  });
+
+  it('does not require a school review unit for the city operating organization', async () => {
+    const cityOrganization = await fakeInstRepo.create({
+      code: 'HSV-DN',
+      officialName: 'Hội Sinh viên Việt Nam Thành phố Đà Nẵng',
+      shortName: 'HSV TP. Đà Nẵng',
+      group: 'CITY_YOUTH_UNION_UNIT',
+      hasStudentAssoc: true,
+      isActive: true,
+    });
+
+    const result = await service.validateAllMappings();
+    assert.ok(!result.unmappedInstitutionIds.includes(cityOrganization.id));
   });
 
   it('routes independent universities to their respective review units', async () => {
@@ -124,7 +160,7 @@ describe('Backend V2: School Review Unit Domain Service Unit Tests', () => {
     const unitUdn = await service.getUnitById('unit-udn');
     assert.equal(unitUdn.code, 'UDN');
     // It's a standard SchoolReviewUnitDto, not a separate intermediate stage hierarchy
-    assert.ok(unitUdn.memberInstitutionIds.length >= 8);
+    assert.equal(unitUdn.memberInstitutionIds.length, 9);
   });
 
   // --------------------------------------------------------------------------
@@ -142,6 +178,7 @@ describe('Backend V2: School Review Unit Domain Service Unit Tests', () => {
       { id: 'app-vku-01', institutionId: 'inst-vku', schoolReviewUnitId: 'unit-udn' },
       { id: 'app-smp-01', institutionId: 'inst-smp', schoolReviewUnitId: 'unit-udn' },
       { id: 'app-vnuk-01', institutionId: 'inst-vnuk', schoolReviewUnitId: 'unit-udn' },
+      { id: 'app-udck-01', institutionId: 'inst-udck', schoolReviewUnitId: 'unit-udn' },
     ];
 
     for (const app of udnApplications) {

@@ -1,4 +1,9 @@
 import {
+  DEFAULT_TRAINING_INSTITUTION,
+  findParticipatingInstitutionById,
+  normalizeTrainingInstitutionId,
+} from '../../demo/fixtures/institutionRegistry';
+import {
   ApplicationEvidence,
   CollectiveApplication,
   CollectiveRequirementId,
@@ -48,12 +53,15 @@ export function createCollectiveApplication(payload: {
     return existing; // Avoid duplicates
   }
 
-  const routing = resolveSchoolReviewUnit(payload.institutionId);
+  const institutionId = normalizeTrainingInstitutionId(payload.institutionId);
+  const routing = resolveSchoolReviewUnit(institutionId);
   const resolvedUnitId = payload.schoolReviewUnitId || routing.unit?.id || 'unit-udn';
   const resolvedUnitName =
     payload.schoolReviewUnitName || routing.unit?.officialName || 'Đại học Đà Nẵng';
   const resolvedInstName =
-    payload.institutionName || 'Trường Đại học Bách khoa – ĐHĐN';
+    payload.institutionName ||
+    findParticipatingInstitutionById(institutionId)?.officialName ||
+    DEFAULT_TRAINING_INSTITUTION.officialName;
 
   const newId = `COL-2026-DN-${Date.now().toString(36).toUpperCase()}`;
   const now = new Date().toISOString();
@@ -64,7 +72,7 @@ export function createCollectiveApplication(payload: {
     collectiveId: `col-${Date.now()}`,
     collectiveName: payload.collectiveName,
     collectiveType: payload.collectiveType,
-    institutionId: payload.institutionId,
+    institutionId,
     institutionName: resolvedInstName,
     schoolReviewUnitId: resolvedUnitId,
     schoolReviewUnitName: resolvedUnitName,
