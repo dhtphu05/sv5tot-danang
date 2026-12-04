@@ -347,13 +347,13 @@ export const OperationsConfigView: React.FC<OperationsConfigViewProps> = ({
               <li className="flex items-center gap-1.5">
                 <CheckCircle2 size={12} className="text-[#16A34A]" />
                 <span>
-                  Tối đa 01 đợt gửi danh sách / Đơn vị xét sơ tuyển / mùa
+                  Mỗi đơn vị gửi tối đa 01 đợt cho mỗi loại hồ sơ trong một mùa xét
                 </span>
               </li>
               <li className="flex items-center gap-1.5">
                 <CheckCircle2 size={12} className="text-[#16A34A]" />
                 <span>
-                  Tập thể (TT01–TT04) nộp trực tiếp lên Thành phố; AI chỉ tư vấn
+                  Đơn vị sơ tuyển hồ sơ Tập thể và 9/1 trước khi chuyển Thành phố
                 </span>
               </li>
             </ul>

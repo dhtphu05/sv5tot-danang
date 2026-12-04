@@ -65,7 +65,7 @@ export const CollectiveRequirementNav: React.FC<CollectiveRequirementNavProps> =
           <span>Cơ chế xét duyệt trực tiếp cấp Thành phố</span>
         </div>
         <p className="text-[#607483] leading-relaxed">
-          Hồ sơ Tập thể nộp trực tiếp đến Hội Sinh viên TP. Đà Nẵng để thẩm định độc lập 4 tiêu chuẩn TT01–TT04, không qua khâu duyệt trung gian cấp Trường.
+          Đơn vị sơ tuyển 04 tiêu chuẩn TT01–TT04 và chuyển hồ sơ được đề xuất lên Thành phố.
         </p>
       </div>
     </div>

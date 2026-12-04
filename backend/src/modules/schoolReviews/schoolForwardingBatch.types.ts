@@ -5,6 +5,9 @@
  */
 
 export type ForwardingBatchStatus = 'DRAFT' | 'FORWARDED';
+export const SCHOOL_FORWARDING_TRACKS = ['INDIVIDUAL', 'COLLECTIVE', 'WHITE_BIRD'] as const;
+export type SchoolForwardingTrack = typeof SCHOOL_FORWARDING_TRACKS[number];
+export type ProgramForwardingTrack = Exclude<SchoolForwardingTrack, 'INDIVIDUAL'>;
 
 export interface DecisionDocumentMetadata {
   decisionNumber?: string; // Optional for PDF-only upload, preserved for historical records
@@ -27,6 +30,7 @@ export interface InstitutionBatchBreakdown {
 }
 
 export interface SchoolForwardingBatchSummaryDto {
+  track?: SchoolForwardingTrack;
   schoolReviewUnitId: string;
   schoolReviewUnitName: string;
   seasonId: string;
@@ -47,6 +51,7 @@ export interface SchoolForwardingBatchSummaryDto {
 }
 
 export interface SchoolForwardingBatchDto {
+  track?: SchoolForwardingTrack;
   id: string;
   seasonId: string;
   schoolReviewUnitId: string;
@@ -75,6 +80,7 @@ export interface SchoolForwardingBatchDto {
 }
 
 export interface SaveBatchDraftInput {
+  track?: SchoolForwardingTrack;
   seasonId: string;
   selectedApplicationIds: string[];
   forwardingNote?: string;
@@ -82,25 +88,30 @@ export interface SaveBatchDraftInput {
 }
 
 export interface AttachDecisionDocumentInput {
+  track?: SchoolForwardingTrack;
   seasonId: string;
   decisionNumber?: string;
   decisionTitle?: string;
   decisionDate?: string;
   signedByName?: string;
   signedByTitle?: string;
-  fileId: string;
+  fileId?: string;
   fileName: string;
   fileSize: number;
   fileUrl?: string;
+  fileBase64?: string;
 }
 
 export interface ConfirmBatchForwardingInput {
+  track?: SchoolForwardingTrack;
   seasonId: string;
   idempotencyKey?: string;
   forwardingNote?: string;
+  expectedVersion?: number;
 }
 
 export interface BatchForwardingResultDto {
+  track?: SchoolForwardingTrack;
   batchId: string;
   seasonId: string;
   schoolReviewUnitId: string;
@@ -110,4 +121,9 @@ export interface BatchForwardingResultDto {
   decisionNumber: string;
   status: 'FORWARDED';
   isDuplicateCallIdempotent?: boolean;
+}
+
+export interface SchoolForwardingBatchDecisionDocument {
+  fileName: string;
+  content: Buffer;
 }

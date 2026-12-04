@@ -141,7 +141,7 @@ describe('ADMIN-REVAMP.1: Central-Style Award Selection Timeline & Hardcode Elim
         schoolReviewEndAt: new Date('2026-10-18T10:00:00Z'),
         schoolForwardingDeadline: new Date('2026-10-18T10:00:00Z'),
         collectiveSubmissionStart: new Date('2026-10-01T00:00:00Z'),
-        collectiveSubmissionEnd: new Date('2026-10-18T10:00:00Z'),
+        collectiveSubmissionEnd: new Date('2026-10-17T10:00:00Z'),
         cityReviewStartAt: new Date('2026-10-19T00:00:00Z'),
         cityReviewEndAt: new Date('2026-10-22T10:00:00Z'),
         committeeMeetingStartAt: new Date('2026-10-23T01:30:00Z'),
@@ -162,8 +162,8 @@ describe('ADMIN-REVAMP.1: Central-Style Award Selection Timeline & Hardcode Elim
       assert.ok(invalidForwarding.errors.length > 0);
     });
 
-    it('TL13–TL16: Collective submission T04 is evaluated independently of School forwarding T03', () => {
-      const parallelCheck = validateCentralTimelineDates({
+    it('TL13–TL16: T04 must close before the School review deadline', () => {
+      const invalidWindow = validateCentralTimelineDates({
         individualSubmissionStart: new Date('2026-10-05T00:00:00Z'),
         individualSubmissionEnd: new Date('2026-10-12T13:00:00Z'),
         schoolForwardingDeadline: new Date('2026-10-14T10:00:00Z'),
@@ -172,7 +172,8 @@ describe('ADMIN-REVAMP.1: Central-Style Award Selection Timeline & Hardcode Elim
         cityReviewStartAt: new Date('2026-10-15T00:00:00Z'),
         cityReviewEndAt: new Date('2026-10-22T10:00:00Z'),
       });
-      assert.equal(parallelCheck.valid, true);
+      assert.equal(invalidWindow.valid, false);
+      assert.ok(invalidWindow.errors.some((message) => message.includes('(T04)') && message.includes('(T02)')));
     });
   });
 

@@ -781,7 +781,7 @@ export function isApplicationEligibleForCityIntake(app: {
     ) {
       return {
         eligible: true,
-        message: 'Hồ sơ tập thể đã nộp trực tiếp lên Thành phố hợp lệ, sẵn sàng tiếp nhận và phân công.',
+        message: 'Hồ sơ tập thể đã được chuyển lên Thành phố, sẵn sàng tiếp nhận và phân công.',
       };
     }
     return {

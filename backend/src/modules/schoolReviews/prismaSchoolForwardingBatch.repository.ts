@@ -5,11 +5,14 @@
  */
 
 import type { ISchoolForwardingBatchRepository } from './schoolForwardingBatch.repository';
+import type { Prisma } from '@prisma/client';
 import type {
   SchoolForwardingBatchDto,
   SchoolForwardingBatchSummaryDto,
   SaveBatchDraftInput,
   AttachDecisionDocumentInput,
+  SchoolForwardingTrack,
+  SchoolForwardingBatchDecisionDocument,
 } from './schoolForwardingBatch.types';
 import { dbManager } from '../../shared/database/prismaClient';
 import { getEnvironment } from '../../config/environment';
@@ -21,6 +24,7 @@ import {
   isLegacyMockOrTestAppId,
   isNonUdnInstitutionRecord,
 } from '../domainPortal/domainPortal.state';
+import { ProgramSchoolForwardingBatches } from './prismaProgramSchoolForwardingBatch';
 
 const UDN_EQUIVALENT_UNIT_IDS = new Set([
   'unit-udn',
@@ -44,7 +48,13 @@ function normalizeCanonicalUnitId(unitId?: string | null): string {
   return raw;
 }
 
+function batchWhere(schoolReviewUnitId: string, seasonId: string, track: SchoolForwardingTrack = 'INDIVIDUAL') {
+  return { schoolReviewUnitId_seasonId_track: { schoolReviewUnitId, seasonId, track } };
+}
+
 export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingBatchRepository {
+  private readonly programs = new ProgramSchoolForwardingBatches();
+
   private async getClient() {
     const env = getEnvironment();
     if (env.BACKEND_DATABASE_MODE === 'offline') {
@@ -53,7 +63,7 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
         'DATABASE_OFFLINE'
       );
     }
-    return dbManager.getClient();
+    return dbManager.getClient() as unknown as Promise<Prisma.DefaultPrismaClient>;
   }
 
   private async resolveEffectiveSeasonId(prisma: any, requestedSeasonId?: string): Promise<string> {
@@ -73,18 +83,16 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
 
   public async findBatchByUnitAndSeason(
     unitId: string,
-    seasonId: string
+    seasonId: string,
+    track: SchoolForwardingTrack = 'INDIVIDUAL'
   ): Promise<SchoolForwardingBatchDto | null> {
     const prisma = await this.getClient();
-    const canonicalUnitId = normalizeCanonicalUnitId(unitId) || unitId;
-    const effectiveSeasonId = await this.resolveEffectiveSeasonId(prisma, seasonId);
+    const batchUnitId = track === 'INDIVIDUAL' ? normalizeCanonicalUnitId(unitId) || unitId : unitId;
+    const effectiveSeasonId = track === 'INDIVIDUAL'
+      ? await this.resolveEffectiveSeasonId(prisma, seasonId)
+      : (await this.programs.getSeason(prisma, seasonId)).id;
     const batch = await (prisma as any).schoolForwardingBatch.findUnique({
-      where: {
-        schoolReviewUnitId_seasonId: {
-          schoolReviewUnitId: canonicalUnitId,
-          seasonId: effectiveSeasonId,
-        },
-      },
+      where: batchWhere(batchUnitId, effectiveSeasonId, track),
       include: {
         schoolReviewUnit: true,
       },
@@ -112,6 +120,10 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
   ): Promise<SchoolForwardingBatchDto> {
     const prisma = await this.getClient();
     const canonicalUnitId = normalizeCanonicalUnitId(unitId) || unitId;
+    if (input.track && input.track !== 'INDIVIDUAL') {
+      const batch = await this.programs.saveDraft(prisma, unitId, input.track, input);
+      return this.mapToDto(batch);
+    }
     const effectiveSeasonId = await this.resolveEffectiveSeasonId(prisma, input.seasonId);
     const parsedDecisionDate = input.decisionMetadata?.decisionDate
       ? new Date(input.decisionMetadata.decisionDate)
@@ -122,12 +134,7 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
         : undefined;
 
     const batch = await (prisma as any).schoolForwardingBatch.upsert({
-      where: {
-        schoolReviewUnitId_seasonId: {
-          schoolReviewUnitId: canonicalUnitId,
-          seasonId: effectiveSeasonId,
-        },
-      },
+      where: batchWhere(canonicalUnitId, effectiveSeasonId),
       create: {
         schoolReviewUnitId: canonicalUnitId,
         seasonId: effectiveSeasonId,
@@ -163,10 +170,18 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
   public async attachDecisionDocument(
     unitId: string,
     input: AttachDecisionDocumentInput,
-    _userId: string
+    _userId: string,
+    content?: Buffer
   ): Promise<SchoolForwardingBatchDto> {
     const prisma = await this.getClient();
     const canonicalUnitId = normalizeCanonicalUnitId(unitId) || unitId;
+    if (input.track && input.track !== 'INDIVIDUAL') {
+      if (!content) {
+        throw ApiError.badRequest('Cần tải lên tệp PDF văn bản đề nghị.', 'DECISION_FILE_REQUIRED');
+      }
+      const batch = await this.programs.attachDocument(prisma, unitId, input.track, input, content);
+      return this.mapToDto(batch);
+    }
     const effectiveSeasonId = await this.resolveEffectiveSeasonId(prisma, input.seasonId);
     const parsedDecisionDate = input.decisionDate ? new Date(input.decisionDate) : undefined;
     const validDecisionDate =
@@ -175,12 +190,7 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
         : undefined;
 
     const batch = await (prisma as any).schoolForwardingBatch.upsert({
-      where: {
-        schoolReviewUnitId_seasonId: {
-          schoolReviewUnitId: canonicalUnitId,
-          seasonId: effectiveSeasonId,
-        },
-      },
+      where: batchWhere(canonicalUnitId, effectiveSeasonId),
       create: {
         schoolReviewUnitId: canonicalUnitId,
         seasonId: effectiveSeasonId,
@@ -224,10 +234,19 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
     userId: string,
     forwardingNote?: string,
     idempotencyKey?: string,
-    payloadHash?: string
-  ): Promise<SchoolForwardingBatchDto> {
+    payloadHash?: string,
+    track: SchoolForwardingTrack = 'INDIVIDUAL',
+    expectedVersion?: number
+  ): Promise<SchoolForwardingBatchDto & { isDuplicateCallIdempotent?: boolean }> {
     const prisma = await this.getClient();
     const canonicalUnitId = normalizeCanonicalUnitId(unitId) || unitId;
+    if (track !== 'INDIVIDUAL') {
+      const { batch, duplicate } = await this.programs.confirm(prisma, {
+        id: batchId, unitId, seasonId, track, userId, forwardingNote,
+        idempotencyKey, payloadHash, expectedVersion,
+      });
+      return { ...this.mapToDto(batch), isDuplicateCallIdempotent: duplicate };
+    }
     const effectiveSeasonId = await this.resolveEffectiveSeasonId(prisma, seasonId);
     const now = new Date();
 
@@ -374,7 +393,8 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
   public async validateApplicationEligibility(
     unitId: string,
     seasonId: string,
-    applicationIds: string[]
+    applicationIds: string[],
+    track: SchoolForwardingTrack = 'INDIVIDUAL'
   ): Promise<{
     valid: boolean;
     invalidApplicationIds: string[];
@@ -382,6 +402,9 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
   }> {
     const prisma = await this.getClient();
     const canonicalUnitId = normalizeCanonicalUnitId(unitId) || unitId;
+    if (track !== 'INDIVIDUAL') {
+      return this.programs.checkEligibility(prisma, unitId, seasonId, track, applicationIds);
+    }
     const effectiveSeasonId = await this.resolveEffectiveSeasonId(prisma, seasonId);
     const invalidIds: string[] = [];
     const reasons: string[] = [];
@@ -485,10 +508,14 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
 
   public async getBatchSummary(
     unitId: string,
-    seasonId: string
+    seasonId: string,
+    track: SchoolForwardingTrack = 'INDIVIDUAL'
   ): Promise<SchoolForwardingBatchSummaryDto> {
     const prisma = await this.getClient();
     const canonicalUnitId = normalizeCanonicalUnitId(unitId) || unitId;
+    if (track !== 'INDIVIDUAL') {
+      return this.programs.getSummary(prisma, unitId, seasonId, track);
+    }
     const effectiveSeasonId = await this.resolveEffectiveSeasonId(prisma, seasonId);
 
     const unit = await (prisma as any).schoolReviewUnit.findUnique({
@@ -568,12 +595,7 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
     const applications = [...dbApplications, ...mergedPortalApps];
 
     const existingBatch = await (prisma as any).schoolForwardingBatch.findUnique({
-      where: {
-        schoolReviewUnitId_seasonId: {
-          schoolReviewUnitId: canonicalUnitId,
-          seasonId: effectiveSeasonId,
-        },
-      },
+      where: batchWhere(canonicalUnitId, effectiveSeasonId),
     });
 
     const rawDraftSelectedIds: string[] = Array.isArray(existingBatch?.selectedApplicationIds)
@@ -710,9 +732,12 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
     };
   }
 
-  public async listIncomingBatchesForCity(seasonId?: string): Promise<SchoolForwardingBatchDto[]> {
+  public async listIncomingBatchesForCity(
+    seasonId?: string,
+    track: SchoolForwardingTrack = 'INDIVIDUAL'
+  ): Promise<SchoolForwardingBatchDto[]> {
     const prisma = await this.getClient();
-    const where: any = { status: 'FORWARDED' };
+    const where: any = { status: 'FORWARDED', track };
     if (seasonId) where.seasonId = seasonId;
 
     const batches = await (prisma as any).schoolForwardingBatch.findMany({
@@ -722,6 +747,13 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
     });
 
     return batches.map((b: any) => this.mapToDto(b));
+  }
+
+  public async readDecisionDocument(
+    batchId: string,
+    scope: { unitId: string } | { forwardedOnly: true }
+  ): Promise<SchoolForwardingBatchDecisionDocument | null> {
+    return this.programs.readDecisionDocument(await this.getClient(), batchId, scope);
   }
 
   public async recordAuditEvent(_event: {
@@ -737,6 +769,7 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
   private mapToDto(b: any): SchoolForwardingBatchDto {
     return {
       id: b.id,
+      ...(b.track && b.track !== 'INDIVIDUAL' ? { track: b.track } : {}),
       seasonId: b.seasonId,
       schoolReviewUnitId: b.schoolReviewUnitId,
       schoolReviewUnitName: b.schoolReviewUnit?.officialName,

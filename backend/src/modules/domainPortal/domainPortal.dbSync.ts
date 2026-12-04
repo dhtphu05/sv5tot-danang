@@ -116,6 +116,48 @@ async function upsertPersistentRecord(
   return true;
 }
 
+export type PortalProgramCollection = 'collective_application' | 'white_bird_application';
+
+export async function loadPortalProgramRecords(
+  collection: PortalProgramCollection,
+  id?: string
+): Promise<Array<Record<string, any>>> {
+  const prisma = await dbManager.getClient();
+  await ensurePortalDbSchema(prisma);
+  const rows = (await prisma.$queryRawUnsafe(
+    `SELECT "payload" FROM "portal_persistent_records"
+      WHERE "collection" = $1 AND ($2::text IS NULL OR "record_key" = $2)
+      ORDER BY "updated_at" DESC`,
+    collection,
+    id ?? null
+  )) as Array<{ payload: Record<string, any> }>;
+  return rows.map(({ payload }) => payload);
+}
+
+export async function compareAndSetPortalProgramRecord(
+  collection: PortalProgramCollection,
+  id: string,
+  previous: Record<string, any> | undefined,
+  next: Record<string, any>
+): Promise<boolean> {
+  const prisma = await dbManager.getClient();
+  await ensurePortalDbSchema(prisma);
+  const payload = JSON.stringify(next);
+  const written = previous
+    ? await prisma.$executeRawUnsafe(
+        `UPDATE "portal_persistent_records"
+          SET "payload" = $3::jsonb, "updated_at" = NOW()
+          WHERE "collection" = $1 AND "record_key" = $2 AND "payload" = $4::jsonb`,
+        collection, id, payload, JSON.stringify(previous)
+      )
+    : await prisma.$executeRawUnsafe(
+        `INSERT INTO "portal_persistent_records" ("collection", "record_key", "payload")
+          VALUES ($1, $2, $3::jsonb) ON CONFLICT ("collection", "record_key") DO NOTHING`,
+        collection, id, payload
+      );
+  return written === 1;
+}
+
 function isDraftAppStatus(
   status?: string | null,
   schoolPreliminaryStatus?: string | null,
@@ -902,21 +944,6 @@ export async function flushPortalStateToNeonDbNow(): Promise<void> {
           .catch(() => {});
       }
 
-      // 4. Collective Applications
-      for (const col of portalState.collectiveApplications) {
-        const colId = String(col?.id || col?.applicationId || '');
-        if (!colId) continue;
-        if (!isTestRuntime() && isLegacyMockOrTestAppId(colId)) continue;
-        await upsertPersistentRecord(prisma, 'collective_application', colId, col);
-      }
-
-      // 4b. White Bird Award Applications
-      for (const wb of portalState.whiteBirdApplications) {
-        const wbId = String(wb?.id || '');
-        if (!wbId) continue;
-        await upsertPersistentRecord(prisma, 'white_bird_application', wbId, wb);
-      }
-
       // 5. Evidence Index — only persist newly added/modified evidence records (never re-stringify 68MB of already-persisted blobs)
       for (const [evId, ev] of portalState.evidenceIndex.entries()) {
         if (persistedEvidenceIds.has(evId)) continue;
@@ -959,16 +986,18 @@ export function schedulePortalStateNeonDbSync(): void {
 }
 
 export async function persistEvidenceRecordToNeonDb(
-  record: StoredEvidenceRecord
+  record: StoredEvidenceRecord,
+  required = false
 ): Promise<void> {
-  persistedEvidenceIds.add(record.id);
   if (!isNeonDbSyncEnabled()) return;
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const prisma = (await dbManager.getClient()) as any;
     await ensurePortalDbSchema(prisma);
     await upsertPersistentRecord(prisma, 'evidence_record', record.id, record);
+    persistedEvidenceIds.add(record.id);
   } catch (err) {
+    if (required) throw err;
     console.warn(
       '[NeonDB Sync] Warning during direct evidence persistence:',
       err instanceof Error ? err.message : String(err)

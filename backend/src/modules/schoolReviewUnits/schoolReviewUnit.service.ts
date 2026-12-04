@@ -12,6 +12,7 @@ import type {
   CreateSchoolReviewUnitInput,
   UpdateSchoolReviewUnitInput,
   ReviewApplicationScopeContext,
+  SchoolReviewTrack,
   SharedUdnReviewerAuditContext,
 } from './schoolReviewUnit.types';
 import { ApiError } from '../../shared/errors/apiError';
@@ -94,25 +95,14 @@ export class SchoolReviewUnitService {
   }
 
   /**
-   * Authoritative Scope & Unit Resolution for an Individual Student Application.
+   * Authoritative scope and unit resolution for an application.
    * Resolves the unique authorized SchoolReviewUnit based on trainingInstitutionId.
    */
   public async resolveUnitForInstitution(
     trainingInstitutionId: string,
-    track: 'INDIVIDUAL' | 'COLLECTIVE' = 'INDIVIDUAL'
+    _track: SchoolReviewTrack = 'INDIVIDUAL'
   ): Promise<SchoolReviewUnitResolutionResult> {
-    // 1. Collective Track: No School Review Unit stage!
-    if (track === 'COLLECTIVE') {
-      return {
-        resolved: false,
-        unit: null,
-        trainingInstitutionId,
-        errorCode: 'COLLECTIVE_NOT_APPLICABLE',
-        errorMessage: 'Hồ sơ Tập thể nộp trực tiếp Cấp Thành phố Đà Nẵng, không qua xét sơ cấp Trường.',
-      };
-    }
-
-    // 2. Validate Institution exists if institutionRepo is available
+    // Validate Institution exists if institutionRepo is available.
     if (this.institutionRepo) {
       const inst = await this.institutionRepo.findById(trainingInstitutionId);
       if (!inst) {
@@ -185,7 +175,6 @@ export class SchoolReviewUnitService {
 
   /**
    * Authoritative Check: Can this School Officer review this specific application?
-   * - Collective track applications NEVER enter School-level review.
    * - UDN shared reviewer (officerSchoolReviewUnitId = 'unit-udn') CAN review applications
    *   from any configured member institution (DUT, DUE, UED, UFL, etc.) because all
    *   resolve to schoolReviewUnitId = 'unit-udn'.
@@ -196,9 +185,6 @@ export class SchoolReviewUnitService {
     officerSchoolReviewUnitId: string,
     application: ReviewApplicationScopeContext
   ): boolean {
-    if (application.track === 'COLLECTIVE') {
-      return false;
-    }
     return officerSchoolReviewUnitId === application.schoolReviewUnitId;
   }
 
@@ -211,11 +197,6 @@ export class SchoolReviewUnitService {
   ): void {
     if (!officerSchoolReviewUnitId) {
       throw ApiError.forbidden('Tài khoản Cán bộ Trường chưa được phân quyền Đơn vị xét sơ tuyển.');
-    }
-    if (application.track === 'COLLECTIVE') {
-      throw ApiError.forbidden(
-        'Hồ sơ Tập thể nộp trực tiếp Cấp Thành phố Đà Nẵng, không thuộc thẩm quyền xét sơ cấp Trường.'
-      );
     }
     if (officerSchoolReviewUnitId !== application.schoolReviewUnitId) {
       throw ApiError.forbidden(
@@ -238,10 +219,6 @@ export class SchoolReviewUnitService {
     optionalInstitutionFilter?: string
   ): T[] {
     return applications.filter((app) => {
-      // Must not be collective
-      if (app.track === 'COLLECTIVE') {
-        return false;
-      }
       // Must match officer's authorized school review unit
       if (app.schoolReviewUnitId !== officerSchoolReviewUnitId) {
         return false;

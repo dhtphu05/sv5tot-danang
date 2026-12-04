@@ -169,12 +169,12 @@ export interface StaffBackofficeViewsProps {
       | 'createdAt'
       | 'updatedAt'
     > & { copyFromSeasonId?: string }
-  ) => void;
+  ) => void | Promise<void>;
   onUpdateSeason?: (
     id: string,
     updates: Partial<Season>,
     reason?: string
-  ) => void;
+  ) => void | Promise<void>;
   onActivateSeason?: (
     id: string,
     reason?: string

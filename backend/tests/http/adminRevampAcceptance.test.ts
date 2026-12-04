@@ -537,7 +537,7 @@ describe('ADMIN-REVAMP: Complete Administration & Zero-Manual-Seed E2E Acceptanc
           schoolReviewEndAt: '2027-10-18T10:00:00.000Z',
           schoolForwardingDeadline: '2027-10-18T10:00:00.000Z',
           collectiveSubmissionStart: '2027-10-01T00:00:00.000Z',
-          collectiveSubmissionEnd: '2027-10-18T10:00:00.000Z',
+          collectiveSubmissionEnd: '2027-10-17T10:00:00.000Z',
           cityReviewStartAt: '2027-10-19T00:00:00.000Z',
           cityReviewEndAt: '2027-10-22T10:00:00.000Z',
           committeeMeetingStartAt: '2027-10-23T01:30:00.000Z',

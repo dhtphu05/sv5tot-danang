@@ -20,7 +20,7 @@ import {
 } from "./exportTypes";
 import { REPORT_DEFINITIONS } from "./reportDefinitions";
 import { deriveApplicationCriteriaReviewProgress } from "../criteriaProgress";
-import { isBackendMode } from "../../shared/config/executionMode";
+import { isCollectiveCityEligible } from "../programCityEligibility";
 
 function formatCleanExportDate(raw?: string): string {
   if (!raw) return '—';
@@ -143,7 +143,7 @@ export function getReportRows(params: {
   if (presetId.startsWith('COLLECTIVE_')) {
     const allColls = getAllCollectiveApplications();
     const filteredColls = allColls.filter((c) => {
-      if (isBackendMode() && c.status === 'draft') return false;
+      if (!isCollectiveCityEligible(c)) return false;
       // Preset conditions
       if (presetId === 'COLLECTIVE_RECOGNIZED_RESULTS') {
         const outcome = c.finalResult?.outcome || c.committeeOutcome;

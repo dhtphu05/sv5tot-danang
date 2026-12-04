@@ -93,7 +93,9 @@ export const SubmitWhiteBirdModal: React.FC<SubmitWhiteBirdModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isResubmitting = application.status === 'supplement_requested';
+  const isCitySupplement = application.status === 'supplement_requested';
+  const isResubmitting = isCitySupplement || application.schoolReview?.status === 'supplement_requested';
+  const destination = isCitySupplement ? 'Hội Sinh viên Việt Nam Thành phố Đà Nẵng' : application.schoolReviewUnitName || 'đơn vị sơ tuyển';
   const isIndividual = application.nomineeType === 'INDIVIDUAL';
   const category = application.category;
 
@@ -182,7 +184,7 @@ export const SubmitWhiteBirdModal: React.FC<SubmitWhiteBirdModalProps> = ({
                 Kiểm tra & Xác nhận nộp hồ sơ Giải thưởng 9/1
               </h2>
               <p className="text-[11.5px] text-[#607483] mt-0.5 truncate">
-                Cơ quan tiếp nhận: Văn phòng Hội Sinh viên Việt Nam Thành phố Đà Nẵng
+                Tiếp nhận tại {destination}
               </p>
             </div>
           </div>
@@ -425,7 +427,7 @@ export const SubmitWhiteBirdModal: React.FC<SubmitWhiteBirdModalProps> = ({
                   <span className="font-bold block text-emerald-800 mb-0.5">
                     Hồ sơ đã hoàn thành đầy đủ các thành phần bắt buộc ({readiness.readyCount}/{readiness.totalRequired}):
                   </span>
-                  Các trường thông tin và {allEvidenceFilesCount} tệp minh chứng đính kèm đã đáp ứng điều kiện hình thức để nộp về Cơ quan Thường trực Giải thưởng.
+                  Các trường thông tin và {allEvidenceFilesCount} tệp minh chứng đính kèm đã đáp ứng điều kiện hình thức để nộp hồ sơ.
                 </div>
               </div>
             ) : (
@@ -482,10 +484,10 @@ export const SubmitWhiteBirdModal: React.FC<SubmitWhiteBirdModalProps> = ({
 
             <ol className="list-decimal pl-5 space-y-1.5 text-[12px] text-[#1E3A5F] leading-relaxed">
               <li>
-                <strong>Cơ quan tiếp nhận:</strong> Hồ sơ được chuyển trực tiếp đến Cơ quan Thường trực Giải thưởng: <strong>Văn phòng Hội Sinh viên Việt Nam Thành phố Đà Nẵng</strong> để phân công cán bộ thẩm định.
+                Hồ sơ được gửi đến <strong>{destination}</strong>{isCitySupplement ? ' để tiếp tục thẩm định.' : ' để sơ tuyển. Đơn vị chuyển hồ sơ được đề xuất lên Thành phố.'}
               </li>
               <li>
-                <strong>Trạng thái & Quyền chỉnh sửa:</strong> Hồ sơ chuyển từ trạng thái <em>Bản nháp</em> sang <em>Đã nộp / Đang thẩm định</em> và tạm khóa chỉnh sửa; sinh viên sẽ được mở khóa bổ sung nếu Cơ quan Thường trực gửi yêu cầu bổ sung hồ sơ.
+                Sau khi gửi, hồ sơ khóa chỉnh sửa. Khi nơi tiếp nhận yêu cầu bổ sung, bạn có thể cập nhật các phần được yêu cầu.
               </li>
               <li>
                 <strong>Theo dõi tiến độ:</strong> Sinh viên theo dõi tiến độ thẩm định, thông báo bổ sung và quyết định công nhận tại mục <strong>“Kết quả xét trao”</strong> trên hệ thống.

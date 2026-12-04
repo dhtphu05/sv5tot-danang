@@ -10,11 +10,13 @@
  * Respects BACKEND_DATABASE_MODE="offline" safety gate.
  */
 
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient, PrismaTransactionScope } from '@prisma/client';
 import { getEnvironment } from '../../config/environment';
 import { ApiError } from '../../shared/errors/apiError';
 import { dbManager } from '../../shared/database/prismaClient';
 import type { PaginatedResult } from '../../shared/query/pagination';
+import { collectiveAtCityWhere } from '../collectiveApplications/collectiveApplication.repository';
+import { assertCollectiveAtCity } from '../schoolReviews/programSchoolReview.policy';
 import type {
   ICommitteeRepository,
   CommitteeQueueFilter,
@@ -29,6 +31,13 @@ import type {
 } from './committee.types';
 
 export class PrismaCommitteeRepository implements ICommitteeRepository {
+  private async requireCollectiveAtCity(tx: PrismaTransactionScope, id: string) {
+    const application = await tx.collectiveApplication.findUnique({ where: { id } });
+    if (!application) throw ApiError.notFound('hồ sơ tập thể', 'APPLICATION_NOT_FOUND');
+    assertCollectiveAtCity(application);
+    return application;
+  }
+
   private async getPrisma(): Promise<PrismaClient> {
     const env = getEnvironment();
     if (env.BACKEND_DATABASE_MODE === 'offline') {
@@ -96,7 +105,8 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
     }
 
     if (includeCollective) {
-      const colWhere: any = {
+      const colWhere: Prisma.CollectiveApplicationWhereInput = {
+        ...collectiveAtCityWhere(),
         workflowStatus: { in: ['COMMITTEE_PENDING', 'FINALIZED_RECOGNIZED', 'FINALIZED_NOT_RECOGNIZED', 'PUBLISHED'] },
       };
       if (filter.seasonId) colWhere.seasonId = filter.seasonId;
@@ -226,6 +236,7 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
           isCurrentActive: created.isCurrentActive,
         };
       } else {
+        await this.requireCollectiveAtCity(tx, data.applicationId);
         await tx.committeeDecisionRecord.updateMany({
           where: { collectiveApplicationId: data.applicationId, isCurrentActive: true },
           data: { isCurrentActive: false },
@@ -321,6 +332,7 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
           where: { individualApplicationId: data.applicationId, isPublished: false },
         });
       } else {
+        await this.requireCollectiveAtCity(tx, data.applicationId);
         await tx.committeeDecisionRecord.updateMany({
           where: { collectiveApplicationId: data.applicationId, isCurrentActive: true },
           data: {
@@ -455,6 +467,7 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
             },
           });
         } else {
+          await this.requireCollectiveAtCity(tx, appId);
           await tx.collectiveApplication.update({
             where: { id: appId },
             data: { workflowStatus: 'PUBLISHED' },

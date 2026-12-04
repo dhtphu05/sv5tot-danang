@@ -48,6 +48,12 @@ export function createSchoolForwardingBatchRouter(
     controller.confirmBatchForwarding
   );
 
+  router.get(
+    '/school-forwarding-batch/decision-document/:batchId',
+    requireRole('SCHOOL_OFFICER', 'CITY_MANAGER', 'CITY_OFFICER', 'CITY_COMMITTEE', 'ADMIN'),
+    controller.readDecisionDocument
+  );
+
   // City Level: Incoming Batches
   router.get(
     '/city/incoming-batches',

@@ -4,6 +4,7 @@
 
 import type {
   ICollectiveApplicationRepository,
+  CollectiveApplicationAuditEvent,
   CollectiveQueueFilter,
 } from '../../src/modules/collectiveApplications/collectiveApplication.repository';
 import type {
@@ -15,16 +16,39 @@ import type {
   CollectiveType,
 } from '../../src/modules/collectiveApplications/collectiveApplication.types';
 import type { PaginatedResult } from '../../src/shared/query/pagination';
+import { ApiError } from '../../src/shared/errors/apiError';
 
 export class FakeCollectiveApplicationRepository implements ICollectiveApplicationRepository {
   public applications = new Map<string, CollectiveApplicationDto>();
   public requirements = new Map<string, CollectiveRequirementRecordDto>(); // key: `${appId}_${code}`
   public rosters = new Map<string, CollectiveMemberRosterEntryDto[]>(); // key: appId
   public preparerGrants = new Map<string, { userId: string; collectiveUnitId: string; seasonId: string; positionTitle: string; isActive: boolean }>();
-  public auditEvents: Array<{ action: string; metadata?: Record<string, unknown> }> = [];
+  public auditEvents: CollectiveApplicationAuditEvent[] = [];
 
   public async findById(id: string): Promise<CollectiveApplicationDto | null> {
     return this.applications.get(id) || null;
+  }
+
+  public async findActiveCollectiveUnit(id: string) {
+    if (id === 'col-unit-21tclc-dt1') {
+      return { institutionId: 'inst-dut', officialName: 'Chi hội 21TCLC-DT1', collectiveType: 'CHI_HOI' as const };
+    }
+    return null;
+  }
+
+  public async listSchoolApplicationDetails(unitId: string, seasonId: string): Promise<CollectiveApplicationDetailDto[]> {
+    const scoped = [...this.applications.values()].filter((app) => app.schoolReviewUnitId === unitId && app.seasonId === seasonId && app.schoolReview);
+    return (await Promise.all(scoped.map((app) => this.getApplicationDetail(app.id)))).filter((app) => app !== null);
+  }
+
+  public async listCityApplicationDetails(seasonId: string): Promise<CollectiveApplicationDetailDto[]> {
+    const scoped = [...this.applications.values()].filter((app) =>
+      app.seasonId === seasonId &&
+      app.workflowStatus !== 'DRAFT' &&
+      app.workflowStatus !== 'SCHOOL_REVIEW' &&
+      (!app.schoolReview || app.schoolReview.status === 'forwarded')
+    );
+    return (await Promise.all(scoped.map((app) => this.getApplicationDetail(app.id)))).filter((app) => app !== null);
   }
 
   public async findByUnitAndSeason(collectiveUnitId: string, seasonId: string): Promise<CollectiveApplicationDto | null> {
@@ -120,10 +144,14 @@ export class FakeCollectiveApplicationRepository implements ICollectiveApplicati
   public async updateApplication(
     id: string,
     data: Partial<CollectiveApplicationDto>,
-    expectedVersion?: number
+    expectedVersion?: number,
+    auditEvent?: CollectiveApplicationAuditEvent
   ): Promise<CollectiveApplicationDto> {
     const current = this.applications.get(id);
     if (!current) throw new Error('Not found');
+    if (expectedVersion !== undefined && current.version !== expectedVersion) {
+      throw ApiError.conflict('Phiên bản hồ sơ đã thay đổi.', 'VERSION_CONFLICT');
+    }
 
     const updated: CollectiveApplicationDto = {
       ...current,
@@ -133,6 +161,7 @@ export class FakeCollectiveApplicationRepository implements ICollectiveApplicati
     };
 
     this.applications.set(id, updated);
+    if (auditEvent) this.auditEvents.push(auditEvent);
     return updated;
   }
 
@@ -294,14 +323,4 @@ export class FakeCollectiveApplicationRepository implements ICollectiveApplicati
     };
   }
 
-  public async recordAuditEvent(event: {
-    actorUserId: string;
-    applicationId: string;
-    seasonId: string;
-    institutionId: string;
-    action: string;
-    metadata?: Record<string, unknown>;
-  }): Promise<void> {
-    this.auditEvents.push(event);
-  }
 }

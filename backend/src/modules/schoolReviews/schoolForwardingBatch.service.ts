@@ -13,9 +13,32 @@ import type {
   AttachDecisionDocumentInput,
   ConfirmBatchForwardingInput,
   BatchForwardingResultDto,
+  SchoolForwardingTrack,
+  SchoolForwardingBatchDecisionDocument,
 } from './schoolForwardingBatch.types';
 import { ApiError } from '../../shared/errors/apiError';
+import { verifyEvidenceMagicBytes } from '../../shared/storage/r2StorageClient';
 import crypto from 'node:crypto';
+
+const MAX_DECISION_PDF_BYTES = 25 * 1024 * 1024;
+
+function readUploadedPdf(input: AttachDecisionDocumentInput): Buffer {
+  const encoded = input.fileBase64?.replace(/^data:application\/pdf;base64,/i, '');
+  if (!encoded) {
+    throw ApiError.badRequest('Cần tải lên tệp PDF văn bản đề nghị.', 'DECISION_FILE_REQUIRED');
+  }
+  if (encoded.length > Math.ceil(MAX_DECISION_PDF_BYTES / 3) * 4) {
+    throw ApiError.badRequest('Dung lượng tệp quyết định vượt quá 25 MB.', 'INVALID_DOCUMENT_SIZE');
+  }
+  const content = Buffer.from(encoded, 'base64');
+  if (content.length !== input.fileSize || content.length > MAX_DECISION_PDF_BYTES) {
+    throw ApiError.badRequest('Dung lượng tệp quyết định không hợp lệ.', 'INVALID_DOCUMENT_SIZE');
+  }
+  if (!verifyEvidenceMagicBytes('application/pdf', content.subarray(0, 5).toString('hex'))) {
+    throw ApiError.badRequest('Nội dung tệp văn bản quyết định phải là PDF.', 'INVALID_DOCUMENT_FORMAT');
+  }
+  return content;
+}
 
 export class SchoolForwardingBatchService {
   constructor(
@@ -24,28 +47,34 @@ export class SchoolForwardingBatchService {
 
   public async getBatchSummary(
     actor: AuthenticatedActor,
-    seasonId: string
+    seasonId: string,
+    track: SchoolForwardingTrack = 'INDIVIDUAL'
   ): Promise<SchoolForwardingBatchSummaryDto> {
-    const unitId = this.resolveUnitId(actor);
-    return this.batchRepo.getBatchSummary(unitId, seasonId);
+    const unitId = this.resolveUnitId(actor, track);
+    return this.batchRepo.getBatchSummary(unitId, seasonId, track);
   }
 
   public async getBatch(
     actor: AuthenticatedActor,
-    seasonId: string
+    seasonId: string,
+    track: SchoolForwardingTrack = 'INDIVIDUAL'
   ): Promise<SchoolForwardingBatchDto | null> {
-    const unitId = this.resolveUnitId(actor);
-    return this.batchRepo.findBatchByUnitAndSeason(unitId, seasonId);
+    const unitId = this.resolveUnitId(actor, track);
+    return this.batchRepo.findBatchByUnitAndSeason(unitId, seasonId, track);
   }
 
   public async saveBatchDraft(
     actor: AuthenticatedActor,
     input: SaveBatchDraftInput
   ): Promise<SchoolForwardingBatchDto> {
-    const unitId = this.resolveUnitId(actor);
+    const track = input.track ?? 'INDIVIDUAL';
+    const unitId = this.resolveUnitId(actor, track);
+    if (track !== 'INDIVIDUAL' && new Set(input.selectedApplicationIds).size !== input.selectedApplicationIds.length) {
+      throw ApiError.badRequest('Danh sách đề xuất chứa hồ sơ trùng lặp.', 'INVALID_SELECTED_APPLICATIONS');
+    }
 
     // 1. Check if already forwarded (immutability)
-    const existing = await this.batchRepo.findBatchByUnitAndSeason(unitId, input.seasonId);
+    const existing = await this.batchRepo.findBatchByUnitAndSeason(unitId, input.seasonId, track);
     if (existing && existing.status === 'FORWARDED') {
       throw ApiError.conflict(
         'Đơn vị đã chốt và chuyển danh sách lên cấp Thành phố Đà Nẵng. Không thể chỉnh sửa danh sách sau khi đã gửi.',
@@ -58,7 +87,8 @@ export class SchoolForwardingBatchService {
       const eligibility = await this.batchRepo.validateApplicationEligibility(
         unitId,
         input.seasonId,
-        input.selectedApplicationIds
+        input.selectedApplicationIds,
+        track
       );
       if (!eligibility.valid) {
         throw ApiError.badRequest(
@@ -88,10 +118,11 @@ export class SchoolForwardingBatchService {
     actor: AuthenticatedActor,
     input: AttachDecisionDocumentInput
   ): Promise<SchoolForwardingBatchDto> {
-    const unitId = this.resolveUnitId(actor);
+    const track = input.track ?? 'INDIVIDUAL';
+    const unitId = this.resolveUnitId(actor, track);
 
     // 1. Check if already forwarded (immutability)
-    const existing = await this.batchRepo.findBatchByUnitAndSeason(unitId, input.seasonId);
+    const existing = await this.batchRepo.findBatchByUnitAndSeason(unitId, input.seasonId, track);
     if (existing && existing.status === 'FORWARDED') {
       throw ApiError.conflict(
         'Đơn vị đã chốt và chuyển danh sách lên cấp Thành phố Đà Nẵng. Quyết định đã được đóng băng.',
@@ -100,18 +131,18 @@ export class SchoolForwardingBatchService {
     }
 
     // 2. Validate document attachment & file properties (LEAN-4.2 PDF-only upload)
-    if (!input.fileId || !input.fileId.trim()) {
+    if (track === 'INDIVIDUAL' && !input.fileId?.trim()) {
       throw ApiError.badRequest('Tệp đính kèm văn bản quyết định là bắt buộc.', 'DECISION_FILE_REQUIRED');
     }
     if (!input.fileName || !input.fileName.toLowerCase().endsWith('.pdf')) {
       throw ApiError.badRequest('Văn bản quyết định chính thức phải là tệp định dạng PDF (.pdf).', 'INVALID_DOCUMENT_FORMAT');
     }
-    const maxSizeBytes = 25 * 1024 * 1024; // 25 MB
-    if (input.fileSize <= 0 || input.fileSize > maxSizeBytes) {
+    if (input.fileSize <= 0 || input.fileSize > MAX_DECISION_PDF_BYTES) {
       throw ApiError.badRequest('Dung lượng tệp quyết định không hợp lệ (tối đa 25MB).', 'INVALID_DOCUMENT_SIZE');
     }
 
-    const batch = await this.batchRepo.attachDecisionDocument(unitId, input, actor.userId);
+    const content = track === 'INDIVIDUAL' ? undefined : readUploadedPdf(input);
+    const batch = await this.batchRepo.attachDecisionDocument(unitId, input, actor.userId, content);
 
     await this.batchRepo.recordAuditEvent({
       actorUserId: actor.userId,
@@ -132,10 +163,14 @@ export class SchoolForwardingBatchService {
     actor: AuthenticatedActor,
     input: ConfirmBatchForwardingInput
   ): Promise<BatchForwardingResultDto> {
-    const unitId = this.resolveUnitId(actor);
+    const track = input.track ?? 'INDIVIDUAL';
+    const unitId = this.resolveUnitId(actor, track);
+    if (track !== 'INDIVIDUAL' && (!input.idempotencyKey?.trim() || !input.expectedVersion)) {
+      throw ApiError.badRequest('Cần có mã yêu cầu và phiên bản đợt chuyển hiện tại.', 'FORWARDING_VERSION_REQUIRED');
+    }
 
     // 1. Check existing batch
-    const batch = await this.batchRepo.findBatchByUnitAndSeason(unitId, input.seasonId);
+    const batch = await this.batchRepo.findBatchByUnitAndSeason(unitId, input.seasonId, track);
     if (!batch) {
       throw ApiError.notFound('Chưa khởi tạo danh sách đề xuất chuyển cấp Thành phố.', 'BATCH_NOT_FOUND');
     }
@@ -145,6 +180,7 @@ export class SchoolForwardingBatchService {
       seasonId: input.seasonId,
       forwardingNote: input.forwardingNote || '',
       selectedIds: [...(batch.selectedApplicationIds || [])].sort(),
+      ...(track === 'INDIVIDUAL' ? {} : { track, decisionFileId: batch.decisionFileId }),
     });
     const payloadHash = crypto.createHash('sha256').update(canonicalPayload).digest('hex');
 
@@ -158,6 +194,7 @@ export class SchoolForwardingBatchService {
           );
         }
         return {
+          ...(track === 'INDIVIDUAL' ? {} : { track }),
           batchId: batch.id,
           seasonId: batch.seasonId,
           schoolReviewUnitId: batch.schoolReviewUnitId,
@@ -173,6 +210,9 @@ export class SchoolForwardingBatchService {
         'Danh sách đề xuất của đơn vị đã được chuyển lên cấp Thành phố Đà Nẵng trước đó. Mỗi đơn vị chỉ được chuyển 01 lần duy nhất trong mùa xét.',
         'BATCH_ALREADY_FORWARDED'
       );
+    }
+    if (track !== 'INDIVIDUAL' && input.expectedVersion !== batch.version) {
+      throw ApiError.conflict('Đợt chuyển đã thay đổi. Vui lòng tải lại danh sách.', 'BATCH_VERSION_CONFLICT');
     }
 
     // 4. Selection validation
@@ -191,26 +231,27 @@ export class SchoolForwardingBatchService {
       );
     }
 
-    // 6. Application eligibility re-validation before commit
-    const eligibility = await this.batchRepo.validateApplicationEligibility(
-      unitId,
-      input.seasonId,
-      batch.selectedApplicationIds
-    );
-    if (!eligibility.valid) {
-      throw ApiError.badRequest(
-        `Không thể chuyển danh sách do có hồ sơ không đủ điều kiện: ${eligibility.reasons.join('; ')}`,
-        'ELIGIBILITY_VALIDATION_FAILED'
+    // Program batches revalidate inside their commit transaction.
+    if (track === 'INDIVIDUAL') {
+      const eligibility = await this.batchRepo.validateApplicationEligibility(
+        unitId,
+        input.seasonId,
+        batch.selectedApplicationIds
       );
-    }
+      if (!eligibility.valid) {
+        throw ApiError.badRequest(
+          `Không thể chuyển danh sách do có hồ sơ không đủ điều kiện: ${eligibility.reasons.join('; ')}`,
+          'ELIGIBILITY_VALIDATION_FAILED'
+        );
+      }
 
-    // 7. Summary and blocker check
-    const summary = await this.batchRepo.getBatchSummary(unitId, input.seasonId);
-    if (!summary.canForward && summary.blockingReasons.length > 0) {
-      throw ApiError.badRequest(
-        `Không thể chuyển danh sách do còn vướng mắc: ${summary.blockingReasons.join('; ')}`,
-        'FORWARDING_VALIDATION_FAILED'
-      );
+      const summary = await this.batchRepo.getBatchSummary(unitId, input.seasonId);
+      if (!summary.canForward && summary.blockingReasons.length > 0) {
+        throw ApiError.badRequest(
+          `Không thể chuyển danh sách do còn vướng mắc: ${summary.blockingReasons.join('; ')}`,
+          'FORWARDING_VALIDATION_FAILED'
+        );
+      }
     }
 
     // 8. Execute atomic batch forwarding with idempotency key & payload hash
@@ -221,7 +262,9 @@ export class SchoolForwardingBatchService {
       actor.userId,
       input.forwardingNote,
       input.idempotencyKey,
-      payloadHash
+      payloadHash,
+      track,
+      input.expectedVersion
     );
 
     await this.batchRepo.recordAuditEvent({
@@ -239,6 +282,7 @@ export class SchoolForwardingBatchService {
     });
 
     return {
+      ...(track === 'INDIVIDUAL' ? {} : { track }),
       batchId: finalized.id,
       seasonId: finalized.seasonId,
       schoolReviewUnitId: finalized.schoolReviewUnitId,
@@ -247,23 +291,42 @@ export class SchoolForwardingBatchService {
       forwardedAt: finalized.submittedAt || new Date().toISOString(),
       decisionNumber: finalized.decisionNumber || '',
       status: 'FORWARDED',
-      isDuplicateCallIdempotent: false,
+      isDuplicateCallIdempotent: finalized.isDuplicateCallIdempotent === true,
     };
   }
 
   public async listIncomingBatchesForCity(
-    seasonId?: string
+    seasonId?: string,
+    track: SchoolForwardingTrack = 'INDIVIDUAL'
   ): Promise<SchoolForwardingBatchDto[]> {
-    return this.batchRepo.listIncomingBatchesForCity(seasonId);
+    return this.batchRepo.listIncomingBatchesForCity(seasonId, track);
   }
 
-  private resolveUnitId(actor: AuthenticatedActor): string {
+  public async readDecisionDocument(
+    actor: AuthenticatedActor,
+    batchId: string
+  ): Promise<SchoolForwardingBatchDecisionDocument> {
+    if (!['SCHOOL_OFFICER', 'CITY_MANAGER', 'CITY_OFFICER', 'CITY_COMMITTEE', 'ADMIN'].includes(actor.activeRole)) {
+      throw ApiError.forbidden('Bạn không có thẩm quyền xem văn bản đề nghị.', 'FORBIDDEN_SCOPE');
+    }
+    const scope = actor.activeRole === 'SCHOOL_OFFICER'
+      ? { unitId: this.resolveUnitId(actor, 'COLLECTIVE') }
+      : { forwardedOnly: true as const };
+    const document = await this.batchRepo.readDecisionDocument?.(batchId, scope);
+    if (!document) {
+      throw ApiError.notFound('Không tìm thấy văn bản đề nghị.', 'DECISION_DOCUMENT_NOT_FOUND');
+    }
+    return document;
+  }
+
+  private resolveUnitId(actor: AuthenticatedActor, track: SchoolForwardingTrack): string {
     if (
       actor.activeRole === 'STUDENT' ||
       (!actor.roles.includes('SCHOOL_OFFICER') &&
         !actor.roles.includes('ADMIN') &&
         !actor.roles.includes('CITY_MANAGER') &&
-        !actor.roles.includes('CITY_COMMITTEE'))
+        !actor.roles.includes('CITY_COMMITTEE')) ||
+      (track !== 'INDIVIDUAL' && !actor.schoolReviewUnitId)
     ) {
       throw ApiError.forbidden(
         'Chỉ Cán bộ phụ trách xét sơ tuyển cấp Trường mới có quyền quản lý đợt chuyển danh sách.',

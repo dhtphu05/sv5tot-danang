@@ -46,6 +46,7 @@ import {
 } from './VietnameseDateTimePicker';
 import { AdminOperationalGuideBanner } from './AdminOperationalGuideBanner';
 import { SeasonCreateModal } from './SeasonCreateModal';
+import { validateSeasonSchedule } from '../../../features/admin-control-plane/adminApiService';
 
 export interface SeasonManagementProps {
   seasons: Season[];
@@ -58,12 +59,12 @@ export interface SeasonManagementProps {
       | 'createdAt'
       | 'updatedAt'
     > & { copyFromSeasonId?: string }
-  ) => void;
+  ) => void | Promise<void>;
   onUpdateSeason: (
     id: string,
     updates: Partial<Season>,
     reason?: string
-  ) => void;
+  ) => void | Promise<void>;
   onActivateSeason: (
     id: string,
     reason?: string
@@ -82,7 +83,7 @@ export interface SeasonManagementProps {
 const TRACK_LABELS_VI: Record<string, string> = {
   INDIVIDUAL: 'Cá nhân',
   SCHOOL_UNIT: 'Cấp Trường',
-  COLLECTIVE: 'Tập thể (Nộp thẳng Thành phố)',
+  COLLECTIVE: 'Tập thể và 9/1',
   CITY: 'Cấp Thành phố Đà Nẵng',
   COMMITTEE: 'Hội đồng xét chọn',
   SYSTEM: 'Toàn hệ thống',
@@ -106,6 +107,8 @@ export const SeasonManagement: React.FC<SeasonManagementProps> = ({
   const [readinessReport, setReadinessReport] =
     useState<SeasonReadinessReport | null>(null);
   const [isEditingTimeline, setIsEditingTimeline] = useState(false);
+  const [timelineErrors, setTimelineErrors] = useState<string[]>([]);
+  const [isSavingTimeline, setIsSavingTimeline] = useState(false);
 
   const activeOrLatestSeason =
     seasons.find((s) => s.isCurrentActive) || seasons[0];
@@ -116,6 +119,10 @@ export const SeasonManagement: React.FC<SeasonManagementProps> = ({
   const buildDraftFromSeason = (s?: Season) => ({
     submissionStart: s?.submissionStart || '01/10/2026 · 08:00',
     submissionDeadline: s?.submissionDeadline || '20/10/2026 · 20:00',
+    schoolReviewStart: s?.schoolReviewStart || s?.schoolReviewStartAt ||
+      s?.submissionStart || '01/10/2026 · 08:00',
+    schoolReviewDeadline: s?.schoolReviewDeadline || s?.schoolReviewEndAt ||
+      s?.schoolForwardingDeadline || '24/10/2026 · 17:00',
     schoolForwardingDeadline:
       s?.schoolForwardingDeadline || '25/10/2026 · 17:00',
     collectiveSubmissionStart:
@@ -125,8 +132,9 @@ export const SeasonManagement: React.FC<SeasonManagementProps> = ({
     collectiveSubmissionDeadline:
       s?.collectiveSubmissionDeadline ||
       s?.schoolForwardingDeadline ||
-      '25/10/2026 · 20:00',
+      '23/10/2026 · 20:00',
     supplementDeadline: s?.supplementDeadline || '31/10/2026 · 20:00',
+    reviewStart: s?.reviewStart || s?.cityReviewStartAt || '',
     reviewDeadline: s?.reviewDeadline || '05/11/2026 · 17:00',
     committeeDate: s?.committeeDate || '08/11/2026 · 08:30',
     publicationTargetDate: s?.publicationTargetDate || '12/11/2026 · 09:00',
@@ -336,7 +344,7 @@ export const SeasonManagement: React.FC<SeasonManagementProps> = ({
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span>Hạn nộp Tập thể (T04):</span>
+                  <span>Hạn nộp Tập thể và 9/1 (T04):</span>
                   <span className="font-semibold text-[#172A3A] tabular-nums">
                     {collectiveDisplay}
                   </span>
@@ -558,15 +566,19 @@ export const SeasonManagement: React.FC<SeasonManagementProps> = ({
                     setTimelineDraft({
                       submissionStart: auto.submissionStart,
                       submissionDeadline: auto.submissionDeadline,
+                      schoolReviewStart: auto.schoolReviewStart,
+                      schoolReviewDeadline: auto.schoolReviewDeadline,
                       schoolForwardingDeadline: auto.schoolForwardingDeadline,
                       collectiveSubmissionStart: auto.collectiveSubmissionStart,
                       collectiveSubmissionDeadline:
                         auto.collectiveSubmissionDeadline,
                       supplementDeadline: auto.supplementDeadline,
+                      reviewStart: auto.reviewStart,
                       reviewDeadline: auto.reviewDeadline,
                       committeeDate: auto.committeeDate,
                       publicationTargetDate: auto.publicationTargetDate,
                     });
+                    setTimelineErrors([]);
                   }}
                   className="bg-white border border-[#0D78AE] text-[#0D78AE]"
                 >
@@ -575,6 +587,11 @@ export const SeasonManagement: React.FC<SeasonManagementProps> = ({
                 </Button>
               </div>
 
+              {timelineErrors.length > 0 && (
+                <ul role="alert" className="list-disc pl-6 p-3 rounded-[8px] bg-[#FEF2F2] text-[12px] text-[#B91C1C]">
+                  {timelineErrors.map((error) => <li key={error}>{error}</li>)}
+                </ul>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
                 <VietnameseDateTimePicker
                   stageBadge="T01 · Mở cổng"
@@ -600,6 +617,20 @@ export const SeasonManagement: React.FC<SeasonManagementProps> = ({
                   helperText="Hệ thống tự khóa nộp mới sau thời điểm này."
                 />
                 <VietnameseDateTimePicker
+                  stageBadge="T02 · Sơ tuyển"
+                  label="Bắt đầu sơ tuyển tại đơn vị"
+                  value={timelineDraft.schoolReviewStart}
+                  onChange={(val) => setTimelineDraft({ ...timelineDraft, schoolReviewStart: val })}
+                  showQuickShifts
+                />
+                <VietnameseDateTimePicker
+                  stageBadge="T02 · Sơ tuyển"
+                  label="Kết thúc sơ tuyển tại đơn vị"
+                  value={timelineDraft.schoolReviewDeadline}
+                  onChange={(val) => setTimelineDraft({ ...timelineDraft, schoolReviewDeadline: val })}
+                  showQuickShifts
+                />
+                <VietnameseDateTimePicker
                   stageBadge="T03 · Cấp Đơn vị"
                   label="Hạn Đơn vị gửi DS lên Thành phố"
                   value={timelineDraft.schoolForwardingDeadline}
@@ -613,8 +644,15 @@ export const SeasonManagement: React.FC<SeasonManagementProps> = ({
                   helperText="Phải sau hoặc bằng Hạn nộp Cá nhân (T01)."
                 />
                 <VietnameseDateTimePicker
-                  stageBadge="T04 · Tập thể"
-                  label="Hạn nộp Tập thể (TT01–TT04)"
+                  stageBadge="T04 · Tập thể và 9/1"
+                  label="Mở nhận hồ sơ Tập thể và 9/1"
+                  value={timelineDraft.collectiveSubmissionStart}
+                  onChange={(val) => setTimelineDraft({ ...timelineDraft, collectiveSubmissionStart: val })}
+                  showQuickShifts
+                />
+                <VietnameseDateTimePicker
+                  stageBadge="T04 · Tập thể và 9/1"
+                  label="Hạn nộp về đơn vị của Tập thể và 9/1"
                   value={timelineDraft.collectiveSubmissionDeadline}
                   onChange={(val) =>
                     setTimelineDraft({
@@ -623,7 +661,7 @@ export const SeasonManagement: React.FC<SeasonManagementProps> = ({
                     })
                   }
                   showQuickShifts
-                  helperText="Tập thể nộp thẳng về cấp Thành phố Đà Nẵng song song Cá nhân."
+                  helperText="T04 kết thúc trước khi đóng sơ tuyển T02. Đơn vị gửi danh sách trước hạn T03."
                 />
                 <VietnameseDateTimePicker
                   stageBadge="T05 · Bổ sung"
@@ -684,24 +722,42 @@ export const SeasonManagement: React.FC<SeasonManagementProps> = ({
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => setIsEditingTimeline(false)}
+                    disabled={isSavingTimeline}
+                    onClick={() => {
+                      setIsEditingTimeline(false);
+                      setTimelineErrors([]);
+                    }}
                   >
                     Hủy
                   </Button>
                   <Button
                     variant="primary"
                     size="sm"
-                    onClick={() => {
-                      onUpdateSeason(
-                        selectedSeason.id,
-                        timelineDraft,
-                        'Cập nhật lộ trình thời gian T01–T07 từ trình chọn lịch trực quan'
-                      );
-                      setIsEditingTimeline(false);
+                    disabled={isSavingTimeline}
+                    onClick={async () => {
+                      const errors = validateSeasonSchedule({ ...selectedSeason, ...timelineDraft });
+                      if (errors.length) {
+                        setTimelineErrors(errors);
+                        return;
+                      }
+                      setTimelineErrors([]);
+                      setIsSavingTimeline(true);
+                      try {
+                        await onUpdateSeason(
+                          selectedSeason.id,
+                          timelineDraft,
+                          'Cập nhật lộ trình thời gian T01–T07 từ trình chọn lịch trực quan'
+                        );
+                        setIsEditingTimeline(false);
+                      } catch (error) {
+                        setTimelineErrors([error instanceof Error ? error.message : 'Không thể lưu lịch trình.']);
+                      } finally {
+                        setIsSavingTimeline(false);
+                      }
                     }}
                   >
                     <CheckCircle2 size={14} />
-                    <span>Lưu lịch trình T01–T07</span>
+                    <span>{isSavingTimeline ? 'Đang lưu…' : 'Lưu lịch trình T01–T07'}</span>
                   </Button>
                 </div>
               </div>
@@ -742,7 +798,7 @@ export const SeasonManagement: React.FC<SeasonManagementProps> = ({
 
             <div className="p-3.5 rounded-[9px] bg-[#F8FBFD] border border-[#E2EDF5]">
               <span className="text-[#526B7C] text-[11.5px] block font-semibold">
-                Hạn nộp Cá nhân (T01) &amp; Tập thể (T04)
+                Hạn nộp Cá nhân (T01), Tập thể và 9/1 (T04)
               </span>
               <div className="font-bold text-[#0F2335] mt-0.5 text-[12px] tabular-nums">
                 CN: {selectedSeason.submissionDeadline}
@@ -781,8 +837,7 @@ export const SeasonManagement: React.FC<SeasonManagementProps> = ({
                   </span>
                 </h3>
                 <p className="text-[11.5px] text-[#526B7C] mt-0.5">
-                  Hồ sơ Tập thể (T04) nộp trực tiếp về cấp Thành phố Đà Nẵng song song với
-                  nhánh Cá nhân (T01 → T02 → T03). Bấm vào bất kỳ thẻ nào bên
+                  Hồ sơ Cá nhân nộp trong T01, còn Tập thể và 9/1 nộp trong T04. Cấp đơn vị sơ tuyển trong T02 và chuyển từng loại hồ sơ trước hạn T03. Bấm vào bất kỳ thẻ nào bên
                   dưới để mở trình chọn lịch.
                 </p>
               </div>
@@ -862,13 +917,15 @@ export const SeasonManagement: React.FC<SeasonManagementProps> = ({
       )}
 
       {/* 4. Create Season Modal with "Sao chép cấu hình từ mùa trước" & Auto-Schedule */}
-      <SeasonCreateModal
-        isOpen={isCreateOpen}
-        seasons={seasons}
-        defaultCopyFromSeasonId={activeOrLatestSeason?.id || 'season-2025-2026'}
-        onClose={() => setIsCreateOpen(false)}
-        onCreateSeason={onCreateSeason}
-      />
+      {isCreateOpen && (
+        <SeasonCreateModal
+          isOpen={isCreateOpen}
+          seasons={seasons}
+          defaultCopyFromSeasonId={activeOrLatestSeason?.id || ''}
+          onClose={() => setIsCreateOpen(false)}
+          onCreateSeason={onCreateSeason}
+        />
+      )}
     </div>
   );
 };

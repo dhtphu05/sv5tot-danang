@@ -7,11 +7,19 @@ import {
   CollectiveWorkflowStatus,
   StructuredMemberRecord,
 } from "../collectiveTypes";
+import { apiRequest } from '../../shared/api/httpClient';
+import { isBackendMode } from '../../shared/config/executionMode';
+import {
+  canEditSchoolSupplement,
+  createDemoProgramReview,
+  resolveProgramSchoolUnit,
+  returnDemoSchoolSupplement,
+} from '../../entities/application/programSchoolReview';
 import { resolveSchoolReviewUnit, SchoolReviewUnitId } from "../schoolReviewTypes";
 import {
   getStoreApps,
-  saveApplicationsToStorage,
-  notifyListeners,
+  cacheCollectiveApplication,
+  persistCollectiveApplication,
   saveCollectiveApplication,
   getCollectiveApplicationById,
 } from "./collectiveStoreCore";
@@ -132,6 +140,8 @@ export function updateCollectiveBasicInfo(
       | 'collectiveType'
       | 'institutionId'
       | 'institutionName'
+      | 'schoolReviewUnitId'
+      | 'schoolReviewUnitName'
       | 'facultyName'
       | 'contactPhone'
       | 'representative'
@@ -140,7 +150,7 @@ export function updateCollectiveBasicInfo(
   actor?: { name: string; role?: string }
 ): void {
   const app = getCollectiveApplicationById(appId);
-  if (!app) return;
+  if (!app || app.status !== 'draft') return;
 
   const now = new Date().toISOString();
   const updatedApp: CollectiveApplication = {
@@ -149,6 +159,8 @@ export function updateCollectiveBasicInfo(
     ...(data.collectiveType !== undefined ? { collectiveType: data.collectiveType } : {}),
     ...(data.institutionId !== undefined ? { institutionId: data.institutionId } : {}),
     ...(data.institutionName !== undefined ? { institutionName: data.institutionName } : {}),
+    ...(data.schoolReviewUnitId !== undefined ? { schoolReviewUnitId: data.schoolReviewUnitId } : {}),
+    ...(data.schoolReviewUnitName !== undefined ? { schoolReviewUnitName: data.schoolReviewUnitName } : {}),
     ...(data.facultyName !== undefined ? { facultyName: data.facultyName } : {}),
     ...(data.contactPhone !== undefined ? { contactPhone: data.contactPhone } : {}),
     ...(data.representative !== undefined ? { representative: data.representative } : {}),
@@ -179,7 +191,9 @@ export function updateCollectiveRequirement<K extends 'tt01' | 'tt02' | 'tt03' |
   if (!app) return;
 
   // Prevent modifying submitted application in read-only mode
-  if (app.status !== 'draft' && app.status !== 'city_supplement_pending' && app.status !== 'returned_for_correction') {
+  if (app.status !== 'draft' && app.status !== 'city_supplement_pending' &&
+      app.status !== 'city_supplement_requested' && app.status !== 'returned_for_correction' &&
+      !canEditSchoolSupplement(app.schoolReview, key.toUpperCase())) {
     console.warn(`Attempted to modify locked collective application ${appId} with status ${app.status}`);
     return;
   }
@@ -341,62 +355,93 @@ export interface CollectiveSubmissionResult {
   alreadySubmitted?: boolean;
 }
 
-/**
- * Nộp hồ sơ trực tiếp lên cấp Thành phố (Prompt S4.8.2 Sections 44–49)
- * - Nộp trực tiếp lên Hội Sinh viên Việt Nam TP. Đà Nẵng
- * - KHÔNG qua khâu xác nhận hoặc phê duyệt của Trường
- * - Kiểm tra tính toàn vẹn và đảm bảo tính Idempotent
- */
-export function submitCollectiveDirectlyToCity(
+export function submitCollectiveToUnit(
   appId: string,
   actor: { name: string; role: string }
 ): CollectiveSubmissionResult {
   const app = getCollectiveApplicationById(appId);
-  if (!app) {
-    return { success: false, message: 'Không tìm thấy hồ sơ tập thể.' };
+  if (!app) return { success: false, message: 'Không tìm thấy hồ sơ tập thể.' };
+  const review = app.schoolReview;
+  const resubmitting = review?.status === 'supplement_requested';
+  if (app.status === 'school_review' && review?.status === 'pending') {
+    return { success: true, message: 'Đơn vị đã tiếp nhận hồ sơ.', application: app, alreadySubmitted: true };
+  }
+  if (app.status !== 'draft' && app.status !== 'returned_for_correction' && !resubmitting) {
+    return { success: false, message: 'Hồ sơ hiện không thể gửi đến đơn vị sơ tuyển.' };
+  }
+  const routing = resolveProgramSchoolUnit(app.institutionId);
+  if (!app.collectiveName || !routing.resolved || !routing.unit) {
+    return { success: false, message: routing.errorMessage || 'Vui lòng kiểm tra tập thể và trường của hồ sơ.' };
+  }
+  const unit = routing.unit;
+  const now = new Date().toISOString();
+  const message = resubmitting || app.status === 'returned_for_correction'
+    ? `Đã gửi bổ sung đến ${unit.officialName}.`
+    : `Đã nộp hồ sơ đến ${unit.officialName} để sơ tuyển.`;
+  const application: CollectiveApplication = {
+    ...app,
+    status: 'school_review',
+    schoolReviewUnitId: unit.id,
+    schoolReviewUnitName: unit.officialName,
+    schoolReview: resubmitting && review
+      ? returnDemoSchoolSupplement(review, now)
+      : createDemoProgramReview(unit.id, app.academicYear, now),
+    submittedAt: app.submittedAt || now,
+    submissionRevisionNumber: (app.submissionRevisionNumber || 0) + 1,
+    updatedAt: now,
+    auditHistory: [...app.auditHistory, {
+      id: `aud-${Date.now()}`,
+      action: message,
+      actorName: actor.name,
+      actorRole: actor.role,
+      timestamp: now,
+      details: message,
+    }],
+  };
+  cacheCollectiveApplication(application);
+  return { success: true, message, application };
+}
+
+export async function submitCollectiveApplication(
+  appId: string,
+  actor: { name: string; role: string }
+): Promise<CollectiveSubmissionResult> {
+  const app = getCollectiveApplicationById(appId);
+  if (!app) return { success: false, message: 'Không tìm thấy hồ sơ tập thể.' };
+  const citySupplement = app.status === 'city_supplement_pending' || app.status === 'city_supplement_requested';
+  if (!isBackendMode()) {
+    return citySupplement ? resubmitCollectiveCitySupplement(app, actor) : submitCollectiveToUnit(appId, actor);
+  }
+  const review = app.schoolReview;
+  if (app.status !== 'draft' && app.status !== 'returned_for_correction' &&
+      review?.status !== 'supplement_requested' && !citySupplement) {
+    return { success: false, message: 'Hồ sơ hiện không thể nộp.' };
   }
 
-  // Idempotency check (Section 49): If already submitted, return current state without duplicating events
-  if (
-    app.status === 'city_unassigned' ||
-    app.status === 'city_assigned' ||
-    app.status === 'city_in_review' ||
-    app.status === 'city_supplement_returned'
-  ) {
-    return {
-      success: true,
-      message: 'Hồ sơ đã được nộp lên cấp Thành phố trước đó.',
-      application: app,
-      alreadySubmitted: true,
-    };
+  try {
+    await persistCollectiveApplication(app);
+    const path = `/api/v2/portal/collective/applications/${encodeURIComponent(app.id)}`;
+    const endpoint = citySupplement ? 'supplement' : review?.status === 'supplement_requested' ? 'school-review' : 'submit';
+    const result = await apiRequest<{ success: boolean; data: CollectiveApplication }>(`${path}/${endpoint}`, {
+      method: 'POST',
+      body: endpoint === 'school-review' ? { action: 'resubmit', expectedVersion: review?.version } : {},
+    });
+    cacheCollectiveApplication(result.data);
+    const destination = citySupplement ? 'cấp Thành phố' : result.data.schoolReviewUnitName;
+    return { success: true, message: `Đã gửi hồ sơ đến ${destination}.`, application: result.data };
+  } catch (error) {
+    return { success: false, message: error instanceof Error ? error.message : 'Không thể nộp hồ sơ.' };
   }
+}
 
-  // Must be in draft, returned, or supplement pending state
-  if (
-    app.status !== 'draft' &&
-    app.status !== 'returned_for_correction' &&
-    app.status !== 'city_supplement_pending'
-  ) {
-    return {
-      success: false,
-      message: `Hồ sơ đang ở trạng thái "${app.status}", không thể nộp lại.`,
-    };
-  }
-
-  // Structural validation
-  if (!app.collectiveName || !app.institutionName) {
-    return {
-      success: false,
-      message: 'Thông tin tập thể hoặc đơn vị đào tạo không hợp lệ.',
-    };
-  }
-
+function resubmitCollectiveCitySupplement(
+  app: CollectiveApplication,
+  actor: { name: string; role: string }
+): CollectiveSubmissionResult {
   const now = new Date().toISOString();
   const nextRevision = (app.submissionRevisionNumber || 0) + 1;
-  const isSupplementResubmission = app.status === 'city_supplement_pending';
 
-  const updatedSupplements = isSupplementResubmission
-    ? (app.supplementRequests || []).map((req) =>
+  const updatedSupplements = (app.supplementRequests || []).map((req) =>
         req.status === 'pending'
           ? {
               ...req,
@@ -406,10 +451,9 @@ export function submitCollectiveDirectlyToCity(
                 'Đại diện tập thể đã cập nhật kê khai và bổ sung minh chứng theo yêu cầu.',
             }
           : req
-      )
-    : app.supplementRequests;
+  );
 
-  const updatedRequirementReviews = isSupplementResubmission && app.cityRequirementReviews
+  const updatedRequirementReviews = app.cityRequirementReviews
     ? {
         TT01:
           app.cityRequirementReviews.TT01?.judgment === 'needs_supplement'
@@ -433,9 +477,7 @@ export function submitCollectiveDirectlyToCity(
   const updatedApp: CollectiveApplication = {
     ...app,
     applicationType: 'COLLECTIVE',
-    status: isSupplementResubmission ? 'city_supplement_returned' : 'city_unassigned',
-    submittedAt: app.submittedAt || now,
-    submittedDirectlyToCityAt: app.submittedDirectlyToCityAt || now,
+    status: 'city_supplement_returned',
     submissionRevisionNumber: nextRevision,
     supplementRequests: updatedSupplements,
     cityRequirementReviews: updatedRequirementReviews,
@@ -444,25 +486,19 @@ export function submitCollectiveDirectlyToCity(
       ...app.auditHistory,
       {
         id: `aud-${Date.now()}`,
-        action: isSupplementResubmission
-          ? 'Gửi lại hồ sơ tập thể sau khi bổ sung minh chứng'
-          : 'Nộp hồ sơ trực tiếp lên cấp Thành phố',
+        action: 'Gửi lại hồ sơ tập thể sau khi bổ sung minh chứng',
         actorName: actor.name,
         actorRole: actor.role || 'Người lập hồ sơ tập thể',
         timestamp: now,
-        details: isSupplementResubmission
-          ? 'Đại diện tập thể đã hoàn tất cập nhật kê khai/minh chứng theo yêu cầu bổ sung và gửi lại cấp Thành phố thẩm định.'
-          : 'Hồ sơ đã được nộp trực tiếp đến Hội Sinh viên Việt Nam Thành phố Đà Nẵng để tiếp nhận và xét chọn (không qua khâu trung gian của Trường).',
+        details: 'Đại diện tập thể đã cập nhật kê khai và minh chứng theo yêu cầu của Thành phố.',
       },
     ],
   };
 
-  saveCollectiveApplication(updatedApp);
+  cacheCollectiveApplication(updatedApp);
   return {
     success: true,
-    message: isSupplementResubmission
-      ? 'Đã gửi hồ sơ bổ sung lên cấp Thành phố thành công!'
-      : 'Nộp hồ sơ trực tiếp lên cấp Thành phố thành công!',
+    message: 'Đã gửi hồ sơ bổ sung lên cấp Thành phố.',
     application: updatedApp,
   };
 }

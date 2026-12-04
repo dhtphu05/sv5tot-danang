@@ -4,7 +4,7 @@
  * Đơn vị tổ chức / vận hành nghiệp vụ: Hội Sinh viên Việt Nam Thành phố Đà Nẵng
  *
  * Implements Prompt S4.8 v2 Sections 38, 39, 40:
- * - Checks 4 requirements completeness before sending to City-level authority.
+ * - Kiểm tra 04 tiêu chuẩn trước khi gửi hồ sơ.
  * - Displays exact figures (42/42 = 100%, 9/42 = 21.43%) and evidence counts.
  * - Explains locking semantics.
  */
@@ -29,6 +29,8 @@ export interface CollectivePreSubmitDialogProps {
   onClose: () => void;
   application: CollectiveApplication;
   onConfirmSubmit: () => void;
+  isSubmitting?: boolean;
+  disableSubmit?: boolean;
   onSelectRequirement?: (reqId: 'TT01' | 'TT02' | 'TT03' | 'TT04') => void;
 }
 
@@ -37,11 +39,15 @@ export const CollectivePreSubmitDialog: React.FC<CollectivePreSubmitDialogProps>
   onClose,
   application,
   onConfirmSubmit,
+  isSubmitting = false,
+  disableSubmit = false,
   onSelectRequirement,
 }) => {
   if (!isOpen) return null;
 
   const { tt01, tt02, tt03, tt04 } = application;
+  const isCitySupplement = application.status === 'city_supplement_pending' || application.status === 'city_supplement_requested';
+  const destination = isCitySupplement ? 'Hội Sinh viên Việt Nam Thành phố Đà Nẵng' : application.schoolReviewUnitName || 'đơn vị sơ tuyển';
 
   // Compute rates & checks
   const tt01Valid = Boolean(tt01.isRecognizedSchoolLevel && (tt01.evidenceFiles?.length || 0) > 0);
@@ -116,6 +122,8 @@ export const CollectivePreSubmitDialog: React.FC<CollectivePreSubmitDialogProps>
           <button
             type="button"
             onClick={onClose}
+            disabled={isSubmitting}
+            aria-label="Đóng hộp thoại"
             className="p-1.5 rounded-[6px] text-[#728391] hover:text-[#172A3A] hover:bg-[#EEF4F8] transition-colors cursor-pointer"
           >
             <X size={18} />
@@ -130,7 +138,7 @@ export const CollectivePreSubmitDialog: React.FC<CollectivePreSubmitDialogProps>
               <Building2 size={16} className="shrink-0 mt-0.5 text-[#0D78AE]" />
               <div className="leading-relaxed">
                 <p className="text-[#172A3A]">
-                  Bạn đang nộp hồ sơ của <strong>{application.collectiveName}</strong> năm học <strong>{application.academicYear}</strong> trực tiếp đến <strong>Hội Sinh viên Việt Nam Thành phố Đà Nẵng</strong> để xét chọn.
+                  Bạn đang gửi hồ sơ của <strong>{application.collectiveName}</strong> năm học <strong>{application.academicYear}</strong> đến <strong>{destination}</strong>{isCitySupplement ? ' để tiếp tục thẩm định.' : ' để sơ tuyển.'}
                 </p>
                 <p className="mt-1 text-[#4A6275]">
                   Sau khi nộp, thông tin hồ sơ sẽ được khóa chỉnh sửa thông thường. Bạn chỉ có thể bổ sung hoặc điều chỉnh nội dung trong phạm vi yêu cầu bổ sung hợp lệ.
@@ -254,7 +262,7 @@ export const CollectivePreSubmitDialog: React.FC<CollectivePreSubmitDialogProps>
                   <div
                     key={i}
                     onClick={() => {
-                      if (onSelectRequirement) {
+                      if (onSelectRequirement && !isSubmitting) {
                         onSelectRequirement(w.reqId);
                         onClose();
                       }
@@ -274,17 +282,18 @@ export const CollectivePreSubmitDialog: React.FC<CollectivePreSubmitDialogProps>
 
         {/* Footer */}
         <div className="px-6 py-4 bg-[#F8FBFD] border-t border-[#DCE7EE] flex items-center justify-between gap-3">
-          <Button type="button" variant="quiet" onClick={onClose}>
+          <Button type="button" variant="quiet" onClick={onClose} disabled={isSubmitting}>
             Quay lại
           </Button>
           <Button
             type="button"
             variant="primary"
             onClick={onConfirmSubmit}
+            disabled={isSubmitting || disableSubmit}
             className="gap-1.5"
           >
             <Send size={15} />
-            <span>Xác nhận nộp hồ sơ</span>
+            <span>{isSubmitting ? 'Đang gửi hồ sơ' : 'Xác nhận gửi hồ sơ'}</span>
           </Button>
         </div>
       </div>

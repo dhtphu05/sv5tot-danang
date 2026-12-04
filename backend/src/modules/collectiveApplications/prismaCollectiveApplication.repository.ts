@@ -12,14 +12,17 @@
  * Respects BACKEND_DATABASE_MODE="offline" safety gate.
  */
 
-import type { PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient, type PrismaTransactionScope } from '@prisma/client';
+import type { ProgramSchoolReview } from '../schoolReviews/programSchoolReview.policy';
 import { getEnvironment } from '../../config/environment';
 import { ApiError } from '../../shared/errors/apiError';
 import { dbManager } from '../../shared/database/prismaClient';
 import type { PaginatedResult } from '../../shared/query/pagination';
-import type {
-  ICollectiveApplicationRepository,
-  CollectiveQueueFilter,
+import {
+  collectiveAtCityWhere,
+  type ICollectiveApplicationRepository,
+  type CollectiveApplicationAuditEvent,
+  type CollectiveQueueFilter,
 } from './collectiveApplication.repository';
 import type {
   CollectiveApplicationDto,
@@ -31,6 +34,44 @@ import type {
   CollectiveWorkflowStatus,
   ViolationConfirmationStatus,
 } from './collectiveApplication.types';
+
+const collectiveDetailInclude = {
+  institution: { select: { officialName: true } },
+  schoolReviewUnit: { select: { officialName: true } },
+  preparer: { select: { fullName: true } },
+  requirements: { include: { evidenceLinks: { where: { unlinkedAt: null }, include: { evidenceObject: true } } } },
+  memberRoster: { take: 20, orderBy: { createdAt: 'asc' } },
+  collectiveUnit: { include: { preparerGrants: { where: { isActive: true }, take: 1 } } },
+  _count: { select: { memberRoster: true } },
+} satisfies Prisma.CollectiveApplicationInclude;
+
+type CollectiveDetailRecord = Prisma.CollectiveApplicationGetPayload<{ include: typeof collectiveDetailInclude }>;
+
+const collectiveCityDetailInclude = {
+  ...collectiveDetailInclude,
+  cityRequirementJudgments: {
+    select: {
+      requirementCode: true,
+      judgmentStatus: true,
+      reviewerNameSnapshot: true,
+      reviewerUserId: true,
+      reviewerNote: true,
+      reviewedAt: true,
+    },
+  },
+  finalResult: {
+    select: {
+      outcome: true,
+      isPublished: true,
+      decisionNumberSnapshot: true,
+      decisionDateSnapshot: true,
+      finalizedAt: true,
+      publishedAt: true,
+    },
+  },
+} satisfies Prisma.CollectiveApplicationInclude;
+
+type CollectiveCityDetailRecord = Prisma.CollectiveApplicationGetPayload<{ include: typeof collectiveCityDetailInclude }>;
 
 export class PrismaCollectiveApplicationRepository implements ICollectiveApplicationRepository {
   private async getPrisma(): Promise<PrismaClient> {
@@ -70,53 +111,61 @@ export class PrismaCollectiveApplicationRepository implements ICollectiveApplica
     return this.mapAppDto(app);
   }
 
+  public async findActiveCollectiveUnit(id: string) {
+    const prisma = await this.getPrisma();
+    return prisma.collectiveUnit.findFirst({
+      where: { id, isActive: true },
+      select: { institutionId: true, officialName: true, collectiveType: true },
+    });
+  }
+
   public async getApplicationDetail(id: string): Promise<CollectiveApplicationDetailDto | null> {
     const prisma = await this.getPrisma();
-    const app = await prisma.collectiveApplication.findUnique({
-      where: { id },
-      include: {
-        requirements: {
-          include: {
-            evidenceLinks: {
-              include: {
-                evidenceObject: true,
-              },
-            },
-          },
-        },
-        memberRoster: {
-          take: 20,
-          orderBy: { createdAt: 'asc' },
-        },
-        collectiveUnit: {
-          include: {
-            preparerGrants: {
-              where: { isActive: true },
-              take: 1,
-            },
-          },
-        },
-      },
+    const app = await prisma.collectiveApplication.findUnique({ where: { id }, include: collectiveDetailInclude });
+    return app ? this.mapDetail(app) : null;
+  }
+
+  public async listSchoolApplicationDetails(unitId: string, seasonId: string): Promise<CollectiveApplicationDetailDto[]> {
+    const prisma = await this.getPrisma();
+    const applications: CollectiveDetailRecord[] = await prisma.collectiveApplication.findMany({
+      where: { schoolReviewUnitId: unitId, seasonId, schoolReview: { not: Prisma.AnyNull } },
+      include: collectiveDetailInclude,
+      orderBy: { updatedAt: 'desc' },
     });
+    return applications.map((app) => this.mapDetail(app));
+  }
 
-    if (!app) return null;
-
-    const totalRosterCount = await prisma.collectiveMemberRosterEntry.count({
-      where: { collectiveApplicationId: id },
+  public async listCityApplicationDetails(seasonId: string): Promise<CollectiveApplicationDetailDto[]> {
+    const prisma = await this.getPrisma();
+    const applications: CollectiveCityDetailRecord[] = await prisma.collectiveApplication.findMany({
+      where: { ...collectiveAtCityWhere(), seasonId },
+      include: collectiveCityDetailInclude,
+      orderBy: [{ submittedToCityAt: { sort: 'desc', nulls: 'last' } }, { updatedAt: 'desc' }],
     });
+    const officerIds = [...new Set(applications.flatMap((app) => app.assignedCityOfficerId ? [app.assignedCityOfficerId] : []))];
+    const officers: { id: string; fullName: string }[] = officerIds.length > 0
+      ? await prisma.user.findMany({ where: { id: { in: officerIds } }, select: { id: true, fullName: true } })
+      : [];
+    const officerNames = new Map(officers.map((officer) => [officer.id, officer.fullName]));
+    return applications.map((app) => ({
+      ...this.mapDetail(app, officerNames.get(app.assignedCityOfficerId ?? '')),
+      cityRequirementJudgments: app.cityRequirementJudgments.map((judgment) => ({
+        ...judgment,
+        requirementCode: judgment.requirementCode as CollectiveRequirementRecordDto['requirementCode'],
+      })),
+      finalResult: app.finalResult,
+    }));
+  }
 
+  private mapDetail(app: CollectiveDetailRecord, assignedCityOfficerName?: string): CollectiveApplicationDetailDto {
     const activeGrant = app.collectiveUnit.preparerGrants[0];
-
+    const totalCount = app._count.memberRoster;
     return {
-      application: this.mapAppDto(app),
-      requirements: app.requirements.map((r: any) => this.mapReqDto(r)),
+      application: { ...this.mapAppDto(app), assignedCityOfficerName },
+      requirements: app.requirements.map((requirement) => this.mapReqDto(requirement)),
       memberRosterPreview: {
-        data: app.memberRoster.map((m: any) => this.mapRosterDto(m)),
-        pagination: {
-          limit: 20,
-          hasMore: app.memberRoster.length < totalRosterCount,
-          totalCount: totalRosterCount,
-        },
+        data: app.memberRoster.map((member) => this.mapRosterDto(member)),
+        pagination: { limit: 20, hasMore: app.memberRoster.length < totalCount, totalCount },
       },
       preparerAuthorization: {
         id: activeGrant?.id || 'grant-placeholder',
@@ -177,51 +226,68 @@ export class PrismaCollectiveApplicationRepository implements ICollectiveApplica
   public async updateApplication(
     id: string,
     data: Partial<CollectiveApplicationDto>,
-    expectedVersion?: number
+    expectedVersion?: number,
+    auditEvent?: CollectiveApplicationAuditEvent
   ): Promise<CollectiveApplicationDto> {
     const prisma = await this.getPrisma();
-
-    if (expectedVersion !== undefined) {
-      const current = await prisma.collectiveApplication.findUnique({
-        where: { id },
-        select: { version: true },
+    const update = async (tx: PrismaTransactionScope) => {
+      const updated = await tx.collectiveApplication.update({
+        where: { id, version: expectedVersion },
+        data: {
+          schoolReviewUnitId: data.schoolReviewUnitId,
+          schoolReview: data.schoolReview == null ? undefined : JSON.parse(JSON.stringify(data.schoolReview)) as Prisma.InputJsonValue,
+          totalMembers: data.totalMembers,
+          participatingMembers: data.participatingMembers,
+          recognizedMembers: data.recognizedMembers,
+          rosterRowCount: data.rosterRowCount,
+          tt01IsSchoolRecognized: data.tt01IsSchoolRecognized,
+          tt02MeetsThreshold: data.tt02MeetsThreshold,
+          tt03MeetsThreshold: data.tt03MeetsThreshold,
+          tt04ViolationStatus: data.tt04ViolationStatus,
+          workflowStatus: data.workflowStatus,
+          submittedToCityAt: data.submittedToCityAt,
+          assignedCityOfficerId: data.assignedCityOfficerId,
+          assignedAt: data.assignedAt,
+          cityReviewStartedAt: data.cityReviewStartedAt,
+          cityReviewCompletedAt: data.cityReviewCompletedAt,
+          officerOverallJudgment: data.officerOverallJudgment,
+          officerSummaryNote: data.officerSummaryNote,
+          openSupplementCount: data.openSupplementCount,
+          version: { increment: 1 },
+        },
       });
-      if (!current) {
-        throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.', 'APPLICATION_NOT_FOUND');
+      if (auditEvent) {
+        await tx.auditLogEvent.create({
+          data: {
+            actorUserId: auditEvent.actorUserId,
+            actorRole: auditEvent.actorRole,
+            actorUnitId: auditEvent.actorUnitId,
+            applicationId: id,
+            entityType: 'COLLECTIVE_APPLICATION',
+            entityId: id,
+            track: 'COLLECTIVE',
+            actionCode: auditEvent.action,
+            requestId: `req-${Date.now()}`,
+            metadata: auditEvent.metadata ?? {},
+          },
+        });
       }
-      if (current.version !== expectedVersion) {
+      return this.mapAppDto(updated);
+    };
+    try {
+      return auditEvent ? await prisma.$transaction(update) : await update(prisma);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        if (expectedVersion === undefined || !(await prisma.collectiveApplication.findUnique({ where: { id }, select: { id: true } }))) {
+          throw ApiError.notFound('hồ sơ tập thể', 'APPLICATION_NOT_FOUND');
+        }
         throw ApiError.conflict(
           'Hồ sơ đã được chỉnh sửa bởi phiên làm việc khác. Vui lòng tải lại trang.',
           'VERSION_CONFLICT'
         );
       }
+      throw error;
     }
-
-    const updated = await prisma.collectiveApplication.update({
-      where: { id },
-      data: {
-        totalMembers: data.totalMembers,
-        participatingMembers: data.participatingMembers,
-        recognizedMembers: data.recognizedMembers,
-        rosterRowCount: data.rosterRowCount,
-        tt01IsSchoolRecognized: data.tt01IsSchoolRecognized,
-        tt02MeetsThreshold: data.tt02MeetsThreshold,
-        tt03MeetsThreshold: data.tt03MeetsThreshold,
-        tt04ViolationStatus: data.tt04ViolationStatus,
-        workflowStatus: data.workflowStatus,
-        submittedToCityAt: data.submittedToCityAt,
-        assignedCityOfficerId: data.assignedCityOfficerId,
-        assignedAt: data.assignedAt,
-        cityReviewStartedAt: data.cityReviewStartedAt,
-        cityReviewCompletedAt: data.cityReviewCompletedAt,
-        officerOverallJudgment: data.officerOverallJudgment,
-        officerSummaryNote: data.officerSummaryNote,
-        openSupplementCount: data.openSupplementCount,
-        version: { increment: 1 },
-      },
-    });
-
-    return this.mapAppDto(updated);
   }
 
   public async getRequirement(
@@ -504,10 +570,9 @@ export class PrismaCollectiveApplicationRepository implements ICollectiveApplica
     const limit = filter.limit ?? 50;
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where = collectiveAtCityWhere(filter.status);
     if (filter.seasonId) where.seasonId = filter.seasonId;
     if (filter.institutionId) where.institutionId = filter.institutionId;
-    if (filter.status) where.workflowStatus = filter.status;
     if (filter.assignedOfficerId) where.assignedCityOfficerId = filter.assignedOfficerId;
     if (filter.search) {
       const q = filter.search;
@@ -561,30 +626,6 @@ export class PrismaCollectiveApplicationRepository implements ICollectiveApplica
     };
   }
 
-  public async recordAuditEvent(event: {
-    actorUserId: string;
-    applicationId: string;
-    seasonId: string;
-    institutionId: string;
-    action: string;
-    metadata?: Record<string, unknown>;
-  }): Promise<void> {
-    const prisma = await this.getPrisma();
-    await prisma.auditLogEvent.create({
-      data: {
-        actorUserId: event.actorUserId,
-        actorRole: 'COLLECTIVE_PREPARER',
-        applicationId: event.applicationId,
-        entityType: 'COLLECTIVE_APPLICATION',
-        entityId: event.applicationId,
-        track: 'COLLECTIVE',
-        actionCode: event.action,
-        requestId: `req-${Date.now()}`,
-        metadata: (event.metadata as any) ?? {},
-      },
-    });
-  }
-
   private mapAppDto(app: any): CollectiveApplicationDto {
     return {
       id: app.id,
@@ -592,12 +633,16 @@ export class PrismaCollectiveApplicationRepository implements ICollectiveApplica
       seasonId: app.seasonId,
       collectiveUnitId: app.collectiveUnitId,
       institutionId: app.institutionId,
+      institutionName: app.institution?.officialName,
       schoolReviewUnitId: app.schoolReviewUnitId,
+      schoolReviewUnitName: app.schoolReviewUnit?.officialName,
       preparerUserId: app.preparerUserId,
+      preparerName: app.preparer?.fullName,
       collectiveNameSnapshot: app.collectiveNameSnapshot,
       collectiveTypeSnapshot: app.collectiveTypeSnapshot,
       academicYear: app.academicYear,
       workflowStatus: app.workflowStatus,
+      schoolReview: app.schoolReview as ProgramSchoolReview | null,
       totalMembers: app.totalMembers,
       participatingMembers: app.participatingMembers,
       recognizedMembers: app.recognizedMembers,

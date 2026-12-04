@@ -3,6 +3,8 @@
  */
 
 import type { PaginatedResult } from '../../shared/query/pagination';
+import { ApiError } from '../../shared/errors/apiError';
+import { collectiveReviewCriteria } from '../schoolReviews/programSchoolReview.policy';
 import type {
   CityIntakeQueueItemDto,
   CityOfficerWorkloadDto,
@@ -10,6 +12,16 @@ import type {
   CollectiveCityRequirementJudgmentDto,
   ApplicationTrack,
 } from './cityWorkflow.types';
+
+export function assertCompleteCollectiveEvaluation(evaluatedCodes: readonly string[]): void {
+  const missing = collectiveReviewCriteria.filter((code) => !evaluatedCodes.includes(code));
+  if (missing.length > 0) {
+    throw ApiError.badRequest(
+      `Chưa thẩm định đủ 4 tiêu chuẩn tập thể. Còn thiếu: ${missing.join(', ')}.`,
+      'INCOMPLETE_EVALUATION'
+    );
+  }
+}
 import type { ReviewJudgmentStatus } from '../schoolReviews/schoolReview.types';
 import type { IndividualCriterionCode } from '../individualApplications/individualApplication.types';
 

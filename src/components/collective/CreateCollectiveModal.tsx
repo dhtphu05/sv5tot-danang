@@ -360,7 +360,7 @@ export const CreateCollectiveModal: React.FC<CreateCollectiveModalProps> = ({
               <span className="font-bold">Đơn vị quản lý theo dõi: </span>
               <span className="font-semibold text-[#172A3A]">{selectedUnit.officialName}</span>
               <p className="text-[11.5px] text-[#4A6275] mt-0.5">
-                Đích nộp hồ sơ: <strong>Hội Sinh viên Việt Nam Thành phố Đà Nẵng</strong> (Nộp trực tiếp cấp Thành phố sau khi hoàn thiện 04 tiêu chuẩn).
+                Đơn vị tiếp nhận và sơ tuyển hồ sơ sau khi tập thể hoàn thiện 04 tiêu chuẩn.
               </p>
             </div>
           </div>

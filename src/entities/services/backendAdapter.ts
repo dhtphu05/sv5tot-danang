@@ -471,18 +471,18 @@ export const backendServicesAdapter: DomainServicesBundle = {
       return res.data;
     },
 
-    async submitDirectlyToCity(id, actor) {
+    async submitToUnit(id, actor) {
       const res = await apiRequest<{
         success: boolean;
         message: string;
-        destination: string;
+        destination?: string;
         data: CollectiveApplication;
       }>(`/api/v2/portal/collective/applications/${encodeURIComponent(id)}/submit`, {
         method: 'POST',
         actor: toActorHeader(actor),
         body: { user: { name: actor.name, role: actor.role } },
       });
-      return res;
+      return { ...res, destination: res.destination || res.data.schoolReviewUnitName };
     },
 
     async submitSupplementResponse({ applicationId, requirementId, files, notes, actor }) {

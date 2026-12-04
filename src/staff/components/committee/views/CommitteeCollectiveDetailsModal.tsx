@@ -65,9 +65,18 @@ export const CommitteeCollectiveDetailsModal: React.FC<CommitteeCollectiveDetail
               <div className="font-bold text-[#172A3A] mt-0.5">
                 {collective.submittedAt
                   ? new Date(collective.submittedAt).toLocaleString('vi-VN')
-                  : 'Nộp trực tiếp lên cấp Thành phố Đà Nẵng'}
+                  : 'Chưa cập nhật thời điểm nộp'}
               </div>
             </div>
+            {collective.schoolReview?.forwardedAt && (
+              <div>
+                <span className="text-[#607483]">Đơn vị chuyển hồ sơ</span>
+                <div className="font-bold text-[#172A3A] mt-0.5">{collective.schoolReviewUnitName}</div>
+                <div className="text-[11.5px] text-[#607483]">
+                  {new Date(collective.schoolReview.forwardedAt).toLocaleString('vi-VN')}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 4 Requirements Details */}

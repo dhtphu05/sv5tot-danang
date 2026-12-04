@@ -4,6 +4,9 @@
  */
 
 declare module '@prisma/client' {
+  import { Prisma as GeneratedPrisma } from '.prisma/client/default';
+  export { GeneratedPrisma as Prisma };
+
   export interface PrismaClientOptions {
     datasources?: Record<string, unknown>;
     log?: Array<{ emit: string; level: string }>;

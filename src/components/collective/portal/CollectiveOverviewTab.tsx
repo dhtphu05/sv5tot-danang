@@ -3,6 +3,9 @@ import { Building2, Users, Clock, Award, ShieldCheck } from 'lucide-react';
 import { Button } from '../../buttons/Button';
 import { CollectiveApplication } from '../../../staff/collectiveTypes';
 import { ApplicationEvidence } from '../../../demo/fixtures/studentApplication';
+import { ProgramSchoolReviewNotice } from '../../submission/ProgramSchoolReviewNotice';
+import { ProgramInstitutionSelector } from '../../submission/ProgramInstitutionSelector';
+import { updateCollectiveBasicInfo } from '../../../staff/collectiveStore';
 
 export interface CollectiveOverviewTabProps {
   currentApp: CollectiveApplication;
@@ -59,14 +62,21 @@ export const CollectiveOverviewTab: React.FC<CollectiveOverviewTabProps> = ({
       <div className="p-4 bg-[#EAF6FC] border border-[#CFE3F0] rounded-[14px] flex items-start gap-3.5 text-[13px] text-[#0B64A0]">
         <ShieldCheck size={20} className="shrink-0 text-[#0D78AE] mt-0.5" />
         <div className="space-y-1 leading-relaxed">
-          <span className="font-bold text-[13.5px]">Quy chế nộp hồ sơ trực tiếp cấp Thành phố (2025–2026):</span>
+          <span className="font-bold text-[13.5px]">Nộp hồ sơ đến {currentApp.schoolReviewUnitName}</span>
           <p>
-            Hồ sơ Tập thể sau khi hoàn thành 04 tiêu chuẩn và đính kèm đầy đủ minh chứng sẽ được <strong>nộp trực tiếp</strong> lên Hội Sinh viên Việt Nam Thành phố Đà Nẵng để phân công cán bộ thẩm định, <strong>không qua khâu xác nhận trung gian của Trường</strong>.
+            Gửi hồ sơ trong thời gian nhận hồ sơ T04. Sau khi sơ tuyển, đơn vị chuyển hồ sơ được đề xuất lên Thành phố.
           </p>
         </div>
       </div>
 
       {/* Status and Progress Overview Cards */}
+      {status === 'draft' && (
+        <ProgramInstitutionSelector institutionId={currentApp.institutionId}
+          onSelect={(institution) => updateCollectiveBasicInfo(currentApp.id, institution)} />
+      )}
+      {currentApp.schoolReview && (
+        <ProgramSchoolReviewNotice review={currentApp.schoolReview} unitName={currentApp.schoolReviewUnitName} />
+      )}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         {/* TT01 */}
         <div className="p-5 bg-white border border-[#CBD5E1] rounded-[16px] shadow-2xs space-y-3">
@@ -177,7 +187,10 @@ export const CollectiveOverviewTab: React.FC<CollectiveOverviewTabProps> = ({
             <div className="text-[12px] font-semibold text-[#728391]">Trạng thái hồ sơ hiện tại</div>
             <div className="text-[16px] font-bold text-[#172A3A]">
               {status === 'draft' && 'Đang hoàn thiện kê khai (Chưa nộp)'}
-              {status === 'city_unassigned' && 'Đã nộp trực tiếp lên cấp Thành phố (Chờ tiếp nhận)'}
+              {status === 'school_review' && 'Hồ sơ ở cấp đơn vị'}
+              {status === 'submitted_for_unit_confirmation' && 'Đã nộp · Chờ đơn vị sơ tuyển'}
+              {status === 'returned_for_correction' && 'Đơn vị yêu cầu bổ sung'}
+              {status === 'city_unassigned' && 'Thành phố đã tiếp nhận · Chờ phân công'}
               {status === 'city_assigned' && `Cấp Thành phố đã tiếp nhận và phân công cán bộ (${currentApp.assignedOfficerName || 'Cán bộ'})`}
               {status === 'city_in_review' && 'Cán bộ cấp Thành phố đang thẩm định hồ sơ'}
               {status === 'city_supplement_pending' && 'Cán bộ cấp Thành phố yêu cầu bổ sung minh chứng'}

@@ -238,16 +238,16 @@ export class SeasonService {
   }
 
   /**
-   * Enforces Collective Direct Submission Window (T04).
-   * Parallel to T01-T03: NEVER depends on School forwarding (T03).
+   * Enforces initial submission to the School Review Unit for Collective and White Bird (T04).
    */
   public assertCollectiveSubmissionOpen(
     season: AwardSeasonDto,
-    evaluatedAt: Date = new Date()
+    evaluatedAt: Date = new Date(),
+    programName = 'Tập thể SV5T'
   ): void {
     if (!season.isActive) {
       throw ApiError.badRequest(
-        `Đợt xét chọn ${formatAcademicYearLabel(season.code)} hiện không mở tiếp nhận hồ sơ tập thể.`,
+        `Đợt xét chọn ${formatAcademicYearLabel(season.code)} hiện không mở tiếp nhận hồ sơ ${programName}.`,
         'SEASON_NOT_ACTIVE'
       );
     }
@@ -258,15 +258,24 @@ export class SeasonService {
 
     if (nowMs < startMs) {
       throw ApiError.badRequest(
-        `Chưa đến thời gian mở cổng nộp hồ sơ Tập thể SV5T (T04). Cổng mở từ ${formatVietnamTimestampVi(season.collectiveSubmissionStart)}.`,
+        `Chưa đến thời gian mở cổng nộp hồ sơ ${programName} (T04). Cổng mở từ ${formatVietnamTimestampVi(season.collectiveSubmissionStart)}.`,
         'COLLECTIVE_SUBMISSION_NOT_OPEN_YET'
       );
     }
 
     if (nowMs > endMs) {
       throw ApiError.badRequest(
-        `Đã quá hạn nộp hồ sơ Tập thể SV5T trực tiếp về cấp Thành phố Đà Nẵng (T04 kết thúc lúc ${formatVietnamTimestampVi(season.collectiveSubmissionEnd)}).`,
+        `Đã quá hạn nộp hồ sơ ${programName} về cấp đơn vị (T04 kết thúc lúc ${formatVietnamTimestampVi(season.collectiveSubmissionEnd)}).`,
         'COLLECTIVE_SUBMISSION_WINDOW_CLOSED'
+      );
+    }
+
+    const reviewEndMs = new Date(season.schoolReviewEndAt ?? season.schoolForwardingDeadline).getTime();
+    const forwardingEndMs = new Date(season.schoolForwardingDeadline).getTime();
+    if (!(startMs < endMs && endMs < reviewEndMs && reviewEndMs <= forwardingEndMs)) {
+      throw ApiError.badRequest(
+        'Lịch đợt xét chọn phải đóng T04 trước khi kết thúc T02 và kết thúc T02 chậm nhất vào hạn T03.',
+        'INVALID_SEASON_TIMELINE'
       );
     }
   }
@@ -394,7 +403,11 @@ export class SeasonService {
   }
 
   public async setActiveSeason(id: string): Promise<AwardSeasonDto> {
-    await this.getSeasonById(id);
+    const season = await this.getSeasonById(id);
+    const timelineValidation = validateCentralTimelineDates(season);
+    if (!timelineValidation.valid) {
+      throw ApiError.badRequest(timelineValidation.errors[0], 'INVALID_SEASON_TIMELINE');
+    }
     return this.seasonRepo.setActive(id);
   }
 

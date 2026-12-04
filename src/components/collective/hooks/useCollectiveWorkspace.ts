@@ -9,8 +9,13 @@ import {
   updateCollectiveRequirement,
   addCollectiveEvidence,
   removeCollectiveEvidence,
-  submitCollectiveDirectlyToCity,
+  submitCollectiveApplication,
+  getCollectiveApplicationById,
+  persistCollectiveApplication,
 } from '../../../staff/collectiveStore';
+import { canEditSchoolSupplement, PROGRAM_SCHOOL_REVIEW_LABELS } from '../../../entities/application/programSchoolReview';
+import { apiRequest } from '../../../shared/api/httpClient';
+import { isBackendMode } from '../../../shared/config/executionMode';
 import {
   saveEvidenceFile,
   deleteEvidenceFile,
@@ -51,6 +56,7 @@ export function useCollectiveWorkspace({
   const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadTargetReqId, setUploadTargetReqId] = useState<CollectiveRequirementId>('TT01');
 
   // Toast feedback
@@ -178,17 +184,25 @@ export function useCollectiveWorkspace({
   const editingRecognitionRate = calculateRecognitionRate(tt03RecognizedCount, sharedTotalMembers);
 
   const { status } = application;
-  const isReadOnly =
-    status !== 'draft' &&
-    status !== 'city_supplement_pending' &&
-    status !== 'returned_for_correction';
+  const isCitySupplement = status === 'city_supplement_pending' || status === 'city_supplement_requested';
+  const isLegacyUnitSupplement = status === 'returned_for_correction';
+  const isReadOnly = status !== 'draft' && !isCitySupplement && !isLegacyUnitSupplement &&
+    !canEditSchoolSupplement(application.schoolReview);
+  const canEditRequirement = (reqId: CollectiveRequirementId) =>
+    !isSubmitting && (!isReadOnly && (status !== 'school_review' || canEditSchoolSupplement(application.schoolReview, reqId)));
 
   const getStatusBadge = () => {
     switch (status) {
       case 'draft':
         return { label: 'Đang hoàn thiện hồ sơ', style: 'text-[#0D78AE] bg-[#EAF6FC] border-[#CFE3F0]' };
-      case 'city_supplement_pending':
+      case 'school_review':
+        return { label: application.schoolReview ? PROGRAM_SCHOOL_REVIEW_LABELS[application.schoolReview.status] : 'Đơn vị đang sơ tuyển', style: 'text-[#0369A1] bg-[#F0F9FF] border-[#BAE6FD]' };
       case 'returned_for_correction':
+        return { label: 'Đơn vị yêu cầu bổ sung', style: 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A]' };
+      case 'submitted_for_unit_confirmation':
+        return { label: 'Đã nộp · Chờ đơn vị sơ tuyển', style: 'text-[#0369A1] bg-[#F0F9FF] border-[#BAE6FD]' };
+      case 'city_supplement_pending':
+      case 'city_supplement_requested':
         return { label: 'Cần bổ sung hồ sơ theo yêu cầu Thành phố', style: 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A]' };
       case 'city_supplement_returned':
         return { label: 'Đã gửi bổ sung — Chờ thẩm định lại', style: 'text-[#0D78AE] bg-[#EAF6FC] border-[#CFE3F0]' };
@@ -232,7 +246,7 @@ export function useCollectiveWorkspace({
   };
 
   const handleStartEdit = (reqId: CollectiveRequirementId) => {
-    if (isReadOnly) return;
+    if (!canEditRequirement(reqId)) return;
     setEditingReqId(reqId);
     setFormErrors({});
   };
@@ -244,7 +258,7 @@ export function useCollectiveWorkspace({
 
   const handleSaveTT01 = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isReadOnly) return;
+    if (!canEditRequirement('TT01')) return;
     const errors: Record<string, string> = {};
 
     if (!tt01IssuingUnit.trim()) {
@@ -277,7 +291,7 @@ export function useCollectiveWorkspace({
 
   const handleSaveTT02 = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isReadOnly) return;
+    if (!canEditRequirement('TT02')) return;
     const errors: Record<string, string> = {};
 
     if (tt02TotalMembers <= 0) {
@@ -310,7 +324,7 @@ export function useCollectiveWorkspace({
 
   const handleSaveTT03 = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isReadOnly) return;
+    if (!canEditRequirement('TT03')) return;
     const errors: Record<string, string> = {};
 
     if (tt03RecognizedCount < 0) {
@@ -339,7 +353,7 @@ export function useCollectiveWorkspace({
 
   const handleSaveTT04 = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isReadOnly) return;
+    if (!canEditRequirement('TT04')) return;
     const errors: Record<string, string> = {};
 
     if (!tt04ConfirmingUnit.trim()) {
@@ -367,7 +381,7 @@ export function useCollectiveWorkspace({
   };
 
   const handleTriggerUpload = (reqId: CollectiveRequirementId) => {
-    if (isReadOnly) return;
+    if (!canEditRequirement(reqId)) return;
     setUploadTargetReqId(reqId);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -377,10 +391,12 @@ export function useCollectiveWorkspace({
 
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files || files.length === 0) return;
+    if (!files || files.length === 0 || !canEditRequirement(uploadTargetReqId)) return;
 
     setIsUploading(true);
     try {
+      const current = getCollectiveApplicationById(application.id);
+      if (isBackendMode() && current) await persistCollectiveApplication(current);
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         const newEvidenceId = `ev-col-${Date.now()}-${i}`;
@@ -415,7 +431,7 @@ export function useCollectiveWorkspace({
           size: sizeFormatted,
           uploadedAt: new Date().toLocaleDateString('vi-VN'),
           status: 'ready',
-          url: `/api/v2/portal/evidence/${encodeURIComponent(newEvidenceId)}/download`,
+          url: `/api/v2/portal/evidence/${encodeURIComponent(newEvidenceId)}`,
         };
 
         addCollectiveEvidence(application.id, uploadTargetReqId, newEvidenceItem);
@@ -430,8 +446,11 @@ export function useCollectiveWorkspace({
   };
 
   const handleDeleteEvidence = async (reqId: CollectiveRequirementId, fileId: string) => {
-    if (isReadOnly) return;
+    if (!canEditRequirement(reqId)) return;
     try {
+      if (isBackendMode()) {
+        await apiRequest(`/api/v2/portal/evidence/${encodeURIComponent(fileId)}`, { method: 'DELETE' });
+      }
       await deleteEvidenceFile(fileId);
       removeCollectiveEvidence(application.id, reqId, fileId);
       showToast('Đã xóa tệp minh chứng');
@@ -475,31 +494,25 @@ export function useCollectiveWorkspace({
     }
   };
 
-  const handleConfirmSubmit = () => {
-    const isResubmittingSupplement =
-      application.status === 'city_supplement_pending' ||
-      application.status === 'returned_for_correction';
-    const result = submitCollectiveDirectlyToCity(application.id, {
-      name: application.preparedByUserName || 'Đại diện tập thể',
-      role: application.representative?.position || 'Đại diện tập thể',
-    });
-
-    if (result.success && result.application) {
-      handleCancelEdit();
-      setIsPreSubmitOpen(false);
-      showToast(
-        isResubmittingSupplement
-          ? 'Đã gửi hồ sơ bổ sung lên Hội Sinh viên Việt Nam Thành phố Đà Nẵng thành công!'
-          : 'Hồ sơ đã được nộp trực tiếp lên Hội Sinh viên Việt Nam Thành phố Đà Nẵng thành công!'
-      );
-      if (onApplicationUpdated) {
-        onApplicationUpdated(result.application);
+  const handleConfirmSubmit = async () => {
+    if (isReadOnly || isSubmitting || isUploading) return;
+    setIsSubmitting(true);
+    try {
+      const result = await submitCollectiveApplication(application.id, {
+        name: application.preparedByUserName || 'Đại diện tập thể',
+        role: application.representative?.position || 'Đại diện tập thể',
+      });
+      if (result.success && result.application) {
+        handleCancelEdit();
+        setIsPreSubmitOpen(false);
+        showToast(result.message);
+        onApplicationUpdated?.(result.application);
+        onSubmittedSuccess?.();
+      } else {
+        showToast(result.message || 'Không thể nộp hồ sơ', 'warn');
       }
-      if (onSubmittedSuccess) {
-        onSubmittedSuccess();
-      }
-    } else {
-      showToast(result.message || 'Không thể nộp hồ sơ', 'warn');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -526,6 +539,7 @@ export function useCollectiveWorkspace({
     previewBlobUrl,
     isLoadingPreview,
     isUploading,
+    isSubmitting,
     toastMessage,
     fileInputRef,
     // Forms state
@@ -577,6 +591,7 @@ export function useCollectiveWorkspace({
     editingRecognitionRate,
     status,
     isReadOnly,
+    isRequirementReadOnly: !canEditRequirement(activeReqId),
     statusBadge: getStatusBadge(),
     currentReqEvidence,
     // Actions

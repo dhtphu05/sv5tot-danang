@@ -61,8 +61,7 @@ export class AuthorizationService {
         return false;
       }
 
-      // Track Isolation: Collective applications NEVER enter School review
-      if (target.track === 'COLLECTIVE' && canonical.startsWith('CONDUCT_SCHOOL_')) {
+      if (target.track === 'COLLECTIVE' && canonical === 'FORWARD_INDIVIDUAL_APPLICATIONS') {
         return false;
       }
 
@@ -84,6 +83,7 @@ export class AuthorizationService {
             'PENDING_SCHOOL_REVIEW',
             'SCHOOL_IN_REVIEW',
             'SCHOOL_PRELIMINARY',
+            'SCHOOL_REVIEW',
             'SCHOOL_SUPPLEMENT_REQUESTED',
             'SCHOOL_SUPPLEMENT_RESUBMITTED',
             'ELIGIBLE_FOR_CITY',

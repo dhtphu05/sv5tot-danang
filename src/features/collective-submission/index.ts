@@ -1,10 +1,9 @@
 /**
- * 5TOT Đà Nẵng — Feature: Direct City Submission (FSD Features Layer)
- * Encapsulates direct submission of Collective applications to the City Student Association.
+ * 5TOT Đà Nẵng — Nộp hồ sơ Tập thể đến đơn vị sơ tuyển.
  */
 
 export {
-  submitCollectiveDirectlyToCity,
+  submitCollectiveApplication,
   type CollectiveSubmissionResult,
 } from '../../staff/collective/collectiveOperations';
 

@@ -16,6 +16,8 @@ import { Router } from 'express';
 import type { IIdentityRepository } from '../identity/identity.repository';
 import type { SessionService } from '../sessions/session.service';
 import type { IEmailService } from '../../shared/email/email.types';
+import type { SeasonService } from '../seasons/season.service';
+import type { SchoolReviewUnitService } from '../schoolReviewUnits/schoolReviewUnit.service';
 import {
   resetDomainPortalState,
   clearDomainPortalStateForSeed,
@@ -28,6 +30,7 @@ import { registerAuthPortalRoutes } from './domainPortal.auth.routes';
 import { registerIndividualStudentPortalRoutes } from './domainPortal.individual.student.routes';
 import { registerIndividualReviewPortalRoutes } from './domainPortal.individual.review.routes';
 import { registerCollectiveAndEvidencePortalRoutes } from './domainPortal.collective.routes';
+import { registerProgramSchoolReviewRoutes } from './programSchoolReview.routes';
 
 export {
   resetDomainPortalState,
@@ -40,6 +43,8 @@ export interface DomainPortalRouterDeps {
   sessionService: SessionService;
   identityRepo: IIdentityRepository;
   emailService?: IEmailService;
+  seasonService: SeasonService;
+  unitService: SchoolReviewUnitService;
 }
 
 export function createDomainPortalRouter(deps: DomainPortalRouterDeps): Router {
@@ -55,6 +60,7 @@ export function createDomainPortalRouter(deps: DomainPortalRouterDeps): Router {
   registerAuthPortalRoutes(router, deps);
   registerIndividualStudentPortalRoutes(router, deps);
   registerIndividualReviewPortalRoutes(router);
+  registerProgramSchoolReviewRoutes(router, deps.seasonService, deps.unitService);
   registerCollectiveAndEvidencePortalRoutes(router);
 
   return router;

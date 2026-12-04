@@ -8,15 +8,17 @@
  * - Collective A: 42/42/9 (TT02 Met, TT03 Met)
  * - Collective B: 42/41/9 (TT02 Not Met, TT03 Met)
  * - Collective C: 42/42/8 (TT02 Met, TT03 Not Met)
- * - Direct-to-City submission bypasses School preliminary stage
+ * - Mandatory school preliminary review before City intake
  */
 
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeCollectiveApplicationRepository } from '../fakes/fakeCollectiveApplicationRepository';
 import { FakeSeasonRepository } from '../fakes/fakeSeasonRepository';
+import { FakeSchoolReviewUnitRepository } from '../fakes/fakeSchoolReviewUnitRepository';
 import { CollectiveApplicationService } from '../../src/modules/collectiveApplications/collectiveApplication.service';
 import { SeasonService } from '../../src/modules/seasons/season.service';
+import { SchoolReviewUnitService } from '../../src/modules/schoolReviewUnits/schoolReviewUnit.service';
 import type { AuthenticatedActor } from '../../src/modules/authorization/authorization.types';
 
 describe('Backend V2: Collective Application Domain Service Unit Tests', () => {
@@ -40,7 +42,11 @@ describe('Backend V2: Collective Application Domain Service Unit Tests', () => {
     fakeRepo = new FakeCollectiveApplicationRepository();
     seasonRepo = new FakeSeasonRepository();
     seasonService = new SeasonService(seasonRepo);
-    service = new CollectiveApplicationService(fakeRepo, seasonService);
+    service = new CollectiveApplicationService(
+      fakeRepo,
+      seasonService,
+      new SchoolReviewUnitService(new FakeSchoolReviewUnitRepository())
+    );
   });
 
   it('evaluates Collective A boundary (42/42/9) -> TT02 100% Met, TT03 >= 20% Met', () => {
@@ -102,18 +108,105 @@ describe('Backend V2: Collective Application Domain Service Unit Tests', () => {
     assert.equal(detail.application.tt03MeetsThreshold, true); // 1/2 = 50% >= 20%
   });
 
-  it('submits directly to City: transitions to CITY_UNASSIGNED and bypasses School', async () => {
+  it('submits to the canonical school review unit within T04 and restricts City intake', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-20T00:00:00Z') });
     const draft = await service.startOrResumeDraft(preparerActor, {
       collectiveUnitId: 'col-unit-21tclc-dt1',
     });
     await service.updateTotalMembers(preparerActor, draft.id, 42);
 
-    const submitted = await service.submitToCity(preparerActor, draft.id);
-    assert.equal(submitted.workflowStatus, 'CITY_UNASSIGNED');
-    assert.ok(submitted.submittedToCityAt);
+    const submitted = await service.submitToSchool(preparerActor, draft.id);
+    assert.equal(submitted.workflowStatus, 'SCHOOL_REVIEW');
+    assert.equal(submitted.schoolReview?.unitId, 'unit-udn');
+    assert.equal(submitted.schoolReview?.status, 'pending');
+    assert.equal(submitted.submittedToCityAt == null, true);
+    await assert.rejects(
+      () => service.getApplicationDetail({ ...preparerActor, userId: 'other', activeRole: 'CITY_MANAGER' }, draft.id),
+      { code: 'APPLICATION_NOT_AT_CITY' }
+    );
+    await assert.rejects(() => service.submitToCity(), { code: 'SCHOOL_REVIEW_REQUIRED' });
 
-    // Assert audit log captured direct submission
-    const event = fakeRepo.auditEvents.find((e) => e.action === 'SUBMIT_COLLECTIVE_DIRECT_TO_CITY');
+    const event = fakeRepo.auditEvents.find((e) => e.action === 'SUBMIT_COLLECTIVE_TO_SCHOOL');
     assert.ok(event);
+  });
+
+  it('routes requests and supplementary edits through the same unit and checks review revisions', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-20T00:00:00Z') });
+    const draft = await service.startOrResumeDraft(preparerActor, { collectiveUnitId: 'col-unit-21tclc-dt1' });
+    await service.updateTotalMembers(preparerActor, draft.id, 5);
+    await service.submitToSchool(preparerActor, draft.id);
+    const school: AuthenticatedActor = { ...preparerActor, userId: 'school', activeRole: 'SCHOOL_OFFICER', roles: ['SCHOOL_OFFICER'] };
+    const request = { action: 'request_supplement', expectedVersion: 1, criteria: ['TT01'], note: 'Bổ sung quyết định' } as const;
+    await assert.rejects(
+      () => service.updateSchoolReview({ ...school, schoolReviewUnitId: 'unit-dtu' }, draft.id, { ...request, criteria: ['TT01'] }),
+      { status: 403 }
+    );
+    const requested = await service.updateSchoolReview(school, draft.id, { ...request, criteria: ['TT01'] });
+    assert.equal(requested.schoolReview?.status, 'supplement_requested');
+    await assert.rejects(
+      () => service.updateSchoolReview(preparerActor, draft.id, { action: 'resubmit', expectedVersion: 1 }),
+      { code: 'VERSION_CONFLICT' }
+    );
+    const returned = await service.updateSchoolReview(preparerActor, draft.id, { action: 'resubmit', expectedVersion: 2 });
+    assert.equal(returned.schoolReview?.status, 'supplement_returned');
+    await assert.rejects(
+      () => service.updateSchoolReview(school, draft.id, { action: 'complete', recommendation: 'recommended', expectedVersion: 3 }),
+      { code: 'SCHOOL_REVIEW_INCOMPLETE' }
+    );
+    const version = 3;
+    for (const [index, criterion] of ['TT01', 'TT02', 'TT03', 'TT04'].entries()) {
+      await service.updateSchoolReview(school, draft.id, {
+        action: 'criterion', criterion, judgment: 'met', expectedVersion: version + index,
+      });
+    }
+    const completed = await service.updateSchoolReview(school, draft.id, {
+      action: 'complete', recommendation: 'recommended', expectedVersion: 7,
+    });
+    assert.equal(completed.schoolReview?.status, 'recommended');
+    assert.equal(completed.workflowStatus, 'SCHOOL_REVIEW');
+    assert.equal(fakeRepo.auditEvents.at(-1)?.actorRole, 'SCHOOL_OFFICER');
+
+    t.mock.timers.setTime(new Date('2026-12-11T00:00:00Z').getTime());
+    await assert.rejects(
+      () => service.updateSchoolReview(school, draft.id, {
+        action: 'criterion', criterion: 'TT01', judgment: 'not_met', expectedVersion: 8,
+      }),
+      { code: 'SCHOOL_REVIEW_WINDOW_CLOSED' }
+    );
+  });
+
+  it('lists City-eligible collective dossiers in the requested season only', async () => {
+    const draft = await service.startOrResumeDraft(preparerActor, { collectiveUnitId: 'col-unit-21tclc-dt1' });
+    const pendingReview = {
+      seasonId: draft.seasonId,
+      unitId: draft.schoolReviewUnitId,
+      status: 'recommended' as const,
+      version: 1,
+      criteria: {},
+      submittedAt: new Date().toISOString(),
+    };
+    fakeRepo.applications.set('awaiting-batch', {
+      ...draft, id: 'awaiting-batch', workflowStatus: 'SCHOOL_REVIEW', schoolReview: pendingReview,
+    });
+    fakeRepo.applications.set('forwarded', {
+      ...draft, id: 'forwarded', workflowStatus: 'CITY_UNASSIGNED',
+      schoolReview: { ...pendingReview, status: 'forwarded', forwardingBatchId: 'batch-collective' },
+    });
+    fakeRepo.applications.set('legacy', {
+      ...draft, id: 'legacy', workflowStatus: 'CITY_ASSIGNED',
+    });
+    fakeRepo.applications.set('previous-season', {
+      ...draft, id: 'previous-season', workflowStatus: 'CITY_ASSIGNED', seasonId: 'season-2024-2025',
+    });
+    fakeRepo.applications.set('invalid-city-stage', {
+      ...draft, id: 'invalid-city-stage', workflowStatus: 'CITY_UNASSIGNED', schoolReview: pendingReview,
+    });
+
+    const manager: AuthenticatedActor = {
+      ...preparerActor, userId: 'city', activeRole: 'CITY_MANAGER', roles: ['CITY_MANAGER'],
+    };
+    const dossiers = await service.listCityApplications(manager, draft.seasonId);
+    assert.deepEqual(dossiers.map(({ application }) => application.id).sort(), ['forwarded', 'legacy']);
+    await assert.rejects(() => service.listCityApplications(preparerActor, draft.seasonId), { status: 403 });
   });
 });

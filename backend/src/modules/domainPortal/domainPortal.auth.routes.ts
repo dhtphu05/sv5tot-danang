@@ -320,10 +320,12 @@ export function registerAuthPortalRoutes(router: Router, deps: AuthPortalRouteDe
         if (matchedDbHash) return true;
         if (enforceProdAuth) return false;
       }
-      if (!dbUser?.passwordHash && password === 'MatKhau@2026') {
+      const expectedSeedFallback =
+        staffMatch?.role === 'SCHOOL_OFFICER' ? '09011950' : 'MatKhau@2026';
+      if (!dbUser?.passwordHash && password === expectedSeedFallback) {
         return true;
       }
-      return !enforceProdAuth && password === 'MatKhau@2026';
+      return !enforceProdAuth && password === expectedSeedFallback;
     };
 
     // A. Staff Account Login (Seeded + Admin-provisioned DB Staff Accounts)
@@ -864,7 +866,10 @@ export function registerAuthPortalRoutes(router: Router, deps: AuthPortalRouteDe
         .catch(() => false);
     } else if (regStudent?.password) {
       currentValid = regStudent.password === currentPassword;
-    } else if (currentPassword === 'MatKhau@2026') {
+    } else if (
+      currentPassword ===
+      (staffMatch?.role === 'SCHOOL_OFFICER' ? '09011950' : 'MatKhau@2026')
+    ) {
       currentValid = true;
     }
 

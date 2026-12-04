@@ -189,8 +189,8 @@ export function buildCentralMilestonesForSeason(
       code: 'T02_SCHOOL_PRELIMINARY_REVIEW',
       order: 2,
       labelVi: 'Thẩm định sơ khảo cấp Trường / ĐHĐN',
-      actorResponsibilityVi: 'Cán bộ Hội Sinh viên Trường / ĐHĐN rà soát minh chứng và yêu cầu bổ sung',
-      track: 'INDIVIDUAL',
+      actorResponsibilityVi: 'Cán bộ Hội Sinh viên Trường / ĐHĐN sơ tuyển hồ sơ Cá nhân, Tập thể và Giải thưởng 9/1',
+      track: 'SHARED',
       openAt: season.schoolReviewStartAt ?? season.individualSubmissionStart,
       closeAt: season.schoolReviewEndAt ?? season.schoolForwardingDeadline,
     },
@@ -198,16 +198,16 @@ export function buildCentralMilestonesForSeason(
       code: 'T03_SCHOOL_OFFICIAL_FORWARDING',
       order: 3,
       labelVi: 'Hạn chót cấp Trường gửi Công văn & Danh sách đề xuất',
-      actorResponsibilityVi: 'Đơn vị xét sơ tuyển đính kèm 01 PDF Công văn/Tờ trình và khóa danh sách gửi cấp Thành phố Đà Nẵng',
-      track: 'INDIVIDUAL',
+      actorResponsibilityVi: 'Đơn vị xét sơ tuyển đính kèm công văn PDF và chốt riêng danh sách của từng loại hồ sơ',
+      track: 'SHARED',
       openAt: season.individualSubmissionStart,
       closeAt: season.schoolForwardingDeadline,
     },
     {
       code: 'T04_COLLECTIVE_DIRECT_SUBMISSION',
       order: 4,
-      labelVi: 'Mở cổng & Hạn nộp hồ sơ Tập thể SV5T (TT01–TT04)',
-      actorResponsibilityVi: 'Người lập hồ sơ Tập thể nộp trực tiếp lên cấp Thành phố Đà Nẵng (không qua bước chuyển trường)',
+      labelVi: 'Mở cổng & Hạn nộp hồ sơ Tập thể SV5T và Giải thưởng 9/1',
+      actorResponsibilityVi: 'Người lập nộp hồ sơ về đơn vị xét sơ tuyển',
       track: 'COLLECTIVE',
       openAt: season.collectiveSubmissionStart,
       closeAt: season.collectiveSubmissionEnd,
@@ -293,11 +293,17 @@ export function validateCentralTimelineDates(input: {
     errors.push('Thời gian bắt đầu nộp hồ sơ tập thể (T04) phải trước thời gian kết thúc nộp hồ sơ tập thể.');
   }
 
-  if (input.schoolReviewStartAt && input.schoolReviewEndAt && input.schoolReviewStartAt > input.schoolReviewEndAt) {
+  const schoolReviewStart = input.schoolReviewStartAt ?? input.individualSubmissionStart;
+  const schoolReviewEnd = input.schoolReviewEndAt ?? input.schoolForwardingDeadline;
+  if (input.collectiveSubmissionEnd >= schoolReviewEnd) {
+    errors.push('Hạn nộp hồ sơ Tập thể và Giải thưởng 9/1 (T04) phải trước thời điểm kết thúc sơ tuyển (T02).');
+  }
+
+  if (schoolReviewStart > schoolReviewEnd) {
     errors.push('Thời gian bắt đầu thẩm định sơ khảo cấp Trường (T02) phải trước hoặc bằng thời gian kết thúc sơ khảo.');
   }
 
-  if (input.schoolReviewEndAt && input.schoolReviewEndAt > input.schoolForwardingDeadline) {
+  if (schoolReviewEnd > input.schoolForwardingDeadline) {
     errors.push('Thời điểm kết thúc sơ khảo cấp Trường (T02) không được vượt quá hạn chót Trường gửi danh sách đề xuất (T03).');
   }
 

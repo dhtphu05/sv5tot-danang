@@ -20,6 +20,7 @@ import {
   recordCommitteeDecision,
   finalizeCollectiveResult,
   publishCollectiveResult,
+  saveCollectiveApplication,
 } from '../staff/collectiveStore';
 import {
   getCollectiveSeasonAnalytics,
@@ -197,10 +198,12 @@ console.log('✓ Test 5 Passed: Capability guard works correctly.');
 // Test 6: Collective Season Analytics
 // -------------------------------------------------------------
 console.log('Test 6: Verifying Collective Season Analytics...');
+const eligibleCount = getAllCollectiveApplications().filter((app) => app.status !== 'draft').length;
+saveCollectiveApplication({ ...getAllCollectiveApplications()[0], id: 'COL-PENDING-UNIT', status: 'school_review' });
 const freshApps = getAllCollectiveApplications();
 const analytics = getCollectiveSeasonAnalytics(freshApps, committeeLeaderUser);
 
-assert(analytics.totalSubmitted === freshApps.length, 'Total submitted must match apps count');
+assert(analytics.totalSubmitted === eligibleCount, 'City analytics must exclude drafts and applications under school review');
 assert(
   analytics.byType.faculty_association.count +
     analytics.byType.student_branch.count +
@@ -230,7 +233,7 @@ const exportRows = getReportRows({
   user: committeeLeaderUser,
 });
 
-assert(exportRows.length === freshApps.length, 'Export rows count must match collective apps');
+assert(exportRows.length === eligibleCount, 'City export must exclude drafts and applications under school review');
 const firstRow = exportRows[0];
 assert(Boolean(firstRow.collectiveName), 'Export row must contain collectiveName');
 assert(Boolean(firstRow.collectiveTypeLabel), 'Export row must contain collectiveTypeLabel');
@@ -262,7 +265,7 @@ if (process.env.VITEST) {
   const { describe, it, expect } = await import(vitestPkg);
   describe('5TOT ĐHĐN — Collective Committee Integration Suite (S4.8.6)', () => {
     it('passes all 7 collective committee integration and privacy checks', () => {
-      expect(exportRows.length).toBe(freshApps.length);
+      expect(exportRows.length).toBe(eligibleCount);
     });
   });
 }

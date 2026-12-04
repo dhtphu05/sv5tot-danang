@@ -312,6 +312,7 @@ async function main() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const prisma = (await dbManager.getClient()) as any;
   const defaultHash = await defaultPasswordHasher.hash('MatKhau@2026');
+  const schoolOfficerDefaultHash = await defaultPasswordHasher.hash('09011950');
 
   const shouldCleanApps =
     process.argv.includes('--clean') || process.env.CLEAN_APPLICATIONS === '1';
@@ -518,12 +519,14 @@ async function main() {
       ? staff.institutionId
       : 'inst-hsv-dn';
     const canonicalEmail = staff.email.toLowerCase();
+    const staffPasswordHash =
+      staff.role === 'SCHOOL_OFFICER' ? schoolOfficerDefaultHash : defaultHash;
     await prisma.user.upsert({
       where: { id: staff.id },
       update: {
         email: canonicalEmail,
         fullName: staff.fullName,
-        passwordHash: defaultHash,
+        passwordHash: staffPasswordHash,
         status: 'ACTIVE',
         institutionId: validInstId,
       },
@@ -531,7 +534,7 @@ async function main() {
         id: staff.id,
         email: canonicalEmail,
         fullName: staff.fullName,
-        passwordHash: defaultHash,
+        passwordHash: staffPasswordHash,
         status: 'ACTIVE',
         institutionId: validInstId,
       },

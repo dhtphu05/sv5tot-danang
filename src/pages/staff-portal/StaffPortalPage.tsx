@@ -47,6 +47,7 @@ import {
 } from '../../staff/adminTypes';
 import { SchoolForwardingRecommendation } from '../../staff/schoolReviewTypes';
 import { getAllCollectiveApplications } from '../../staff/collectiveStore';
+import { isCollectiveCityEligible } from '../../staff/programCityEligibility';
 import { StaffAppShell } from '../../staff/components/shell/StaffAppShell';
 import { StaffBackofficeViews } from '../../staff/components/views/StaffBackofficeViews';
 import { OfficerReviewWorkspace } from '../../staff/components/review/OfficerReviewWorkspace';
@@ -481,7 +482,7 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
             : undefined
         }
         collectivePendingCount={
-          getAllCollectiveApplications().filter(
+          getAllCollectiveApplications().filter(isCollectiveCityEligible).filter(
             (a) =>
               a.status === 'city_unassigned' ||
               a.status === 'city_assigned' ||

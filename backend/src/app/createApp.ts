@@ -254,10 +254,10 @@ export function createApp(dependencies: AppDependencies = {}): Express {
   const schoolForwardingBatchService = new SchoolForwardingBatchService(schoolForwardingBatchRepo);
   const schoolForwardingBatchController = new SchoolForwardingBatchController(schoolForwardingBatchService);
 
-  const collectiveService = new CollectiveApplicationService(collectiveRepo, seasonService);
+  const collectiveService = new CollectiveApplicationService(collectiveRepo, seasonService, unitService);
   const collectiveController = new CollectiveApplicationController(collectiveService);
 
-  const evidenceService = new EvidenceService(evidenceRepo, applicationRepo, storageClient);
+  const evidenceService = new EvidenceService(evidenceRepo, applicationRepo, storageClient, collectiveService);
   const evidenceController = new EvidenceController(evidenceService);
 
   const cityWorkflowService = new CityWorkflowService(cityWorkflowRepo);
@@ -309,7 +309,7 @@ export function createApp(dependencies: AppDependencies = {}): Express {
   v2Router.use('/committee', createCommitteeRouter(committeeController, sessionService));
   v2Router.use('/copilot', createCopilotRouter());
   v2Router.use('/feedback', createFeedbackRouter(feedbackController, sessionService));
-  v2Router.use('/portal', createDomainPortalRouter({ sessionService, identityRepo, emailService }));
+  v2Router.use('/portal', createDomainPortalRouter({ sessionService, identityRepo, emailService, seasonService, unitService }));
   v2Router.use('/', createSchoolForwardingBatchRouter(schoolForwardingBatchController, sessionService));
   v2Router.use('/', createAuditAndAnalyticsRouter(auditAndAnalyticsController, sessionService));
 

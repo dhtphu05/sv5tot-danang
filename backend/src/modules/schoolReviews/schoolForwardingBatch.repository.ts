@@ -9,12 +9,15 @@ import type {
   SaveBatchDraftInput,
   AttachDecisionDocumentInput,
   SchoolForwardingBatchSummaryDto,
+  SchoolForwardingTrack,
+  SchoolForwardingBatchDecisionDocument,
 } from './schoolForwardingBatch.types';
 
 export interface ISchoolForwardingBatchRepository {
   findBatchByUnitAndSeason(
     unitId: string,
-    seasonId: string
+    seasonId: string,
+    track?: SchoolForwardingTrack
   ): Promise<SchoolForwardingBatchDto | null>;
 
   findBatchById(batchId: string): Promise<SchoolForwardingBatchDto | null>;
@@ -28,7 +31,8 @@ export interface ISchoolForwardingBatchRepository {
   attachDecisionDocument(
     unitId: string,
     input: AttachDecisionDocumentInput,
-    userId: string
+    userId: string,
+    content?: Buffer
   ): Promise<SchoolForwardingBatchDto>;
 
   confirmBatchForwarding(
@@ -38,13 +42,16 @@ export interface ISchoolForwardingBatchRepository {
     userId: string,
     forwardingNote?: string,
     idempotencyKey?: string,
-    payloadHash?: string
-  ): Promise<SchoolForwardingBatchDto>;
+    payloadHash?: string,
+    track?: SchoolForwardingTrack,
+    expectedVersion?: number
+  ): Promise<SchoolForwardingBatchDto & { isDuplicateCallIdempotent?: boolean }>;
 
   validateApplicationEligibility(
     unitId: string,
     seasonId: string,
-    applicationIds: string[]
+    applicationIds: string[],
+    track?: SchoolForwardingTrack
   ): Promise<{
     valid: boolean;
     invalidApplicationIds: string[];
@@ -53,10 +60,16 @@ export interface ISchoolForwardingBatchRepository {
 
   getBatchSummary(
     unitId: string,
-    seasonId: string
+    seasonId: string,
+    track?: SchoolForwardingTrack
   ): Promise<SchoolForwardingBatchSummaryDto>;
 
-  listIncomingBatchesForCity(seasonId?: string): Promise<SchoolForwardingBatchDto[]>;
+  listIncomingBatchesForCity(seasonId?: string, track?: SchoolForwardingTrack): Promise<SchoolForwardingBatchDto[]>;
+
+  readDecisionDocument?(
+    batchId: string,
+    scope: { unitId: string } | { forwardedOnly: true }
+  ): Promise<SchoolForwardingBatchDecisionDocument | null>;
 
   recordAuditEvent(event: {
     actorUserId: string;

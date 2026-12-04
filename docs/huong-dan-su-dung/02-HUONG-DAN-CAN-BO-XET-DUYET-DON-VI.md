@@ -1,13 +1,13 @@
 # HƯỚNG DẪN CÁN BỘ XÉT DUYỆT CẤP ĐƠN VỊ
-**Quy trình sơ tuyển hồ sơ cá nhân và trình danh sách đề nghị cấp Thành phố Đà Nẵng · Năm học 2025–2026**
+**Quy trình sơ tuyển và trình danh sách đề nghị cấp Thành phố Đà Nẵng**
 **Cơ quan chủ trì:** Ban Thư ký Hội Sinh viên Việt Nam Thành phố Đà Nẵng
 
 ---
 
 ## SLIDE 01 | Hướng dẫn cán bộ xét duyệt cấp đơn vị
-*Quy trình sơ tuyển hồ sơ cá nhân và trình danh sách đề nghị cấp Thành phố*
+*Sơ tuyển Cá nhân, Tập thể Sinh viên 5 tốt và Giải thưởng 9/1*
 
-- **Đối tượng:** Cán bộ đầu mối đơn vị tham gia sơ tuyển hồ sơ cá nhân Sinh viên 5 tốt tại các trường Đại học, Học viện, Cao đẳng trên địa bàn Thành phố Đà Nẵng (bao gồm khu vực Quảng Nam sau hợp nhất).
+- **Đối tượng:** Cán bộ đầu mối tại các trường Đại học, Học viện, Cao đẳng tham gia mùa xét chọn của Thành phố Đà Nẵng.
 - **Các nội dung chính:** Quản lý hồ sơ, đối chiếu minh chứng, kết luận sơ tuyển và trình danh sách đề nghị lên Thành phố.
 
 ![Ảnh trang Tổng quan xét sơ tuyển cấp đơn vị kèm nhận diện Hội Sinh viên TP. Đà Nẵng](./images/g2_s01_bia_tong_quan.png)
@@ -20,7 +20,7 @@
 
 - **Đầu mối Đại học Đà Nẵng (`unit-udn`):** Tổng hợp và xét sơ tuyển hồ sơ sinh viên từ **08 trường/viện thành viên** (`DUT`, `DUE`, `UED`, `UFL`, `UTE`, `VKU`, `SMP`, `VNUK`); trang bị bộ lọc riêng theo từng trường thành viên.
 - **Các trường Đại học, Học viện, Cao đẳng độc lập (Đà Nẵng & Quảng Nam):** Rà soát sơ tuyển và lập danh sách đề nghị của chính đơn vị mình.
-- **Lưu ý phạm vi:** Hồ sơ **Tập thể Sinh viên 5 tốt** (`TT01–TT04`) được nộp trực tiếp về Hội Sinh viên Thành phố, không thuộc hàng đợi sơ tuyển cá nhân cấp đơn vị.
+- **Hồ sơ Tập thể và 9/1** được phân về đơn vị sơ tuyển theo trường ghi trên hồ sơ. Mở tab tương ứng trong **Hồ sơ sơ tuyển** hoặc **Danh sách đề nghị**.
 
 ![Màn hình danh sách có bộ lọc trường thành viên](./images/g2_s02_pham_vi_don_vi.png)
 *Phạm vi phân quyền xử lý hồ sơ theo đơn vị và bộ lọc 08 trường/viện thành viên Đại học Đà Nẵng.*
@@ -70,6 +70,13 @@
 ---
 
 # PHẦN II — XÉT CHI TIẾT HỒ SƠ
+
+## Sơ tuyển và chuyển đợt Tập thể, Giải thưởng 9/1
+
+1. Trong T02, mở hồ sơ ở tab **Tập thể** hoặc **9/1**. Đối chiếu TT01–TT04 hoặc các thành phần WB áp dụng theo hạng mục. Đánh giá từng mục và ghi nhận xét.
+2. Khi cần làm rõ, chọn mục cần bổ sung và ghi yêu cầu. Hồ sơ gửi lại xuất hiện trong hàng đợi của đơn vị. Sau khi xét, ghi kết luận **Đề xuất** hoặc **Không đề xuất**.
+3. Mở **Danh sách đề nghị**, chọn đúng tab, đánh dấu hồ sơ được đề xuất và đính kèm PDF công văn của đợt. Với 9/1, công văn đợt là tài liệu riêng với WB01 của từng hồ sơ.
+4. Chốt đợt sau khi T04 đóng và trước hạn T03. Mỗi đơn vị có tối đa một đợt cho mỗi loại trong một mùa. Sau khi chốt, Thành phố tiếp nhận các hồ sơ đã chọn.
 
 ## SLIDE 06 | Kiểm tra thông tin và bắt đầu xét
 *Đối chiếu thông tin sinh viên trước khi đánh giá*

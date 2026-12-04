@@ -114,6 +114,7 @@ export const AwardProgramContextBar: React.FC<AwardProgramContextBarProps> = ({
   };
 
   const currentProgram = CANONICAL_AWARD_PROGRAM;
+  const schoolOfficer = currentUser.primaryRole === 'SCHOOL_OFFICER';
   const seasonYearLabel = formatAcademicYearLabel(
     currentSeason?.schoolYear || '2025–2026'
   );
@@ -139,7 +140,7 @@ export const AwardProgramContextBar: React.FC<AwardProgramContextBarProps> = ({
       {/* Right: Program, Season Switcher & Track Filter */}
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 shrink-0 ml-auto text-[11.5px]">
         <span className="hidden xl:inline font-semibold text-[#475569]">
-          {currentProgram.name} ({currentProgram.organizationLevel})
+          {schoolOfficer ? 'Xét chọn danh hiệu và giải thưởng sinh viên' : `${currentProgram.name} (${currentProgram.organizationLevel})`}
         </span>
 
         <span className="hidden xl:inline text-[#CBD5E1]" aria-hidden="true">
@@ -187,13 +188,9 @@ export const AwardProgramContextBar: React.FC<AwardProgramContextBarProps> = ({
           )}
         </div>
 
-        <div className="hidden md:flex items-center gap-1.5 pl-2.5 border-l border-[#DFE5EC]">
+        {!schoolOfficer && <div className="hidden md:flex items-center gap-1.5 pl-2.5 border-l border-[#DFE5EC]">
           <Layers size={12.5} className="text-[#10A37F] shrink-0" />
-          {currentUser.primaryRole === 'SCHOOL_OFFICER' ? (
-            <span className="text-[11px] font-semibold text-[#0F766E] bg-[#ECFDF5] border border-[#A7F3D0] px-2 py-0.5 rounded-[4px]">
-              Cá nhân (05 Tiêu chí)
-            </span>
-          ) : onSelectTrack ? (
+          {onSelectTrack ? (
             <div className="inline-flex rounded-[4px] p-0.5 bg-[#F1F5F9] border border-[#DFE5EC] text-[11px] font-semibold">
               <button
                 type="button"
@@ -234,7 +231,7 @@ export const AwardProgramContextBar: React.FC<AwardProgramContextBarProps> = ({
               Cá nhân &amp; Tập thể (TT01–TT04)
             </span>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   );

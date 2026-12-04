@@ -226,7 +226,8 @@ describe('Backend V2: Individual Application HTTP Contract & Security Tests', ()
   // --------------------------------------------------------------------------
   // 4. SUBMISSION ORCHESTRATION & IDEMPOTENCY
   // --------------------------------------------------------------------------
-  it('POST /api/v2/individual-applications/:id/submit transitions to School Review Unit with 200', async () => {
+  it('POST /api/v2/individual-applications/:id/submit transitions to School Review Unit with 200', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-20T00:00:00Z') });
     const currentRes = await fetch(`${testBaseUrl}/api/v2/individual-applications/current`, {
       headers: { Authorization: `Bearer ${studentToken}` },
     });
@@ -250,7 +251,8 @@ describe('Backend V2: Individual Application HTTP Contract & Security Tests', ()
     assert.equal(body.data.isDuplicateSubmission, false);
   });
 
-  it('POST /api/v2/individual-applications/:id/submit is idempotent on duplicate call', async () => {
+  it('POST /api/v2/individual-applications/:id/submit is idempotent on duplicate call', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-20T00:00:00Z') });
     const currentRes = await fetch(`${testBaseUrl}/api/v2/individual-applications/current`, {
       headers: { Authorization: `Bearer ${studentToken}` },
     });

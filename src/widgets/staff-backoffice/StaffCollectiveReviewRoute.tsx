@@ -11,15 +11,19 @@ import {
   SharedOperationalTable,
 } from '../../staff/components/shared/SharedOperationalTable';
 import { CollectiveOfficerReviewWorkspace } from '../../staff/components/review/CollectiveOfficerReviewWorkspace';
+import { RelationalCollectiveCityWorkspace } from '../../staff/components/review/RelationalCollectiveCityWorkspace';
+import { isRelationalCityCollective } from '../../staff/components/review/relationalCollectiveCity';
 import { CollectiveCommitteeWorkspace } from '../../staff/components/committee/CollectiveCommitteeWorkspace';
 import {
   getAllCollectiveApplications,
 } from '../../staff/collectiveStore';
+import { cacheCollectiveApplication } from '../../staff/collective/collectiveStoreCore';
 import {
   CollectiveApplication,
   COLLECTIVE_STATUS_LABELS,
 } from '../../staff/collectiveTypes';
 import { Button } from '../../components/buttons/Button';
+import { isCollectiveCityEligible } from '../../staff/programCityEligibility';
 
 export interface StaffCollectiveReviewRouteProps {
   currentUser: StaffUser;
@@ -56,8 +60,7 @@ export const StaffCollectiveReviewRoute: React.FC<
   activeSeasonLabel,
 }) => {
   const isCommitteeRole = currentUser.primaryRole === 'CITY_COMMITTEE';
-  const allCollectiveApps = getAllCollectiveApplications();
-  const collectiveApps = allCollectiveApps.filter((a) => a.status !== 'draft');
+  const collectiveApps = getAllCollectiveApplications().filter(isCollectiveCityEligible);
   const currentApp =
     collectiveApps.find((a) => a.id === selectedCollectiveId) ||
     collectiveApps.find((a) => a.assignedOfficerId === currentUser.id) ||
@@ -109,7 +112,14 @@ export const StaffCollectiveReviewRoute: React.FC<
           </Button>
         </div>
 
-        {isCommitteeRole ? (
+        {isRelationalCityCollective(currentApp) ? (
+          <RelationalCollectiveCityWorkspace
+            key={currentApp.id}
+            application={currentApp}
+            currentUser={currentUser}
+            onApplicationUpdated={cacheCollectiveApplication}
+          />
+        ) : isCommitteeRole ? (
           <CollectiveCommitteeWorkspace
             application={currentApp}
             onBackToQueue={() => onSetCollectiveWorkspaceOpen(false)}

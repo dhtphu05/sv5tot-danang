@@ -51,6 +51,8 @@ import {
   assignCityOfficer,
   hydrateCollectiveStore,
 } from '../../staff/collectiveStore';
+import { isCollectiveCityEligible } from '../../staff/programCityEligibility';
+import { isRelationalCityCollective, loadRelationalCityCollectives } from '../../staff/components/review/relationalCollectiveCity';
 import {
   PrototypeScenarioId,
   savePersistedDemoSession,
@@ -607,14 +609,17 @@ export function useStaffWorkflowCoordination({
       })
       .catch(() => {});
 
-    services.collective
-      .listApplications()
-      .then((colApps) => {
-        if (!cancelled && Array.isArray(colApps)) {
-          hydrateCollectiveStore(colApps);
-        }
-      })
-      .catch(() => {});
+    const cityCanReadCollective = ['CITY_MANAGER', 'CITY_OFFICER', 'CITY_COMMITTEE', 'ADMIN'].includes(staffUser.primaryRole);
+    void Promise.allSettled([
+      services.collective.listApplications(),
+      cityCanReadCollective ? loadRelationalCityCollectives() : Promise.resolve([]),
+    ]).then(([portal, relational]) => {
+      if (cancelled || (portal.status === 'rejected' && relational.status === 'rejected')) return;
+      hydrateCollectiveStore([
+        ...(portal.status === 'fulfilled' ? portal.value : []),
+        ...(relational.status === 'fulfilled' ? relational.value : []),
+      ]);
+    });
 
     void hydrateWhiteBirdStore();
 
@@ -1540,7 +1545,9 @@ export function useStaffWorkflowCoordination({
     setStaffApplications(nextApps);
     savePersistedStaffApplications(nextApps);
 
-    const allCol = getAllCollectiveApplications();
+    const allCol = getAllCollectiveApplications().filter((app) =>
+      isCollectiveCityEligible(app) && !isRelationalCityCollective(app)
+    );
     allCol.forEach((app) => {
       if (app.status === 'finalized' || Boolean(app.committeeOutcome)) {
         publishCollectiveResult(app.id, '86/QĐ-HSVTP', {

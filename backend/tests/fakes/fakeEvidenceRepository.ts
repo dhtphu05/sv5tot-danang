@@ -185,6 +185,12 @@ export class FakeEvidenceRepository implements IEvidenceRepository {
     }
   }
 
+  public async findLinkAccess(id: string) {
+    const link = this.links.get(id);
+    const object = link ? this.objects.get(link.evidenceObjectId) : null;
+    return object ? { ownerUserId: object.ownerUserId, collectiveAppId: object.collectiveAppId ?? null } : null;
+  }
+
   public async listLinksForDeclaration(declarationItemId: string): Promise<ApplicationEvidenceLinkDto[]> {
     return Array.from(this.links.values()).filter(
       (l) => l.individualDeclarationItemId === declarationItemId && !l.unlinkedAt

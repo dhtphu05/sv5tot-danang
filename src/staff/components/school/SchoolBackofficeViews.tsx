@@ -45,8 +45,12 @@ import {
 } from '../shared/SharedOperationalTable';
 import { Button } from '../../../components/buttons/Button';
 import { ApplicationReviewWorkspaceState } from '../../reviewTypes';
-import { SchoolCollectiveConfirmationQueue } from './SchoolCollectiveConfirmationQueue';
 import { SchoolRecommendationModal } from './SchoolRecommendationModal';
+import { ProgramWorkflowTabs } from './ProgramWorkflowTabs';
+import { ProgramSchoolReviewPanel } from './ProgramSchoolReviewPanel';
+import { ProgramSchoolForwardingPanel } from './ProgramSchoolForwardingPanel';
+import type { SchoolProgram, SchoolProgramTab } from './programReviewData';
+import type { SchoolProgramScope } from './programReviewApi';
 import { SchoolOverviewPage } from '../../../pages/school-backoffice/SchoolOverviewPage';
 import { SchoolSupplementsPage } from '../../../pages/school-backoffice/SchoolSupplementsPage';
 import { SchoolRecommendationForwardingPage } from '../../../pages/school-backoffice/SchoolRecommendationForwardingPage';
@@ -97,6 +101,13 @@ export const SchoolBackofficeViews: React.FC<SchoolBackofficeViewsProps> = ({
     unitConfig?.officialName || currentUser.unitLabel || 'Đại học Đà Nẵng';
   const activeSeasonCode = currentSeason?.schoolYear || '2025–2026';
   const activeSeasonLabel = formatAcademicYearLabel(activeSeasonCode);
+  const seasonId = currentSeason?.id || 'season-2025-2026';
+  const programScopes = useMemo<Record<SchoolProgram, SchoolProgramScope>>(() => ({
+    COLLECTIVE: { track: 'COLLECTIVE', unitId: userUnitId, seasonId },
+    WHITE_BIRD: { track: 'WHITE_BIRD', unitId: userUnitId, seasonId },
+  }), [seasonId, userUnitId]);
+  const [reviewTrack, setReviewTrack] = useState<SchoolProgramTab>('INDIVIDUAL');
+  const [forwardingTrack, setForwardingTrack] = useState<SchoolProgramTab>('INDIVIDUAL');
 
   const schoolApps = useMemo(
     () => getApplicationsForSchoolOfficer(applications, currentUser),
@@ -651,14 +662,6 @@ export const SchoolBackofficeViews: React.FC<SchoolBackofficeViewsProps> = ({
     );
   }
 
-  if (activeRouteId === 'school_collective_queue') {
-    return (
-      <div className="p-6 lg:p-8 max-w-7xl mx-auto w-full">
-        <SchoolCollectiveConfirmationQueue currentUser={currentUser} />
-      </div>
-    );
-  }
-
   if (activeRouteId === 'school_supplements') {
     return (
       <SchoolSupplementsPage
@@ -677,10 +680,11 @@ export const SchoolBackofficeViews: React.FC<SchoolBackofficeViewsProps> = ({
     activeRouteId === 'school_forwarded'
   ) {
     return (
-      <SchoolRecommendationForwardingPage
+      <ProgramWorkflowTabs value={forwardingTrack} onChange={setForwardingTrack}>
+      {forwardingTrack === 'INDIVIDUAL' ? <SchoolRecommendationForwardingPage
         currentUser={currentUser}
         unitName={unitName}
-        seasonId={currentSeason?.id || 'season-2025-2026'}
+        seasonId={seasonId}
         seasonCode={activeSeasonCode}
         activeRouteId={activeRouteId}
         recQueue={recQueue}
@@ -697,7 +701,13 @@ export const SchoolBackofficeViews: React.FC<SchoolBackofficeViewsProps> = ({
         onOpenApplicationReview={onOpenApplicationReview}
         onRecordRecommendation={onRecordRecommendation}
         onForwardToCity={onForwardToCity}
-      />
+      /> : <ProgramSchoolForwardingPanel
+        key={`${forwardingTrack}:${seasonId}:${userUnitId}`}
+        scope={programScopes[forwardingTrack]}
+        unitName={unitName}
+        season={currentSeason}
+      />}
+      </ProgramWorkflowTabs>
     );
   }
 
@@ -733,8 +743,22 @@ export const SchoolBackofficeViews: React.FC<SchoolBackofficeViewsProps> = ({
     );
   }
 
+  const registryTrack = activeRouteId === 'school_collective_queue' ? 'COLLECTIVE' : reviewTrack;
+  const selectRegistryTrack = (track: SchoolProgramTab) => {
+    setReviewTrack(track);
+    if (activeRouteId === 'school_collective_queue') onSelectRoute('school_applications');
+  };
+  if (registryTrack !== 'INDIVIDUAL') {
+    return (
+      <ProgramWorkflowTabs value={registryTrack} onChange={selectRegistryTrack}>
+        <ProgramSchoolReviewPanel key={`${registryTrack}:${seasonId}:${userUnitId}`} scope={programScopes[registryTrack]} unitName={unitName} />
+      </ProgramWorkflowTabs>
+    );
+  }
+
   // Default: General Application Registry (LEAN-4.2 Hồ sơ sơ tuyển)
   return (
+    <ProgramWorkflowTabs value={registryTrack} onChange={selectRegistryTrack}>
     <div className="p-6 max-w-[1280px] w-full mx-auto space-y-5 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE7EE] pb-4">
         <div>
@@ -931,5 +955,6 @@ export const SchoolBackofficeViews: React.FC<SchoolBackofficeViewsProps> = ({
         onSave={handleSaveRecommendation}
       />
     </div>
+    </ProgramWorkflowTabs>
   );
 };

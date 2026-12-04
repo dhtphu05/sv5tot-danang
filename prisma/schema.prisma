@@ -98,6 +98,7 @@ enum IndividualCityWorkflowStatus {
 
 enum CollectiveWorkflowStatus {
   DRAFT
+  SCHOOL_REVIEW
   CITY_UNASSIGNED
   CITY_ASSIGNED
   CITY_IN_REVIEW
@@ -356,6 +357,8 @@ model AwardSeason {
   isActive                  Boolean  @default(false)
   individualSubmissionStart DateTime
   individualSubmissionEnd   DateTime
+  schoolReviewStartAt        DateTime?
+  schoolReviewEndAt          DateTime?
   schoolForwardingDeadline  DateTime
   collectiveSubmissionStart DateTime
   collectiveSubmissionEnd   DateTime
@@ -621,14 +624,15 @@ model CollectiveApplication {
   seasonId                    String
   collectiveUnitId            String
   institutionId               String
-  schoolReviewUnitId          String                   // Organizational affiliation metadata ONLY (no School review stage)
+  schoolReviewUnitId          String
   preparerUserId              String
   collectiveNameSnapshot      String
   collectiveTypeSnapshot      CollectiveType
   academicYear                String
 
-  // Direct-to-City canonical workflow state machine
   workflowStatus              CollectiveWorkflowStatus @default(DRAFT)
+  schoolReview                Json?
+  forwardingBatchId           String?
 
   // Shared Authoritative Membership Denominator & Canonical TT01–TT04 Metrics
   // Invariant 1 (Shared Denominator): TT02 and TT03 use the exact same `totalMembers` (> 0 when submitted).
@@ -678,8 +682,10 @@ model CollectiveApplication {
   supplementRequests          SupplementRequest[]
   committeeDecisions          CommitteeDecisionRecord[]
   finalResult                 ApplicationFinalResult?
+  forwardingBatch             SchoolForwardingBatch? @relation(fields: [forwardingBatchId], references: [id], onDelete: SetNull)
 
   @@unique([seasonId, collectiveUnitId])
+  @@index([forwardingBatchId])
   // City Manager Intake & Collective Queue composite index
   @@index([seasonId, workflowStatus, submittedToCityAt(sort: Desc)])
   // City Officer Assigned Collective Queue composite index
@@ -879,10 +885,17 @@ model CommitteeDecisionRecord {
   @@index([collectiveApplicationId, isCurrentActive, decidedAt(sort: Desc)])
 }
 
+enum SchoolForwardingTrack {
+  INDIVIDUAL
+  COLLECTIVE
+  WHITE_BIRD
+}
+
 model SchoolForwardingBatch {
   id                    String                @id @default(cuid())
   seasonId              String
   schoolReviewUnitId    String
+  track                 SchoolForwardingTrack @default(INDIVIDUAL)
   status                ForwardingBatchStatus @default(DRAFT)
   decisionNumber        String?               // e.g. "182/QĐ-ĐHĐN"
   decisionTitle         String?
@@ -907,11 +920,19 @@ model SchoolForwardingBatch {
   season                AwardSeason           @relation(fields: [seasonId], references: [id], onDelete: Restrict)
   schoolReviewUnit      SchoolReviewUnit      @relation(fields: [schoolReviewUnitId], references: [id], onDelete: Restrict)
   forwardedApplications IndividualApplication[]
+  forwardedCollectives  CollectiveApplication[]
+  decisionDocument      SchoolForwardingBatchDecisionFile?
 
-  @@unique([schoolReviewUnitId, seasonId])
+  @@unique([schoolReviewUnitId, seasonId, track])
   @@index([schoolReviewUnitId, status])
   @@index([seasonId, status])
   @@index([idempotencyKey])
+}
+
+model SchoolForwardingBatchDecisionFile {
+  batchId String @id
+  content Bytes
+  batch   SchoolForwardingBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
 }
 
 model RecognitionDecisionBatch {

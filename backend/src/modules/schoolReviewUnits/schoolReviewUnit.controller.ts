@@ -35,8 +35,7 @@ export class SchoolReviewUnitController {
 
   public resolveUnitForInstitution: RequestHandler = asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { institutionId } = ResolveUnitParamsSchema.parse(req.params);
-    const track = req.query['track'] === 'COLLECTIVE' ? 'COLLECTIVE' : 'INDIVIDUAL';
-    const resolution = await this.unitService.resolveUnitForInstitution(institutionId, track);
+    const resolution = await this.unitService.resolveUnitForInstitution(institutionId);
     res.status(200).json({
       success: true,
       data: resolution,

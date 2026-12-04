@@ -3,8 +3,8 @@
  * Căn cứ Quy chế Giải thưởng "9/1" của Ban Chấp hành Hội Sinh viên Việt Nam Thành phố Đà Nẵng
  * Cơ quan Thường trực Giải thưởng: Văn phòng Hội Sinh viên Việt Nam Thành phố Đà Nẵng.
  *
- * Hồ sơ Giải thưởng 9/1 do sinh viên nộp thẳng lên cấp Thành phố
- * (không qua sơ tuyển cấp trường), được Cán bộ / Quản lý cấp Thành phố thẩm định, yêu cầu bổ sung
+ * Hồ sơ Giải thưởng 9/1 do đơn vị chuyển lên cấp Thành phố
+ * sau sơ tuyển. Cán bộ / Quản lý cấp Thành phố thẩm định, yêu cầu bổ sung
  * trực tiếp và trình Hội đồng xét duyệt Giải thưởng 9/1 cấp Thành phố quyết định.
  */
 
@@ -25,6 +25,7 @@ import {
   Building2,
 } from 'lucide-react';
 import { StaffRouteId, StaffUser } from '../../staff/types';
+import { ProgramForwardingDocumentButton } from '../../staff/components/review/ProgramForwardingDocumentButton';
 import { ApplicationEvidence } from '../../demo/fixtures/studentApplication';
 import {
   getEvidenceBlobUrl,
@@ -168,7 +169,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     switch (status) {
       case 'submitted':
         return {
-          label: 'Mới nộp thẳng lên Thành phố',
+          label: 'Thành phố mới tiếp nhận',
           cls: 'bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]',
         };
       case 'under_review':
@@ -326,11 +327,14 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
         {/* Nominee Header Card */}
         <div className="bg-white rounded-[14px] border border-[#DCE7EE] p-5 space-y-2">
           <div className="text-[11.5px] font-bold text-[#0D78AE] uppercase tracking-wider">
-            Hồ sơ nộp thẳng lên Văn phòng Hội Sinh viên Việt Nam Thành phố Đà Nẵng · Mã hồ sơ: {activeApp.id}
+            Thẩm định cấp Thành phố · Mã hồ sơ: {activeApp.id}
           </div>
           <h1 className="text-[19px] font-extrabold text-[#172A3A]">
             {activeApp.nominationTitle}
           </h1>
+          {activeApp.schoolReview?.forwardingBatchId && (
+            <ProgramForwardingDocumentButton batchId={activeApp.schoolReview.forwardingBatchId} />
+          )}
           <div className="flex flex-wrap items-center gap-4 text-[12.5px] text-[#475569] pt-1">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[#172A3A]">
               {activeApp.nomineeType === 'INDIVIDUAL' ? <User size={14} /> : <Users size={14} />}
@@ -841,7 +845,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
             className="h-[36px] px-3 text-[12.5px] font-semibold text-[#172A3A] bg-[#F8FBFD] border border-[#DCE7EE] rounded-[8px]"
           >
             <option value="ALL">Tất cả trạng thái ({submittedApps.length})</option>
-            <option value="submitted">Mới nộp thẳng lên Thành phố</option>
+            <option value="submitted">Thành phố mới tiếp nhận</option>
             <option value="under_review">Đang thẩm định</option>
             <option value="supplement_requested">Đã yêu cầu bổ sung</option>
             <option value="supplement_returned">SV đã gửi bổ sung</option>
@@ -861,8 +865,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
               Chưa có hồ sơ Giải thưởng “9/1” nào được nộp lên cấp Thành phố Đà Nẵng
             </div>
             <p className="text-[12.5px] text-[#607483] max-w-[540px] mx-auto">
-              Khi sinh viên hoàn tất kê khai các mục WB01–WB03 trong Tài khoản Sinh viên và nhấn “Nộp
-              về Văn phòng HSV TP. Đà Nẵng”, hồ sơ sẽ hiển thị trực tiếp tại đây để thẩm định và xét trao.
+              Hồ sơ sẽ hiển thị tại đây sau khi đơn vị hoàn tất sơ tuyển và chuyển danh sách đề nghị.
             </p>
           </div>
         ) : (

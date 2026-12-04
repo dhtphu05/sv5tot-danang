@@ -14,6 +14,7 @@
 
 export type { ApplicationEvidence } from '../demo/fixtures/studentApplication';
 import { ApplicationEvidence } from '../demo/fixtures/studentApplication';
+import type { ProgramSchoolReview } from '../entities/application/programSchoolReview';
 import { SchoolReviewUnitId } from './schoolReviewTypes';
 
 export type ApplicationTrackType = 'INDIVIDUAL' | 'COLLECTIVE';
@@ -161,6 +162,7 @@ export interface CollectiveTT04Data {
 
 export type CollectiveWorkflowStatus =
   | 'draft'                             // Đang kê khai
+  | 'school_review'                    // Đơn vị đang sơ tuyển
   | 'submitted_for_unit_confirmation'   // (Legacy) Đã gửi đơn vị chờ xác nhận
   | 'returned_for_correction'           // (Legacy) Đơn vị trả về yêu cầu chỉnh sửa
   | 'unit_confirmed_and_forwarded'     // (Legacy) Đơn vị đã xác nhận & chuyển Thành phố
@@ -178,6 +180,9 @@ export type CollectiveWorkflowStatus =
 
 export const COLLECTIVE_STATUS_LABELS: Record<string, string> = {
   draft: 'Đang kê khai',
+  school_review: 'Sơ tuyển cấp đơn vị',
+  submitted_for_unit_confirmation: 'Đã nộp · Chờ đơn vị sơ tuyển',
+  returned_for_correction: 'Đơn vị yêu cầu bổ sung',
   city_unassigned: 'Tiếp nhận · Chờ phân công',
   city_assigned: 'Đã phân công cán bộ',
   city_in_review: 'Đang thẩm định',
@@ -636,6 +641,7 @@ export interface CollectiveApplication {
   tt04: CollectiveTT04Data;
 
   // Pre-City Institutional Handover
+  schoolReview?: ProgramSchoolReview;
   correctionHistory: CollectiveCorrectionRequestRecord[];
   institutionalSignOff?: InstitutionalSignOffRecord;
 

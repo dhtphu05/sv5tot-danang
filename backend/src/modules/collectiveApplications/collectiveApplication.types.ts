@@ -2,7 +2,6 @@
  * 5TOT ĐHĐN — Collective Application Types & DTOs (Backend V2)
  *
  * Implements authoritative domain invariants:
- * - Direct-to-City workflow (No School preliminary stage).
  * - Shared Authoritative Denominator: TT02 and TT03 share `totalMembers`.
  * - TT02: 100% movement participation (`participatingMembers === totalMembers`).
  * - TT03: >= 20% School-level SV5T recognition (`recognizedMembers * 100 >= totalMembers * 20`).
@@ -11,9 +10,13 @@
  */
 
 import type { PaginatedResult } from '../../shared/query/pagination';
+import type { ProgramSchoolReview } from '../schoolReviews/programSchoolReview.policy';
+import type { CollectiveCityRequirementJudgmentDto } from '../cityWorkflow/cityWorkflow.types';
+import type { ApplicationFinalResultDto } from '../committee/committee.types';
 
 export type CollectiveWorkflowStatus =
   | 'DRAFT'
+  | 'SCHOOL_REVIEW'
   | 'CITY_UNASSIGNED'
   | 'CITY_ASSIGNED'
   | 'CITY_IN_REVIEW'
@@ -57,12 +60,16 @@ export interface CollectiveApplicationDto {
   seasonId: string;
   collectiveUnitId: string;
   institutionId: string;
+  institutionName?: string;
   schoolReviewUnitId: string;
+  schoolReviewUnitName?: string;
   preparerUserId: string;
+  preparerName?: string;
   collectiveNameSnapshot: string;
   collectiveTypeSnapshot: CollectiveType;
   academicYear: string;
   workflowStatus: CollectiveWorkflowStatus;
+  schoolReview?: ProgramSchoolReview | null;
   totalMembers: number;
   participatingMembers: number;
   recognizedMembers: number;
@@ -74,6 +81,7 @@ export interface CollectiveApplicationDto {
   totalEvidenceCount: number;
   submittedToCityAt?: Date | null;
   assignedCityOfficerId?: string | null;
+  assignedCityOfficerName?: string | null;
   assignedAt?: Date | null;
   cityReviewStartedAt?: Date | null;
   cityReviewCompletedAt?: Date | null;
@@ -145,6 +153,14 @@ export interface CollectiveApplicationDetailDto {
     contactPhone?: string | null;
     isActive: boolean;
   };
+  cityRequirementJudgments?: Array<Pick<
+    CollectiveCityRequirementJudgmentDto,
+    'requirementCode' | 'judgmentStatus' | 'reviewerNameSnapshot' | 'reviewerUserId' | 'reviewerNote' | 'reviewedAt'
+  >>;
+  finalResult?: Pick<
+    ApplicationFinalResultDto,
+    'outcome' | 'isPublished' | 'decisionNumberSnapshot' | 'decisionDateSnapshot' | 'finalizedAt' | 'publishedAt'
+  > | null;
 }
 
 export interface CollectiveQueueItemDto {

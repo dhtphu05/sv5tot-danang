@@ -137,20 +137,6 @@ export class CityWorkflowService {
     note?: string,
     expectedVersion?: number
   ): Promise<void> {
-    const judgments = await this.repo.getCollectiveJudgments(applicationId);
-    const requiredCodes = ['TT01', 'TT02', 'TT03', 'TT04'];
-    const evaluatedCodes = judgments
-      .filter((j) => j.judgmentStatus !== 'NOT_REVIEWED')
-      .map((j) => j.requirementCode);
-
-    const missing = requiredCodes.filter((c) => !evaluatedCodes.includes(c as any));
-    if (missing.length > 0) {
-      throw ApiError.badRequest(
-        `Chưa thẩm định đủ 4 tiêu chuẩn tập thể. Còn thiếu: ${missing.join(', ')}.`,
-        'INCOMPLETE_EVALUATION'
-      );
-    }
-
     await this.repo.completeCollectiveReview(applicationId, actor.userId, note, expectedVersion);
   }
 

@@ -83,8 +83,11 @@ export interface IEvidenceRepository {
   linkToCollectiveRequirement(data: {
     evidenceObjectId: string;
     collectiveRequirementId: string;
+    collectiveAppId: string;
     linkedByUserId: string;
   }): Promise<ApplicationEvidenceLinkDto>;
+
+  findLinkAccess(id: string): Promise<{ ownerUserId: string; collectiveAppId: string | null } | null>;
 
   unlink(linkId: string): Promise<void>;
 

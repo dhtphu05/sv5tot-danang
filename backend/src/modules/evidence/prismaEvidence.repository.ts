@@ -270,9 +270,17 @@ export class PrismaEvidenceRepository implements IEvidenceRepository {
   public async linkToCollectiveRequirement(data: {
     evidenceObjectId: string;
     collectiveRequirementId: string;
+    collectiveAppId: string;
     linkedByUserId: string;
   }): Promise<ApplicationEvidenceLinkDto> {
     const prisma = await this.getPrisma();
+    const requirement = await prisma.collectiveRequirementRecord.findFirst({
+      where: { id: data.collectiveRequirementId, collectiveApplicationId: data.collectiveAppId },
+      select: { id: true },
+    });
+    if (!requirement) {
+      throw ApiError.forbidden('Tiêu chuẩn và minh chứng phải thuộc cùng một hồ sơ tập thể.');
+    }
     const link = await prisma.applicationEvidenceLink.create({
       data: {
         evidenceObjectId: data.evidenceObjectId,
@@ -292,6 +300,21 @@ export class PrismaEvidenceRepository implements IEvidenceRepository {
       linkedAt: link.linkedAt,
       evidenceObject: this.mapObjectDto(link.evidenceObject),
     };
+  }
+
+  public async findLinkAccess(id: string) {
+    const prisma = await this.getPrisma();
+    const link = await prisma.applicationEvidenceLink.findUnique({
+      where: { id },
+      select: {
+        evidenceObject: { select: { ownerUserId: true } },
+        collectiveRequirement: { select: { collectiveApplicationId: true } },
+      },
+    });
+    return link ? {
+      ownerUserId: link.evidenceObject.ownerUserId,
+      collectiveAppId: link.collectiveRequirement?.collectiveApplicationId ?? null,
+    } : null;
   }
 
   public async unlink(linkId: string): Promise<void> {

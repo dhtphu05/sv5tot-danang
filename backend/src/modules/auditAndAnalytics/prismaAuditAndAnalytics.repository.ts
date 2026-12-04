@@ -9,7 +9,7 @@
  * Respects BACKEND_DATABASE_MODE="offline" safety gate.
  */
 
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { getEnvironment } from '../../config/environment';
 import { ApiError } from '../../shared/errors/apiError';
 import { dbManager } from '../../shared/database/prismaClient';
@@ -149,6 +149,11 @@ export class PrismaAuditAndAnalyticsRepository implements IAuditAndAnalyticsRepo
   public async getOperationalAnalytics(seasonId: string): Promise<OperationalAnalyticsDto> {
     const prisma = await this.getPrisma();
 
+    const cityCollectiveWhere: Prisma.CollectiveApplicationWhereInput = {
+      seasonId,
+      workflowStatus: { notIn: ['DRAFT', 'SCHOOL_REVIEW'] },
+    };
+
     const [
       totalInd,
       totalCol,
@@ -160,7 +165,7 @@ export class PrismaAuditAndAnalyticsRepository implements IAuditAndAnalyticsRepo
       institutions,
     ] = await Promise.all([
       prisma.individualApplication.count({ where: { seasonId } }),
-      prisma.collectiveApplication.count({ where: { seasonId } }),
+      prisma.collectiveApplication.count({ where: cityCollectiveWhere }),
       prisma.individualApplication.groupBy({
         by: ['currentReviewStage'],
         where: { seasonId },
@@ -183,7 +188,7 @@ export class PrismaAuditAndAnalyticsRepository implements IAuditAndAnalyticsRepo
     for (const inst of institutions) {
       const [iCount, cCount] = await Promise.all([
         prisma.individualApplication.count({ where: { seasonId, institutionId: inst.id } }),
-        prisma.collectiveApplication.count({ where: { seasonId, institutionId: inst.id } }),
+        prisma.collectiveApplication.count({ where: { ...cityCollectiveWhere, institutionId: inst.id } }),
       ]);
       institutionBreakdown.push({
         institutionId: inst.id,

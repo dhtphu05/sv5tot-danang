@@ -8,7 +8,6 @@
  * - TT03 >= 20% Exact Integer Arithmetic: `totalMembers > 0 && recognizedMembers * 100 >= totalMembers * 20`.
  * - TT01 School Prerequisite Verification.
  * - TT04 Non-violation status checking.
- * - Direct-to-City Workflow: Transitions from DRAFT to CITY_UNASSIGNED without School review tier.
  */
 
 import type { ICollectiveApplicationRepository } from './collectiveApplication.repository';
@@ -21,13 +20,23 @@ import type {
   ViolationConfirmationStatus,
 } from './collectiveApplication.types';
 import type { SeasonService } from '../seasons/season.service';
+import type { SchoolReviewUnitService } from '../schoolReviewUnits/schoolReviewUnit.service';
+import {
+  applyProgramSchoolReviewAction,
+  assertCollectiveAtCity,
+  assertProgramSchoolReviewOpen,
+  collectiveReviewCriteria,
+  createProgramSchoolReview,
+  type ProgramSchoolReviewAction,
+} from '../schoolReviews/programSchoolReview.policy';
 import { ApiError } from '../../shared/errors/apiError';
 import type { PaginatedResult } from '../../shared/query/pagination';
 
 export class CollectiveApplicationService {
   constructor(
     private readonly repo: ICollectiveApplicationRepository,
-    private readonly seasonService: SeasonService
+    private readonly seasonService: SeasonService,
+    private readonly unitService: SchoolReviewUnitService
   ) {}
 
   public async startOrResumeDraft(
@@ -56,8 +65,15 @@ export class CollectiveApplicationService {
 
     const existing = await this.repo.findByUnitAndSeason(input.collectiveUnitId, seasonId);
     if (existing) {
+      this.assertOwner(actor, existing);
       return existing;
     }
+
+    const collectiveUnit = await this.repo.findActiveCollectiveUnit(input.collectiveUnitId);
+    if (!collectiveUnit) {
+      throw ApiError.notFound('tập thể đang hoạt động', 'COLLECTIVE_UNIT_NOT_FOUND');
+    }
+    const schoolReviewUnitId = await this.resolveReviewUnitId(collectiveUnit.institutionId);
 
     // Generate canonical code e.g. TT-2026-XXXXX
     const randomSuffix = Math.floor(1000 + Math.random() * 9000);
@@ -67,11 +83,11 @@ export class CollectiveApplicationService {
       applicationCode: code,
       seasonId,
       collectiveUnitId: input.collectiveUnitId,
-      institutionId: actor.institutionId || 'inst-dut',
-      schoolReviewUnitId: actor.schoolReviewUnitId || 'unit-udn',
+      institutionId: collectiveUnit.institutionId,
+      schoolReviewUnitId,
       preparerUserId: actor.userId,
-      collectiveNameSnapshot: `Tập thể ${input.collectiveUnitId}`,
-      collectiveTypeSnapshot: 'CHI_HOI',
+      collectiveNameSnapshot: collectiveUnit.officialName,
+      collectiveTypeSnapshot: collectiveUnit.collectiveType,
       academicYear: input.academicYear || activeSeason.code,
     });
   }
@@ -100,7 +116,7 @@ export class CollectiveApplicationService {
       throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.', 'APPLICATION_NOT_FOUND');
     }
 
-    this.assertPreparerMutationAllowed(actor, app);
+    await this.assertPreparerMutationAllowed(actor, app);
 
     const { tt02Meets, tt03Meets } = this.calculateThresholds(
       totalMembers,
@@ -115,7 +131,7 @@ export class CollectiveApplicationService {
         tt02MeetsThreshold: tt02Meets,
         tt03MeetsThreshold: tt03Meets,
       },
-      expectedVersion
+      expectedVersion ?? app.version
     );
   }
 
@@ -134,7 +150,7 @@ export class CollectiveApplicationService {
   ): Promise<CollectiveRequirementRecordDto> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    this.assertPreparerMutationAllowed(actor, app);
+    await this.assertPreparerMutationAllowed(actor, app);
 
     const req = await this.repo.upsertRequirement(id, {
       requirementCode: 'TT01',
@@ -162,7 +178,7 @@ export class CollectiveApplicationService {
   ): Promise<CollectiveRequirementRecordDto> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    this.assertPreparerMutationAllowed(actor, app);
+    await this.assertPreparerMutationAllowed(actor, app);
 
     return this.repo.upsertRequirement(id, {
       requirementCode: 'TT02',
@@ -184,7 +200,7 @@ export class CollectiveApplicationService {
   ): Promise<CollectiveRequirementRecordDto> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    this.assertPreparerMutationAllowed(actor, app);
+    await this.assertPreparerMutationAllowed(actor, app);
 
     return this.repo.upsertRequirement(id, {
       requirementCode: 'TT03',
@@ -211,7 +227,7 @@ export class CollectiveApplicationService {
   ): Promise<CollectiveRequirementRecordDto> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    this.assertPreparerMutationAllowed(actor, app);
+    await this.assertPreparerMutationAllowed(actor, app);
 
     const req = await this.repo.upsertRequirement(id, {
       requirementCode: 'TT04',
@@ -239,7 +255,7 @@ export class CollectiveApplicationService {
   ): Promise<CollectiveMemberRosterEntryDto> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    this.assertPreparerMutationAllowed(actor, app);
+    await this.assertPreparerMutationAllowed(actor, app);
 
     const created = await this.repo.addRosterEntry(id, entry);
     await this.syncRosterMetrics(id);
@@ -254,7 +270,7 @@ export class CollectiveApplicationService {
   ): Promise<CollectiveMemberRosterEntryDto> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    this.assertPreparerMutationAllowed(actor, app);
+    await this.assertPreparerMutationAllowed(actor, app);
 
     const updated = await this.repo.updateRosterEntry(id, entryId, entry);
     await this.syncRosterMetrics(id);
@@ -268,7 +284,7 @@ export class CollectiveApplicationService {
   ): Promise<void> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    this.assertPreparerMutationAllowed(actor, app);
+    await this.assertPreparerMutationAllowed(actor, app);
 
     await this.repo.deleteRosterEntry(id, entryId);
     await this.syncRosterMetrics(id);
@@ -281,7 +297,7 @@ export class CollectiveApplicationService {
   ): Promise<{ importedCount: number }> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    this.assertPreparerMutationAllowed(actor, app);
+    await this.assertPreparerMutationAllowed(actor, app);
 
     const result = await this.repo.batchImportRoster(id, entries);
     await this.syncRosterMetrics(id);
@@ -300,57 +316,130 @@ export class CollectiveApplicationService {
     return this.repo.listRoster(id, options);
   }
 
-  public async submitToCity(
+  public async listSchoolApplications(actor: AuthenticatedActor, seasonId?: string): Promise<CollectiveApplicationDetailDto[]> {
+    if (actor.activeRole !== 'SCHOOL_OFFICER' || !actor.schoolReviewUnitId) {
+      throw ApiError.forbidden('Cần tài khoản cán bộ đã được phân quyền tại đơn vị sơ tuyển.');
+    }
+    const season = seasonId
+      ? await this.seasonService.getSeasonById(seasonId)
+      : await this.seasonService.getActiveSeason();
+    return this.repo.listSchoolApplicationDetails(actor.schoolReviewUnitId, season.id);
+  }
+
+  public async listCityApplications(actor: AuthenticatedActor, seasonId?: string): Promise<CollectiveApplicationDetailDto[]> {
+    if (!['CITY_MANAGER', 'CITY_OFFICER', 'CITY_COMMITTEE', 'ADMIN'].includes(actor.activeRole)) {
+      throw ApiError.forbidden('Cần tài khoản cấp Thành phố để xem danh sách hồ sơ tập thể đã tiếp nhận.');
+    }
+    const season = seasonId
+      ? await this.seasonService.getSeasonById(seasonId)
+      : await this.seasonService.getActiveSeason();
+    return this.repo.listCityApplicationDetails(season.id);
+  }
+
+  public async assertEvidenceAccess(actor: AuthenticatedActor, id: string, editable = false): Promise<void> {
+    const app = await this.findApplication(id);
+    if (editable) {
+      if (app.workflowStatus === 'CITY_SUPPLEMENT_REQUESTED') {
+        this.assertOwner(actor, app);
+        assertCollectiveAtCity(app);
+        return;
+      }
+      await this.assertPreparerMutationAllowed(actor, app);
+    } else {
+      this.assertAccessScope(actor, app);
+    }
+  }
+
+  public async submitToCity(): Promise<never> {
+    throw ApiError.badRequest('Nộp hồ sơ về đơn vị sơ tuyển trước khi chuyển lên Thành phố.', 'SCHOOL_REVIEW_REQUIRED');
+  }
+
+  public async submitToSchool(
     actor: AuthenticatedActor,
     id: string,
     expectedVersion?: number
   ): Promise<CollectiveApplicationDto> {
-    const app = await this.repo.findById(id);
-    if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    this.assertPreparerMutationAllowed(actor, app);
-
+    const app = await this.findApplication(id);
+    this.assertOwner(actor, app);
+    if (app.workflowStatus !== 'DRAFT') {
+      throw ApiError.conflict('Hồ sơ đã được nộp hoặc đang trong quá trình xét duyệt.', 'INVALID_WORKFLOW_STATE');
+    }
     if (app.totalMembers <= 0) {
       throw ApiError.badRequest(
-        'Tổng số thành viên tập thể (mẫu số chuẩn) phải lớn hơn 0 trước khi nộp hồ sơ.',
+        'Tổng số thành viên tập thể phải lớn hơn 0 trước khi nộp hồ sơ.',
         'TOTAL_MEMBERS_REQUIRED'
       );
     }
 
-    if (app.workflowStatus !== 'DRAFT') {
-      throw ApiError.badRequest('Hồ sơ đã được nộp hoặc đang trong quá trình xét duyệt.', 'INVALID_WORKFLOW_STATE');
-    }
-
-    // Verify season T04 Collective Direct Submission window (independent of School forwarding T03)
     const season = await this.seasonService.getSeasonById(app.seasonId);
-    this.seasonService.assertCollectiveSubmissionOpen(season);
+    const unitId = await this.resolveReviewUnitId(app.institutionId);
+    const now = new Date();
+    this.seasonService.assertCollectiveSubmissionOpen(season, now);
 
-    // Direct-to-City state transition: bypasses School review stage entirely!
-    const submitted = await this.repo.updateApplication(
+    return this.repo.updateApplication(
       id,
       {
-        workflowStatus: 'CITY_UNASSIGNED',
-        submittedToCityAt: new Date(),
+        workflowStatus: 'SCHOOL_REVIEW',
+        schoolReviewUnitId: unitId,
+        schoolReview: createProgramSchoolReview({ seasonId: season.id, unitId, now }),
       },
-      expectedVersion
+      expectedVersion ?? app.version,
+      {
+        actorUserId: actor.userId,
+        actorRole: actor.activeRole,
+        actorUnitId: unitId,
+        action: 'SUBMIT_COLLECTIVE_TO_SCHOOL',
+        metadata: { applicationCode: app.applicationCode, seasonId: app.seasonId, institutionId: app.institutionId },
+      }
     );
+  }
 
-    await this.repo.recordAuditEvent({
+  public async updateSchoolReview(
+    actor: AuthenticatedActor,
+    id: string,
+    action: ProgramSchoolReviewAction
+  ): Promise<CollectiveApplicationDto> {
+    const app = await this.findApplication(id);
+    if (app.workflowStatus !== 'SCHOOL_REVIEW' || app.schoolReview?.seasonId !== app.seasonId) {
+      throw ApiError.conflict('Hồ sơ hiện không ở bước sơ tuyển cấp đơn vị.', 'INVALID_WORKFLOW_STATE');
+    }
+    if (action.action === 'resubmit') {
+      this.assertOwner(actor, app);
+    } else {
+      if (actor.activeRole !== 'SCHOOL_OFFICER') {
+        throw ApiError.forbidden('Chỉ cán bộ đơn vị mới có quyền sơ tuyển hồ sơ này.');
+      }
+      this.unitService.enforceSchoolOfficerScope(actor.schoolReviewUnitId, app.schoolReview.unitId);
+    }
+
+    const season = await this.seasonService.getSeasonById(app.seasonId);
+    const now = new Date();
+    assertProgramSchoolReviewOpen(season, now);
+    const review = applyProgramSchoolReviewAction(app.schoolReview, action, collectiveReviewCriteria, now);
+    return this.repo.updateApplication(id, { schoolReview: review }, app.version, {
       actorUserId: actor.userId,
-      applicationId: id,
-      seasonId: app.seasonId,
-      institutionId: app.institutionId,
-      action: 'SUBMIT_COLLECTIVE_DIRECT_TO_CITY',
-      metadata: {
-        applicationCode: app.applicationCode,
-        totalMembers: app.totalMembers,
-        participatingMembers: app.participatingMembers,
-        recognizedMembers: app.recognizedMembers,
-        tt02MeetsThreshold: app.tt02MeetsThreshold,
-        tt03MeetsThreshold: app.tt03MeetsThreshold,
-      },
+      actorRole: actor.activeRole,
+      actorUnitId: review.unitId,
+      action: 'COLLECTIVE_SCHOOL_REVIEW',
+      metadata: { ...action, seasonId: app.seasonId, institutionId: app.institutionId, status: review.status, revision: review.version },
     });
+  }
 
-    return submitted;
+  private async findApplication(id: string): Promise<CollectiveApplicationDto> {
+    const app = await this.repo.findById(id);
+    if (!app) throw ApiError.notFound('hồ sơ tập thể', 'APPLICATION_NOT_FOUND');
+    return app;
+  }
+
+  private async resolveReviewUnitId(institutionId: string): Promise<string> {
+    const resolution = await this.unitService.resolveUnitForInstitution(institutionId, 'COLLECTIVE');
+    if (!resolution.resolved || !resolution.unit) {
+      throw ApiError.badRequest(
+        resolution.errorMessage ?? 'Chưa xác định được đơn vị sơ tuyển của trường ghi trên hồ sơ.',
+        'SCHOOL_REVIEW_UNIT_NOT_CONFIGURED'
+      );
+    }
+    return resolution.unit.id;
   }
 
   private async syncRosterMetrics(id: string): Promise<void> {
@@ -391,23 +480,33 @@ export class CollectiveApplicationService {
     return { tt02Meets, tt03Meets };
   }
 
-  private assertPreparerMutationAllowed(actor: AuthenticatedActor, app: CollectiveApplicationDto): void {
-    if (actor.activeRole !== 'ADMIN' && app.preparerUserId !== actor.userId) {
+  private assertOwner(actor: AuthenticatedActor, app: CollectiveApplicationDto): void {
+    if (actor.activeRole !== 'ADMIN' && (actor.activeRole !== 'COLLECTIVE_PREPARER' || app.preparerUserId !== actor.userId)) {
       throw ApiError.forbidden('Chỉ người đại diện lập hồ sơ mới có quyền chỉnh sửa hồ sơ này.');
-    }
-    if (app.workflowStatus !== 'DRAFT') {
-      throw ApiError.badRequest('Hồ sơ tập thể đã được nộp hoặc đã đóng chỉnh sửa.');
     }
   }
 
+  private async assertPreparerMutationAllowed(actor: AuthenticatedActor, app: CollectiveApplicationDto): Promise<void> {
+    this.assertOwner(actor, app);
+    const season = await this.seasonService.getSeasonById(app.seasonId);
+    if (app.workflowStatus === 'DRAFT' && season.isActive) return;
+    if (app.workflowStatus !== 'SCHOOL_REVIEW' || app.schoolReview?.status !== 'supplement_requested') {
+      throw ApiError.badRequest('Hồ sơ tập thể đã được nộp hoặc đã đóng chỉnh sửa.');
+    }
+    assertProgramSchoolReviewOpen(season);
+  }
+
   private assertAccessScope(actor: AuthenticatedActor, app: CollectiveApplicationDto): void {
-    if (actor.activeRole === 'ADMIN' || actor.activeRole === 'CITY_MANAGER' || actor.activeRole === 'CITY_COMMITTEE') {
+    if (actor.activeRole === 'ADMIN' || (actor.activeRole === 'COLLECTIVE_PREPARER' && app.preparerUserId === actor.userId)) return;
+    if (
+      actor.activeRole === 'SCHOOL_OFFICER' &&
+      app.schoolReview &&
+      actor.schoolReviewUnitId === app.schoolReview.unitId
+    ) {
       return;
     }
-    if (actor.activeRole === 'CITY_OFFICER') {
-      return;
-    }
-    if (app.preparerUserId === actor.userId) {
+    if (actor.activeRole === 'CITY_MANAGER' || actor.activeRole === 'CITY_COMMITTEE' || actor.activeRole === 'CITY_OFFICER') {
+      assertCollectiveAtCity(app);
       return;
     }
     throw ApiError.forbidden('Bạn không có quyền truy cập hồ sơ tập thể này.');

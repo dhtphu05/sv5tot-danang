@@ -12,6 +12,7 @@
 
 import React from 'react';
 import { Calendar, Clock } from 'lucide-react';
+import { toVietnamInputDateTime } from '@5tot/contracts';
 
 export interface ParsedVnDateTime {
   dateIso: string; // YYYY-MM-DD
@@ -30,6 +31,13 @@ export function parseVnDateTimeString(
     .trim()
     .replace(/\s*\((?:GMT|UTC)\+?0?7(?::00)?\)\s*$/i, '')
     .trim();
+  if (/T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(cleaned)) {
+    const local = toVietnamInputDateTime(cleaned);
+    if (local) {
+      const [dateIso, timeHm] = local.split('T');
+      return { dateIso, timeHm };
+    }
+  }
 
   // Match DD/MM/YYYY · HH:MM or DD/MM/YYYY HH:MM
   const vnMatch = cleaned.match(
@@ -97,7 +105,7 @@ export function generateStandardTimelineFromStart(openingDateVi: string) {
     schoolReviewDeadline: shiftVnDateTimeByDays(startVi, 23, '17:00'),
     schoolForwardingDeadline: shiftVnDateTimeByDays(startVi, 25, '17:00'),
     collectiveSubmissionStart: startVi,
-    collectiveSubmissionDeadline: shiftVnDateTimeByDays(startVi, 25, '20:00'),
+    collectiveSubmissionDeadline: shiftVnDateTimeByDays(startVi, 22, '20:00'),
     reviewStart: shiftVnDateTimeByDays(startVi, 26, '08:00'),
     supplementStart: shiftVnDateTimeByDays(startVi, 26, '08:00'),
     supplementDeadline: shiftVnDateTimeByDays(startVi, 31, '20:00'),

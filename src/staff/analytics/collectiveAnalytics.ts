@@ -1,8 +1,7 @@
 import { CollectiveApplication } from "../collectiveTypes";
 import { StaffUser } from "../types";
 import { canInspectUnpublishedResults } from "./workflowClassification";
-import { getAllCollectiveApplications } from "../collectiveStore";
-import { isBackendMode } from "../../shared/config/executionMode";
+import { isCollectiveCityEligible } from "../programCityEligibility";
 
 export interface CollectiveInstitutionRow {
   institutionId: string;
@@ -65,9 +64,7 @@ export function getCollectiveSeasonAnalytics(
   user: StaffUser
 ): CollectiveSeasonAnalytics {
   const canSeeUnpublished = canInspectUnpublishedResults(user);
-  const submittedApps = isBackendMode()
-    ? collectiveApps.filter((app) => app.status !== 'draft')
-    : collectiveApps;
+  const submittedApps = collectiveApps.filter(isCollectiveCityEligible);
   const totalSubmitted = submittedApps.length;
 
   let facultyCount = 0;

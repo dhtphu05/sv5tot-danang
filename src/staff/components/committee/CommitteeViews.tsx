@@ -18,6 +18,10 @@ import {
   recordCommitteeDecision,
   subscribeToCollectiveStore,
 } from '../../collectiveStore';
+import { isCollectiveCityEligible } from '../../programCityEligibility';
+import { cacheCollectiveApplication } from '../../collective/collectiveStoreCore';
+import { RelationalCollectiveCityWorkspace } from '../review/RelationalCollectiveCityWorkspace';
+import { isRelationalCityCollective } from '../review/relationalCollectiveCity';
 import { isBackendMode } from '../../../shared/config/executionMode';
 import { CollectiveApplication } from '../../collectiveTypes';
 import {
@@ -93,7 +97,7 @@ export const CommitteeViews: React.FC<CommitteeViewsProps> = ({
   const [trackFilter, setTrackFilter] = useState<'all' | 'individual' | 'collective'>('all');
   const [collectiveApps, setCollectiveApps] = useState<CollectiveApplication[]>(() => {
     const all = getAllCollectiveApplications();
-    return isBackendMode() ? all.filter((a) => a.status !== 'draft') : all;
+    return all.filter(isCollectiveCityEligible);
   });
   const [decisionTargetCollective, setDecisionTargetCollective] =
     useState<CollectiveApplication | null>(null);
@@ -112,7 +116,7 @@ export const CommitteeViews: React.FC<CommitteeViewsProps> = ({
   useEffect(() => {
     return subscribeToCollectiveStore(() => {
       const all = getAllCollectiveApplications();
-      setCollectiveApps(isBackendMode() ? all.filter((a) => a.status !== 'draft') : all);
+      setCollectiveApps(all.filter(isCollectiveCityEligible));
     });
   }, []);
 
@@ -385,7 +389,10 @@ export const CommitteeViews: React.FC<CommitteeViewsProps> = ({
           onOpenPublicationDialog={() => setIsPublicationDialogOpen(true)}
           renderCommitteeScenarioStrip={renderCommitteeScenarioStrip}
           onSelectCollective={(app) => setActiveCollectiveWorkspaceApp(app)}
-          onOpenCollectiveDecisionModal={(app) => setDecisionTargetCollective(app)}
+          onOpenCollectiveDecisionModal={(app) => {
+            if (isRelationalCityCollective(app)) setActiveCollectiveWorkspaceApp(app);
+            else setDecisionTargetCollective(app);
+          }}
           activeSeasonLabel={activeSeasonLabel}
         />
       )}
@@ -563,13 +570,28 @@ export const CommitteeViews: React.FC<CommitteeViewsProps> = ({
       />
 
       {/* Collective Committee Workspace Modal */}
-      {activeCollectiveWorkspaceApp && (
+      {activeCollectiveWorkspaceApp && (isRelationalCityCollective(activeCollectiveWorkspaceApp) ? (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-[#F4F9FD] p-6">
+          <button type="button" className="mb-4 text-sm font-semibold text-[#0D78AE]" onClick={() => setActiveCollectiveWorkspaceApp(null)}>
+            Quay lại danh sách xét chọn
+          </button>
+          <RelationalCollectiveCityWorkspace
+            key={activeCollectiveWorkspaceApp.id}
+            application={activeCollectiveWorkspaceApp}
+            currentUser={currentUser}
+            onApplicationUpdated={(app) => {
+              cacheCollectiveApplication(app);
+              setActiveCollectiveWorkspaceApp(app);
+            }}
+          />
+        </div>
+      ) : (
         <CollectiveCommitteeWorkspace
           application={activeCollectiveWorkspaceApp}
           currentUser={currentUser}
           onBackToQueue={() => setActiveCollectiveWorkspaceApp(null)}
         />
-      )}
+      ))}
 
       {/* AI Committee Secretary Modal */}
       {secretaryTargetApp && (

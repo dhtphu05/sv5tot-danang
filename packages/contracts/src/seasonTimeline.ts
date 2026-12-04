@@ -60,7 +60,7 @@ export interface SeasonTimelineConfig {
   schoolReviewCloseAt?: string;
   /** T03: Hạn gửi danh sách & văn bản đề nghị cấp Trường lên cấp Thành phố Đà Nẵng */
   schoolForwardingCloseAt: string;
-  /** T04: Tiếp nhận hồ sơ Tập thể (luồng song song gửi trực tiếp về cấp Thành phố Đà Nẵng) */
+  /** T04: Tiếp nhận hồ sơ Tập thể và Giải thưởng 9/1 về cấp đơn vị */
   collectiveSubmissionOpenAt: string;
   collectiveSubmissionCloseAt: string;
   /** T05: Thẩm định cấp Thành phố Đà Nẵng */
@@ -404,7 +404,7 @@ export function buildCentralTimelineMilestones(config: Partial<SeasonTimelineCon
       orderIndex: 3,
       titleVi: 'Gửi danh sách & văn bản đề nghị cấp Trường lên cấp Thành phố Đà Nẵng',
       shortLabelVi: 'Trường gửi danh sách lên TP',
-      descriptionVi: 'Mỗi Đơn vị xét duyệt cấp Trường chọn sinh viên đủ điều kiện, đính kèm 01 văn bản PDF chung và gửi 01 đợt duy nhất lên cấp Thành phố Đà Nẵng.',
+      descriptionVi: 'Mỗi đơn vị gửi một đợt kèm công văn PDF riêng cho từng loại hồ sơ Cá nhân, Tập thể và Giải thưởng 9/1.',
       trackScope: 'SCHOOL_UNIT',
       badgeVi: 'Khóa gửi tự động',
       enforcementMode: 'HARD_WINDOW',
@@ -418,9 +418,9 @@ export function buildCentralTimelineMilestones(config: Partial<SeasonTimelineCon
       stageCode: 'T04_COLLECTIVE_SUBMISSION',
       shortCode: 'T04',
       orderIndex: 4,
-      titleVi: 'Tiếp nhận hồ sơ Tập thể Sinh viên 5 Tốt (TT01–TT04)',
-      shortLabelVi: 'Nộp hồ sơ Tập thể',
-      descriptionVi: 'Đơn vị lập hồ sơ Tập thể kê khai TT01–TT04 và gửi trực tiếp về cấp Thành phố Đà Nẵng (không qua bước lập danh sách cấp Trường).',
+      titleVi: 'Tiếp nhận hồ sơ Tập thể Sinh viên 5 tốt và Giải thưởng 9/1',
+      shortLabelVi: 'Nộp hồ sơ Tập thể và 9/1',
+      descriptionVi: 'Người lập nộp hồ sơ Tập thể và Giải thưởng 9/1 về đơn vị xét sơ tuyển.',
       trackScope: 'COLLECTIVE',
       badgeVi: 'Khóa cổng tự động',
       enforcementMode: 'HARD_WINDOW',
@@ -436,7 +436,7 @@ export function buildCentralTimelineMilestones(config: Partial<SeasonTimelineCon
       orderIndex: 5,
       titleVi: 'Thẩm định độc lập cấp Thành phố Đà Nẵng',
       shortLabelVi: 'Thẩm định cấp Thành phố',
-      descriptionVi: 'Tổ thẩm định cấp Thành phố Đà Nẵng rà soát độc lập hồ sơ Cá nhân (đã được Trường đề nghị) và hồ sơ Tập thể.',
+      descriptionVi: 'Tổ thẩm định cấp Thành phố Đà Nẵng rà soát độc lập các hồ sơ Cá nhân, Tập thể và Giải thưởng 9/1 do đơn vị chuyển lên.',
       trackScope: 'CITY',
       badgeVi: 'Mốc điều phối',
       enforcementMode: 'OPERATIONAL_GUIDANCE',
@@ -501,6 +501,10 @@ export function validateSeasonTimeline(config: Partial<SeasonTimelineConfig>): T
   const t01Open = parseVietnamTimestampToIso(config.individualSubmissionOpenAt, { isEndOfDay: false });
   const t01Close = parseVietnamTimestampToIso(config.individualSubmissionCloseAt, { isEndOfDay: true });
   const t03Close = parseVietnamTimestampToIso(config.schoolForwardingCloseAt, { isEndOfDay: true });
+  const t02Close = parseVietnamTimestampToIso(
+    config.schoolReviewEndAt || config.schoolReviewCloseAt || config.schoolForwardingCloseAt,
+    { isEndOfDay: true }
+  );
   const t04Open = parseVietnamTimestampToIso(config.collectiveSubmissionOpenAt, { isEndOfDay: false });
   const t04Close = parseVietnamTimestampToIso(config.collectiveSubmissionCloseAt, { isEndOfDay: true });
   const t05Start = config.cityReviewStartAt
@@ -583,6 +587,24 @@ export function validateSeasonTimeline(config: Partial<SeasonTimelineConfig>): T
       field: 'collectiveSubmissionCloseAt',
       stageCode: 'T04_COLLECTIVE_SUBMISSION',
       messageVi: 'Hạn đóng tiếp nhận hồ sơ Tập thể phải sau thời điểm mở tiếp nhận Tập thể.',
+    });
+  }
+
+  if (t04Close && t02Close && t04Close >= t02Close) {
+    issues.push({
+      code: 'COLLECTIVE_CLOSE_NOT_BEFORE_SCHOOL_REVIEW_CLOSE',
+      field: 'collectiveSubmissionCloseAt',
+      stageCode: 'T04_COLLECTIVE_SUBMISSION',
+      messageVi: 'Hạn nộp hồ sơ Tập thể và Giải thưởng 9/1 (T04) phải trước thời điểm kết thúc sơ tuyển (T02).',
+    });
+  }
+
+  if (t02Close && t03Close && t02Close > t03Close) {
+    issues.push({
+      code: 'SCHOOL_REVIEW_CLOSE_AFTER_FORWARDING_CLOSE',
+      field: 'schoolReviewEndAt',
+      stageCode: 'T02_SCHOOL_PRELIMINARY_REVIEW',
+      messageVi: 'Thời điểm kết thúc sơ tuyển (T02) không được muộn hơn hạn chuyển hồ sơ (T03).',
     });
   }
 

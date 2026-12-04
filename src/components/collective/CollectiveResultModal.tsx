@@ -103,7 +103,7 @@ export const CollectiveResultModal: React.FC<CollectiveResultModalProps> = ({
                 {application.institutionName}
               </div>
               <div className="text-[12px] text-[#728391] pt-2">
-                Hồ sơ nộp trực tiếp và xét chọn tại: <strong>Hội Sinh viên Việt Nam Thành phố Đà Nẵng</strong>
+                Cấp xét chọn <strong>Hội Sinh viên Việt Nam Thành phố Đà Nẵng</strong>
               </div>
             </div>
           ) : (

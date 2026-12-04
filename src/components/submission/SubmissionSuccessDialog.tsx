@@ -33,6 +33,7 @@ export interface SubmissionSuccessDialogProps {
   };
   submittedAtText?: string;
   seasonText?: string;
+  destinationName?: string;
 }
 
 export const SubmissionSuccessDialog: React.FC<SubmissionSuccessDialogProps> = ({
@@ -43,6 +44,7 @@ export const SubmissionSuccessDialog: React.FC<SubmissionSuccessDialogProps> = (
   collectiveSummary,
   submittedAtText = 'Vừa xong · Hôm nay',
   seasonText = 'Năm học 2026–2027',
+  destinationName = 'Hội Sinh viên Việt Nam Thành phố Đà Nẵng',
 }) => {
   if (!isOpen) return null;
 
@@ -95,7 +97,7 @@ export const SubmissionSuccessDialog: React.FC<SubmissionSuccessDialogProps> = (
           <p className="text-[13.5px] text-[#4A6275] leading-relaxed max-w-[420px] mx-auto">
             Hồ sơ của bạn đã được ghi nhận và gửi thành công đến{' '}
             <strong className="text-[#0F2335] font-semibold">
-              Hội Sinh viên Việt Nam Thành phố Đà Nẵng
+              {destinationName}
             </strong>
             . Toàn bộ thông tin kê khai và minh chứng đính kèm đã được bảo lưu an toàn.
           </p>

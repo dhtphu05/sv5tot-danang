@@ -7,7 +7,7 @@
  * - C01–C10: City Reviewer Shared Queue & Independent Review Authority
  * - C11–C20: Continuous Dossier Review, Direct Pass/Fail, Separation of School Preliminary & "Hoàn tất thẩm định"
  * - C21–C30: Committee Decision UX, Dual Summaries, Authoritative Recognition & Confirmation Idempotency
- * - C31–C40: Collective Track (TT01–TT04) Direct-to-City & Quantitative Calculation Consistency
+ * - C31–C40: Collective Track (TT01–TT04) City Intake & Quantitative Calculation Consistency
  * - C41–C50: System-wide Status Simplification Matrix & Role-Aware Projections
  * - C51–C54: Vietnamese Administrative Terminology & Quiet AI Invariants
  */
@@ -51,6 +51,7 @@ import {
   CollectiveApplication,
 } from '../staff/collectiveTypes';
 import { INITIAL_STAFF_APPLICATIONS } from '../staff/fixtures/staffDataset';
+import { isCollectiveCityEligible } from '../staff/programCityEligibility';
 import {
   buildCommitteeScenarioBundle,
   buildDefaultCommitteeCase,
@@ -370,19 +371,14 @@ describe('5TOT ĐHĐN — LEAN-5 City Review, Committee Decision & Status Simpli
   });
 
   // --------------------------------------------------------------------------
-  // C31–C40: Collective Track (TT01–TT04) Direct-to-City & Quantitative Consistency
+  // C31–C40: Collective Track (TT01–TT04) City Intake & Quantitative Consistency
   // --------------------------------------------------------------------------
-  describe('C31–C40: Collective Track (TT01–TT04) Direct-to-City', () => {
-    it('C31: Collective applications submit directly to City and do not go through School forwarding', () => {
+  describe('C31–C40: Collective Track (TT01–TT04) City Intake', () => {
+    it('C31: City intake keeps legacy City applications and excludes new applications at School', () => {
       const allCollectives = getAllCollectiveApplications();
-      assert.ok(allCollectives.length >= 3);
-      for (const col of allCollectives) {
-        assert.ok(
-          col.status.startsWith('city_') ||
-            col.status === 'draft' ||
-            col.status === 'published'
-        );
-      }
+      assert.ok(allCollectives.some(isCollectiveCityEligible));
+      assert.ok(allCollectives.some((app) => app.status === 'draft' && !isCollectiveCityEligible(app)));
+      assert.equal(isCollectiveCityEligible({ status: 'school_review', schoolReview: { status: 'recommended' } }), false);
     });
 
     it('C32: TT01 evaluates school level recognition correctly', () => {
@@ -412,7 +408,7 @@ describe('5TOT ĐHĐN — LEAN-5 City Review, Committee Decision & Status Simpli
     });
 
     it('C36: Saving a City requirement review on a collective records judgment and actor metadata', () => {
-      const col = getAllCollectiveApplications()[0];
+      const col = getAllCollectiveApplications().find(isCollectiveCityEligible)!;
       saveCityRequirementJudgment(col.id, 'TT01', 'suitable', 'Đã đối chiếu QĐ cơ sở đạt chuẩn.', {
         name: cityOfficerUser.fullName,
         role: cityOfficerUser.roleLabel,
@@ -426,7 +422,7 @@ describe('5TOT ĐHĐN — LEAN-5 City Review, Committee Decision & Status Simpli
     });
 
     it('C37: Collective review completion is allowed when all 4 conditions (TT01-TT04) have recorded reviews', () => {
-      const col = getAllCollectiveApplications()[0];
+      const col = getAllCollectiveApplications().find(isCollectiveCityEligible)!;
       // Save all 4
       saveCityRequirementJudgment(col.id, 'TT01', 'suitable', 'Đạt TT01', {
         name: cityOfficerUser.fullName,
@@ -449,7 +445,7 @@ describe('5TOT ĐHĐN — LEAN-5 City Review, Committee Decision & Status Simpli
     });
 
     it('C38: Recording Committee decision on collective updates outcome and actor metadata', () => {
-      const col = getAllCollectiveApplications()[0];
+      const col = getAllCollectiveApplications().find(isCollectiveCityEligible)!;
       completeCityReview(col.id, 'Hoàn tất thẩm định 4/4 điều kiện.', {
         name: cityOfficerUser.fullName,
         role: cityOfficerUser.roleLabel,

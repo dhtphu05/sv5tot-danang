@@ -2,6 +2,7 @@ import React from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { Button } from '../../buttons/Button';
 import { CollectiveApplication } from '../../../staff/collectiveTypes';
+import { ProgramSchoolReviewNotice } from '../../submission/ProgramSchoolReviewNotice';
 
 export interface CollectiveSupplementsTabProps {
   currentApp: CollectiveApplication;
@@ -18,12 +19,22 @@ export const CollectiveSupplementsTab: React.FC<CollectiveSupplementsTabProps> =
     <div className="p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-5 animate-in fade-in duration-150">
       <div>
         <h2 className="text-[20px] font-extrabold text-[#172A3A]">
-          Yêu cầu bổ sung từ Cán bộ cấp Thành phố
+          Yêu cầu bổ sung hồ sơ
         </h2>
         <p className="text-[12.5px] text-[#607483] mt-0.5">
-          Tương tác bổ sung trực tiếp với Cán bộ Hội Sinh viên TP. Đà Nẵng phụ trách thẩm định
+          Cập nhật hồ sơ theo yêu cầu của đơn vị đang xử lý.
         </p>
       </div>
+
+      {currentApp.schoolReview?.supplement && (
+        <ProgramSchoolReviewNotice review={currentApp.schoolReview} unitName={currentApp.schoolReviewUnitName} />
+      )}
+      {currentApp.status === 'returned_for_correction' && !currentApp.schoolReview && (
+        <p className="text-[13px] text-[#92400E]">{currentApp.correctionHistory?.at(-1)?.reason || 'Đơn vị yêu cầu bổ sung hồ sơ.'}</p>
+      )}
+      {(currentApp.schoolReview?.status === 'supplement_requested' || currentApp.status === 'returned_for_correction') && (
+        <Button type="button" variant="primary" onClick={onGoToApplication}>Bổ sung hồ sơ</Button>
+      )}
 
       {supplementRequests.length > 0 ? (
         <div className="space-y-4">

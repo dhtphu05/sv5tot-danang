@@ -45,9 +45,9 @@ export interface AwardSeasonDto {
   // T02: School Preliminary Review
   schoolReviewStartAt?: Date | null;
   schoolReviewEndAt?: Date | null;
-  // T03: School Official Forwarding (1 PDF + 1 batch per SchoolReviewUnit)
+  // T03: School Official Forwarding (one PDF and one batch per track and SchoolReviewUnit)
   schoolForwardingDeadline: Date;
-  // T04: Collective Direct Submission to City (Parallel to T01–T03)
+  // T04: Collective and White Bird initial submission to the School Review Unit
   collectiveSubmissionStart: Date;
   collectiveSubmissionEnd: Date;
   // T05: City Independent Review

@@ -13,6 +13,7 @@ import {
   getCollectiveApplicationById,
 } from "./collectiveStoreCore";
 import { isCollectiveEligibleForCommittee } from "./collectiveReviewOperations";
+import { isCollectiveCityEligible } from "../programCityEligibility";
 
 export function requestCitySupplement(
   appId: string,
@@ -45,7 +46,7 @@ export function requestCollectiveSupplement(
   }
 ): boolean {
   const app = getCollectiveApplicationById(appId);
-  if (!app) return false;
+  if (!app || !isCollectiveCityEligible(app)) return false;
 
   const now = new Date().toISOString();
   const newRequest: CollectiveSupplementRequestRecord = {
@@ -108,7 +109,7 @@ export function submitCollectiveSupplement(
   actor: { name: string; role?: string }
 ): boolean {
   const app = getCollectiveApplicationById(appId);
-  if (!app) return false;
+  if (!app || !isCollectiveCityEligible(app)) return false;
 
   const now = new Date().toISOString();
   const keyMap: Record<CollectiveRequirementId, 'tt01' | 'tt02' | 'tt03' | 'tt04'> = {
@@ -190,7 +191,7 @@ export function recordCollectiveCommitteeDecision(
   actor: { name: string; role: string }
 ): { success: boolean; message: string; data?: CollectiveApplication } {
   const app = getCollectiveApplicationById(appId);
-  if (!app) {
+  if (!app || !isCollectiveCityEligible(app)) {
     return { success: false, message: 'Không tìm thấy hồ sơ tập thể.' };
   }
 
@@ -262,7 +263,7 @@ export function reopenCollectiveCommitteeDecision(
   actor: { name: string; role: string }
 ): { success: boolean; message: string; data?: CollectiveApplication } {
   const app = getCollectiveApplicationById(appId);
-  if (!app) {
+  if (!app || !isCollectiveCityEligible(app)) {
     return { success: false, message: 'Không tìm thấy hồ sơ tập thể.' };
   }
   if (app.status === 'published') {
@@ -305,7 +306,7 @@ export function finalizeCollectiveResult(
   actor: { name: string; role: string }
 ): boolean {
   const app = getCollectiveApplicationById(appId);
-  if (!app) return false;
+  if (!app || !isCollectiveCityEligible(app)) return false;
   if (!app.committeeOutcome) return false;
   if (app.status === 'published') return false;
 
@@ -353,7 +354,7 @@ export function publishCollectiveResultRecord(
   maybeActor?: { name: string; role: string }
 ): { success: boolean; message: string; data?: CollectiveApplication } {
   const app = getCollectiveApplicationById(appId);
-  if (!app) {
+  if (!app || !isCollectiveCityEligible(app)) {
     return { success: false, message: 'Không tìm thấy hồ sơ tập thể.' };
   }
   if (!app.committeeOutcome) {

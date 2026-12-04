@@ -171,7 +171,7 @@ export const CollectiveLoginPage: React.FC<CollectiveLoginPageProps> = ({
 
         {/* Regulatory note */}
         <div className="mt-4 text-center text-[11.5px] text-[#607483] leading-relaxed">
-          Theo quy chế xét chọn 2025–2026, hồ sơ Tập thể sau khi kê khai sẽ được <strong>nộp trực tiếp</strong> lên Hội Sinh viên Việt Nam Thành phố Đà Nẵng, không qua khâu duyệt của Trường.
+          Sau khi kê khai, nộp hồ sơ đến đơn vị sơ tuyển. Đơn vị chuyển hồ sơ được đề xuất lên Thành phố.
         </div>
       </main>
 

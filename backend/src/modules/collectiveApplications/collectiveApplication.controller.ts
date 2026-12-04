@@ -18,6 +18,7 @@ import {
 } from './collectiveApplication.schemas';
 import { ApiError } from '../../shared/errors/apiError';
 import { asyncHandler } from '../../shared/http/asyncHandler';
+import { programSchoolReviewActionSchema } from '../schoolReviews/programSchoolReview.policy';
 
 export class CollectiveApplicationController {
   constructor(private readonly service: CollectiveApplicationService) {}
@@ -166,14 +167,39 @@ export class CollectiveApplicationController {
     });
   });
 
-  public submitToCity: RequestHandler = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  public submitToCity: RequestHandler = asyncHandler(async (): Promise<void> => {
+    await this.service.submitToCity();
+  });
+
+  public submitToSchool: RequestHandler = asyncHandler(async (req: Request, res: Response): Promise<void> => {
     if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
     const { id } = req.params;
-    const input = submitCollectiveApplicationSchema.parse(req.body);
-    const application = await this.service.submitToCity(req.actor, id, input.expectedVersion);
+    const input = submitCollectiveApplicationSchema.parse(req.body ?? {});
+    const application = await this.service.submitToSchool(req.actor, id, input.expectedVersion);
     res.status(200).json({
       success: true,
       data: { application },
     });
+  });
+
+  public listSchoolApplications: RequestHandler = asyncHandler(async (req, res) => {
+    if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
+    const seasonId = typeof req.query.seasonId === 'string' ? req.query.seasonId : undefined;
+    const data = await this.service.listSchoolApplications(req.actor, seasonId);
+    res.status(200).json({ success: true, data });
+  });
+
+  public listCityApplications: RequestHandler = asyncHandler(async (req, res) => {
+    if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
+    const seasonId = typeof req.query.seasonId === 'string' ? req.query.seasonId : undefined;
+    const data = await this.service.listCityApplications(req.actor, seasonId);
+    res.status(200).json({ success: true, data });
+  });
+
+  public updateSchoolReview: RequestHandler = asyncHandler(async (req, res) => {
+    if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
+    const action = programSchoolReviewActionSchema.parse(req.body);
+    const data = await this.service.updateSchoolReview(req.actor, req.params.id, action);
+    res.status(200).json({ success: true, data });
   });
 }

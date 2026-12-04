@@ -37,7 +37,7 @@ import {
   createCollectiveApplication,
   updateCollectiveBasicInfo,
   updateCollectiveRequirement,
-  submitCollectiveDirectlyToCity,
+  submitCollectiveToUnit,
   assignCityOfficer,
   addCollectiveEvidence,
   removeCollectiveEvidence,
@@ -1453,15 +1453,15 @@ export const demoServicesAdapter: DomainServicesBundle = {
       return getCollectiveApplicationById(id)!;
     },
 
-    async submitDirectlyToCity(id: string, actor: any) {
-      const res = submitCollectiveDirectlyToCity(
+    async submitToUnit(id: string, actor: any) {
+      const res = submitCollectiveToUnit(
         id,
         actor || { name: 'Người lập hồ sơ', role: 'COLLECTIVE_PREPARER' }
       );
       return {
         success: res.success,
         message: res.message,
-        destination: 'Hội Sinh viên Việt Nam Thành phố Đà Nẵng',
+        destination: res.application?.schoolReviewUnitName || '',
         data: res.application || getCollectiveApplicationById(id) || null,
       };
     },

@@ -70,7 +70,7 @@ export const CriteriaCollectiveAndDryRunPanel: React.FC<
               </span>
             </div>
             <p className="text-[12px] text-[#526B7C] mt-0.5">
-              Hồ sơ Tập thể nộp trực tiếp lên cấp Thành phố Đà Nẵng (nhánh T04). Hai
+              Hồ sơ Tập thể nộp về đơn vị trong T04 và được sơ tuyển trước khi chuyển Thành phố. Hai
               tiêu chuẩn TT02 (100%) và TT03 (≥ 20%) dùng chung mẫu số{' '}
               <strong>Tổng số sinh viên của tập thể (totalMembers)</strong>.
             </p>

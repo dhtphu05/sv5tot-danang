@@ -1,12 +1,21 @@
 /**
  * 5TOT Đà Nẵng — Giải thưởng "9/1" Cấp Thành phố Store & Backend Sync
  * Đơn vị tổ chức: Ban Thư ký Hội Sinh viên Việt Nam Thành phố Đà Nẵng.
- * Hồ sơ Giải thưởng 9/1 được nộp thẳng lên Văn phòng Hội Sinh viên Việt Nam Thành phố Đà Nẵng.
+ * Hồ sơ Giải thưởng 9/1 được sơ tuyển tại đơn vị trước khi chuyển lên Thành phố.
  */
 
 import { isBackendMode } from '../../shared/config/executionMode';
 import { apiRequest } from '../../shared/api/httpClient';
 import { StudentProfileDto } from '../../entities/application/studentApplicationTypes';
+import {
+  canEditSchoolSupplement,
+  createDemoProgramReview,
+  createProgramApplicationWriter,
+  resolveProgramSchoolUnit,
+  returnDemoSchoolSupplement,
+  withDraftSchoolUnit,
+} from '../../entities/application/programSchoolReview';
+import { isWhiteBirdCityEligible } from '../../staff/programCityEligibility';
 import {
   WhiteBirdApplication,
   WhiteBirdCategory,
@@ -23,6 +32,7 @@ import {
 } from './whiteBirdTypes';
 
 const LOCAL_STORAGE_KEY = '5tot_white_bird_applications_store';
+export const persistWhiteBirdApplication = createProgramApplicationWriter<WhiteBirdApplication>('white-bird');
 
 type StoreListener = () => void;
 const listeners = new Set<StoreListener>();
@@ -74,25 +84,26 @@ function saveToStorage(apps: WhiteBirdApplication[]): void {
 
 function syncAppToBackend(app: WhiteBirdApplication): void {
   if (!isBackendMode()) return;
-  apiRequest<{ success: boolean; data: WhiteBirdApplication }>(
-    `/api/v2/portal/white-bird/applications/${encodeURIComponent(app.id)}`,
-    {
-      method: 'PUT',
-      body: { application: app },
-    }
-  ).catch(() => {});
+  void persistWhiteBirdApplication(app).catch(() => {});
+}
+
+export function cacheWhiteBirdApplication(app: WhiteBirdApplication): void {
+  saveToStorage(storeApps.some((record) => record.id === app.id)
+    ? storeApps.map((record) => record.id === app.id ? app : record)
+    : [app, ...storeApps]);
 }
 
 export function getAllWhiteBirdApplications(): WhiteBirdApplication[] {
   return [...storeApps];
 }
 
-/**
- * Trả về danh sách hồ sơ Giải thưởng 9/1 đã nộp thẳng lên cấp Thành phố.
- * Tuyệt đối không hiển thị hồ sơ đang lưu nháp ('draft') của sinh viên ở cổng cán bộ / Hội đồng Thành phố.
- */
 export function getSubmittedWhiteBirdApplicationsForUdn(): WhiteBirdApplication[] {
-  return storeApps.filter((app) => app.status !== 'draft');
+  return storeApps.filter(isWhiteBirdCityEligible);
+}
+
+export function canEditWhiteBirdApplication(app: WhiteBirdApplication, criterion?: WhiteBirdRequirementId): boolean {
+  return app.status === 'draft' || app.status === 'supplement_requested' ||
+    canEditSchoolSupplement(app.schoolReview, criterion);
 }
 
 export async function hydrateWhiteBirdStore(): Promise<WhiteBirdApplication[]> {
@@ -106,7 +117,7 @@ export async function hydrateWhiteBirdStore(): Promise<WhiteBirdApplication[]> {
       '/api/v2/portal/white-bird/applications'
     );
     if (res && Array.isArray(res.data)) {
-      const validRecords = res.data.filter((remote) => Boolean(remote?.id));
+      const validRecords = res.data.filter((remote) => Boolean(remote?.id)).map(withDraftSchoolUnit);
       saveToStorage(validRecords);
     }
   } catch {
@@ -269,12 +280,17 @@ export function updateWhiteBirdBasicInfo(
       | 'facultyName'
       | 'className'
       | 'contactPhone'
+      | 'institutionId'
+      | 'institutionName'
+      | 'schoolReviewUnitId'
+      | 'schoolReviewUnitName'
     >
   >
 ): WhiteBirdApplication | null {
   const idx = storeApps.findIndex((a) => a.id === appId);
   if (idx < 0) return null;
   const current = storeApps[idx];
+  if (current.status !== 'draft') return null;
   const nextCategory = updates.category ?? current.category;
   const nextNomineeType =
     nextCategory === 'TRUYEN_LUA'
@@ -303,6 +319,7 @@ export function updateWhiteBirdWB01(
   const idx = storeApps.findIndex((a) => a.id === appId);
   if (idx < 0) return null;
   const current = storeApps[idx];
+  if (!canEditWhiteBirdApplication(current, 'WB01')) return null;
   const updated: WhiteBirdApplication = {
     ...current,
     updatedAt: new Date().toISOString(),
@@ -328,6 +345,7 @@ export function updateWhiteBirdWB02(
   const idx = storeApps.findIndex((a) => a.id === appId);
   if (idx < 0) return null;
   const current = storeApps[idx];
+  if (!canEditWhiteBirdApplication(current, 'WB02')) return null;
   const updated: WhiteBirdApplication = {
     ...current,
     updatedAt: new Date().toISOString(),
@@ -353,6 +371,7 @@ export function updateWhiteBirdWB03(
   const idx = storeApps.findIndex((a) => a.id === appId);
   if (idx < 0) return null;
   const current = storeApps[idx];
+  if (!canEditWhiteBirdApplication(current, 'WB03')) return null;
   const updated: WhiteBirdApplication = {
     ...current,
     updatedAt: new Date().toISOString(),
@@ -379,6 +398,7 @@ export function addWhiteBirdEvidence(
   const idx = storeApps.findIndex((a) => a.id === appId);
   if (idx < 0) return null;
   const current = storeApps[idx];
+  if (!canEditWhiteBirdApplication(current, reqId)) return null;
   const key = reqId.toLowerCase() as 'wb01' | 'wb02' | 'wb03';
   const existingFiles = current.requirements[key].evidenceFiles || [];
   const nextFiles = [...existingFiles, evidence];
@@ -414,6 +434,7 @@ export function removeWhiteBirdEvidence(
   const idx = storeApps.findIndex((a) => a.id === appId);
   if (idx < 0) return null;
   const current = storeApps[idx];
+  if (!canEditWhiteBirdApplication(current, reqId)) return null;
   const key = reqId.toLowerCase() as 'wb01' | 'wb02' | 'wb03';
   const existingFiles = current.requirements[key].evidenceFiles || [];
   const nextFiles = existingFiles.filter((f) => f.id !== evidenceId);
@@ -450,6 +471,7 @@ export function updateWhiteBirdEvidenceCategory(
   const idx = storeApps.findIndex((a) => a.id === appId);
   if (idx < 0) return null;
   const current = storeApps[idx];
+  if (!canEditWhiteBirdApplication(current, reqId)) return null;
   const key = reqId.toLowerCase() as 'wb01' | 'wb02' | 'wb03';
   const existingFiles = current.requirements[key].evidenceFiles || [];
   const updatedFiles = existingFiles.map((f) =>
@@ -493,6 +515,7 @@ export function updateWhiteBirdEvidenceMetadata(
   const idx = storeApps.findIndex((a) => a.id === appId);
   if (idx < 0) return null;
   const current = storeApps[idx];
+  if (!canEditWhiteBirdApplication(current, reqId)) return null;
   const key = reqId.toLowerCase() as 'wb01' | 'wb02' | 'wb03';
   const existingFiles = current.requirements[key].evidenceFiles || [];
   const updatedFiles = existingFiles.map((f) =>
@@ -794,16 +817,16 @@ export function validateWhiteBirdReadiness(app: WhiteBirdApplication): WhiteBird
   };
 }
 
-export function submitWhiteBirdApplication(appId: string): {
+interface WhiteBirdSubmissionResult {
   success: boolean;
   error?: string;
   application?: WhiteBirdApplication;
-} {
-  const idx = storeApps.findIndex((a) => a.id === appId);
-  if (idx < 0) {
-    return { success: false, error: 'Không tìm thấy hồ sơ Giải thưởng 9/1.' };
+}
+
+function prepareWhiteBirdSubmission(current: WhiteBirdApplication): WhiteBirdSubmissionResult {
+  if (!canEditWhiteBirdApplication(current)) {
+    return { success: false, error: 'Hồ sơ hiện không thể nộp.' };
   }
-  const current = storeApps[idx];
   const readiness = validateWhiteBirdReadiness(current);
   if (!readiness.canSubmit) {
     const defaultMsg =
@@ -816,34 +839,78 @@ export function submitWhiteBirdApplication(appId: string): {
     };
   }
 
-  const now = new Date().toISOString();
-  const isResubmittingSupplement = current.status === 'supplement_requested';
   const resolvedWb03Summary =
     current.category === 'TRUYEN_LUA' &&
+    canEditWhiteBirdApplication(current, 'WB03') &&
     !current.requirements.wb03.awardOrRecognitionSummary?.trim() &&
     current.requirements.wb03.evidenceFiles.length > 0
       ? synthesizeTruyenLuaWb03Summary(current.requirements.wb03.evidenceFiles)
       : current.requirements.wb03.awardOrRecognitionSummary;
 
-  const updated: WhiteBirdApplication = {
-    ...current,
-    status: isResubmittingSupplement ? 'supplement_returned' : 'submitted',
-    submittedAt: current.submittedAt || now,
-    ...(isResubmittingSupplement ? { supplementRespondedAt: now } : {}),
-    updatedAt: now,
-    requirements: {
-      ...current.requirements,
-      wb03: {
-        ...current.requirements.wb03,
-        awardOrRecognitionSummary: resolvedWb03Summary,
+  return {
+    success: true,
+    application: {
+      ...current,
+      requirements: {
+        ...current.requirements,
+        wb03: {
+          ...current.requirements.wb03,
+          awardOrRecognitionSummary: resolvedWb03Summary,
+        },
       },
     },
   };
-  const next = [...storeApps];
-  next[idx] = updated;
-  saveToStorage(next);
-  syncAppToBackend(updated);
-  return { success: true, application: updated };
+}
+
+export function submitWhiteBirdApplication(appId: string): WhiteBirdSubmissionResult {
+  const current = storeApps.find((app) => app.id === appId);
+  if (!current) return { success: false, error: 'Không tìm thấy hồ sơ Giải thưởng 9/1.' };
+  const prepared = prepareWhiteBirdSubmission(current);
+  if (!prepared.application) return prepared;
+  const now = new Date().toISOString();
+  const application = { ...prepared.application, submittedAt: current.submittedAt || now, updatedAt: now };
+
+  if (current.status === 'supplement_requested') {
+    application.status = 'supplement_returned';
+    application.supplementRespondedAt = now;
+  } else if (current.schoolReview?.status === 'supplement_requested') {
+    application.schoolReview = returnDemoSchoolSupplement(current.schoolReview, now);
+  } else {
+    const routing = resolveProgramSchoolUnit(current.institutionId);
+    if (!routing.resolved || !routing.unit) {
+      return { success: false, error: routing.errorMessage || 'Vui lòng chọn trường có đơn vị xét sơ tuyển.' };
+    }
+    const unit = routing.unit;
+    application.status = 'school_review';
+    application.schoolReviewUnitId = unit.id;
+    application.schoolReviewUnitName = unit.officialName;
+    application.schoolReview = createDemoProgramReview(unit.id, current.academicYear, now);
+  }
+  cacheWhiteBirdApplication(application);
+  return { success: true, application };
+}
+
+export async function sendWhiteBirdApplication(appId: string): Promise<WhiteBirdSubmissionResult> {
+  if (!isBackendMode()) return submitWhiteBirdApplication(appId);
+  const current = storeApps.find((app) => app.id === appId);
+  if (!current) return { success: false, error: 'Không tìm thấy hồ sơ Giải thưởng 9/1.' };
+  const prepared = prepareWhiteBirdSubmission(current);
+  if (!prepared.application) return prepared;
+
+  try {
+    await persistWhiteBirdApplication(prepared.application);
+    const path = `/api/v2/portal/white-bird/applications/${encodeURIComponent(appId)}`;
+    const endpoint = current.status === 'supplement_requested'
+      ? 'supplement' : current.schoolReview?.status === 'supplement_requested' ? 'school-review' : 'submit';
+    const result = await apiRequest<{ success: boolean; data: WhiteBirdApplication }>(`${path}/${endpoint}`, {
+      method: 'POST',
+      body: endpoint === 'school-review' ? { action: 'resubmit', expectedVersion: current.schoolReview?.version } : {},
+    });
+    cacheWhiteBirdApplication(result.data);
+    return { success: true, application: result.data };
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : 'Không thể nộp hồ sơ.' };
+  }
 }
 
 /**
@@ -859,6 +926,7 @@ export function reviewWhiteBirdRequirement(
   const idx = storeApps.findIndex((a) => a.id === appId);
   if (idx < 0) return null;
   const current = storeApps[idx];
+  if (!isWhiteBirdCityEligible(current)) return null;
   const now = new Date().toISOString();
 
   const judgmentField =
@@ -907,6 +975,7 @@ export function requestWhiteBirdSupplementFromUdn(
   const idx = storeApps.findIndex((a) => a.id === appId);
   if (idx < 0) return null;
   const current = storeApps[idx];
+  if (!isWhiteBirdCityEligible(current)) return null;
   const now = new Date().toISOString();
 
   const updated: WhiteBirdApplication = {
@@ -936,6 +1005,7 @@ export function completeWhiteBirdOfficerReviewForCommittee(
   const idx = storeApps.findIndex((a) => a.id === appId);
   if (idx < 0) return null;
   const current = storeApps[idx];
+  if (!isWhiteBirdCityEligible(current)) return null;
   const now = new Date().toISOString();
 
   const updated: WhiteBirdApplication = {
@@ -971,6 +1041,7 @@ export function recordWhiteBirdCommitteeDecision(
   const idx = storeApps.findIndex((a) => a.id === appId);
   if (idx < 0) return null;
   const current = storeApps[idx];
+  if (!isWhiteBirdCityEligible(current)) return null;
   const now = new Date().toISOString();
 
   const updated: WhiteBirdApplication = {

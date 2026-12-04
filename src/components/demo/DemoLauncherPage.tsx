@@ -441,7 +441,7 @@ export const DemoLauncherPage: React.FC<DemoLauncherPageProps> = ({
         )}
 
         {/* ================================================================= */}
-        {/* SECTION 0.9: COLLECTIVE APPLICATION PORTAL (Direct-to-City Track)  */}
+        {/* SECTION 0.9: COLLECTIVE APPLICATION PORTAL */}
         {/* ================================================================= */}
         {onLaunchCollectivePortal && (
           <section className="space-y-3">
@@ -453,7 +453,7 @@ export const DemoLauncherPage: React.FC<DemoLauncherPageProps> = ({
                 </h2>
               </div>
               <span className="text-[12px] font-semibold text-[#526B7C]">
-                Quy trình Nộp trực tiếp lên cấp Thành phố Đà Nẵng · 04 Tiêu chuẩn TT01–TT04
+                Sơ tuyển cấp đơn vị · 04 Tiêu chuẩn TT01–TT04
               </span>
             </div>
 
@@ -469,11 +469,11 @@ export const DemoLauncherPage: React.FC<DemoLauncherPageProps> = ({
                         Chi hội 21TCLC_DT1 — Trường ĐH Bách khoa (ĐH Đà Nẵng)
                       </span>
                       <span className="px-2 py-0.5 rounded-[5px] bg-[#EDF9F1] text-[#16A34A] border border-[#C6EED5] text-[11px] font-bold">
-                        Nộp trực tiếp TP
+                        Nộp về đơn vị
                       </span>
                     </div>
                     <p className="text-[13px] text-[#526B7C] mt-0.5 leading-snug">
-                      Phụ trách: Nguyễn Thị Mai (mai.nt@dut.udn.vn) · Kê khai TT01 (Cấp trường), TT02 (100% phong trào), TT03 (21.43% SV5T trường), TT04 (Không vi phạm) và nộp trực tiếp cấp Thành phố.
+                      Phụ trách: Nguyễn Thị Mai (mai.nt@dut.udn.vn) · Kê khai TT01 (Cấp trường), TT02 (100% phong trào), TT03 (21.43% SV5T trường), TT04 (Không vi phạm) và nộp hồ sơ về Đại học Đà Nẵng để sơ tuyển.
                     </p>
                   </div>
                 </div>

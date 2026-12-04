@@ -193,45 +193,61 @@ describe('Backend V2: Evidence Domain Service Unit Tests', () => {
     );
   });
 
-  it('denies School Officer access to Collective track evidence and unlinked evidence', async () => {
-    const fakeAppRepo = new (await import('../fakes/fakeIndividualApplicationRepository')).FakeIndividualApplicationRepository();
-    const scopedEvidenceService = new EvidenceService(fakeRepo, fakeAppRepo);
+  it('shows collective evidence to the assigned School unit and only after forwarding to City staff', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-20T00:00:00Z') });
+    const { FakeCollectiveApplicationRepository } = await import('../fakes/fakeCollectiveApplicationRepository');
+    const { FakeSeasonRepository } = await import('../fakes/fakeSeasonRepository');
+    const { FakeSchoolReviewUnitRepository } = await import('../fakes/fakeSchoolReviewUnitRepository');
+    const { CollectiveApplicationService } = await import('../../src/modules/collectiveApplications/collectiveApplication.service');
+    const { SeasonService } = await import('../../src/modules/seasons/season.service');
+    const { SchoolReviewUnitService } = await import('../../src/modules/schoolReviewUnits/schoolReviewUnit.service');
+    const collectiveRepo = new FakeCollectiveApplicationRepository();
+    const collectiveService = new CollectiveApplicationService(
+      collectiveRepo,
+      new SeasonService(new FakeSeasonRepository()),
+      new SchoolReviewUnitService(new FakeSchoolReviewUnitRepository())
+    );
+    const evidenceService = new EvidenceService(fakeRepo, undefined, undefined, collectiveService);
+    const preparer: AuthenticatedActor = {
+      ...studentActor, userId: 'user-preparer-1', activeRole: 'COLLECTIVE_PREPARER', roles: ['COLLECTIVE_PREPARER'],
+    };
+    const school: AuthenticatedActor = {
+      ...studentActor, userId: 'unit-officer', activeRole: 'SCHOOL_OFFICER', roles: ['SCHOOL_OFFICER'], schoolReviewUnitId: 'unit-udn',
+    };
+    const city: AuthenticatedActor = {
+      ...studentActor, userId: 'city-officer', activeRole: 'CITY_OFFICER', roles: ['CITY_OFFICER'],
+    };
 
-    // Collective evidence
-    const colIntent = await scopedEvidenceService.requestUploadIntent(studentActor, {
-      track: 'COLLECTIVE',
-      applicationId: 'col-app-001',
-      fileName: 'collective-cert.pdf',
-      mimeType: 'application/pdf',
-      sizeBytes: 1024,
-    });
-
-    await scopedEvidenceService.finalizeUpload(studentActor, {
-      evidenceObjectId: colIntent.evidenceObjectId,
+    const draft = await collectiveService.startOrResumeDraft(preparer, { collectiveUnitId: 'col-unit-21tclc-dt1' });
+    await collectiveService.updateTotalMembers(preparer, draft.id, 5);
+    const upload = {
+      track: 'COLLECTIVE' as const, applicationId: draft.id, fileName: 'collective-cert.pdf', mimeType: 'application/pdf', sizeBytes: 1024,
+    };
+    const intent = await evidenceService.requestUploadIntent(preparer, upload);
+    await evidenceService.finalizeUpload(preparer, {
+      evidenceObjectId: intent.evidenceObjectId,
       sha256Checksum: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
       actualSizeBytes: 1024,
     });
+    await assert.rejects(() => evidenceService.generateViewUrl(school, intent.evidenceObjectId), { status: 403 });
 
-    const officerUDN: AuthenticatedActor = {
-      userId: 'user-officer-udn',
-      email: 'officer@udn.vn',
-      fullName: 'Cán bộ ĐHĐN',
-      activeRole: 'SCHOOL_OFFICER',
-      roles: ['SCHOOL_OFFICER'],
-      institutionId: 'inst-dut',
-      schoolReviewUnitId: 'unit-udn',
-      sessionId: 'sess-udn',
-    };
-
-    // School officer cannot view collective evidence
+    const submitted = await collectiveService.submitToSchool(preparer, draft.id);
+    assert.ok((await evidenceService.generateViewUrl(school, intent.evidenceObjectId)).viewUrl);
     await assert.rejects(
-      async () => scopedEvidenceService.generateViewUrl(officerUDN, colIntent.evidenceObjectId),
-      (err: any) => {
-        assert.equal(err.status, 403);
-        assert.equal(err.code, 'FORBIDDEN_TRACK_ACCESS');
-        return true;
-      }
+      () => evidenceService.generateViewUrl({ ...school, schoolReviewUnitId: 'unit-dtu' }, intent.evidenceObjectId),
+      { status: 403 }
     );
+    await assert.rejects(
+      () => evidenceService.generateViewUrl(city, intent.evidenceObjectId),
+      { code: 'APPLICATION_NOT_AT_CITY' }
+    );
+    await assert.rejects(() => evidenceService.requestUploadIntent(preparer, upload), { status: 400 });
+
+    await collectiveRepo.updateApplication(draft.id, {
+      workflowStatus: 'CITY_UNASSIGNED',
+      schoolReview: { ...submitted.schoolReview!, status: 'forwarded', forwardingBatchId: 'batch-test' },
+    });
+    assert.ok((await evidenceService.generateViewUrl(city, intent.evidenceObjectId)).viewUrl);
   });
 
   it('rejects upload-intent when file extension does not match declared MIME type (e.g. .png with application/pdf)', async () => {

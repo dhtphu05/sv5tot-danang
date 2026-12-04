@@ -11,9 +11,10 @@ import {
   DEMO_PUBLISHED_COLLECTIVE_APPLICATION,
 } from "./collectiveFixtures";
 import { isBackendMode } from "../../shared/config/executionMode";
-import { apiRequest } from "../../shared/api/httpClient";
+import { createProgramApplicationWriter, withDraftSchoolUnit } from '../../entities/application/programSchoolReview';
 
 const LOCAL_STORAGE_KEY = '5tot_collective_applications_store';
+export const persistCollectiveApplication = createProgramApplicationWriter<CollectiveApplication>('collective');
 
 export function isUserAuthorizedForCollective(
   userEmail: string,
@@ -148,7 +149,7 @@ export function hydrateCollectiveStore(apps: CollectiveApplication[]): void {
         Boolean(remote?.id) &&
         !isLegacyMockCollectiveId(remote.id) &&
         !isNonUdnCollectiveApp(remote)
-    );
+    ).map(withDraftSchoolUnit);
     cachedApps = cleanRemote;
     saveApplicationsToStorage(cachedApps);
     return;
@@ -205,27 +206,19 @@ export function getCollectiveApplicationsForSchoolReviewUnit(
   return getStoreApps().filter((a) => a.schoolReviewUnitId === unitId);
 }
 
-export function saveCollectiveApplication(app: CollectiveApplication): void {
+export function cacheCollectiveApplication(app: CollectiveApplication): void {
   const current = getStoreApps();
-  const index = current.findIndex((a) => a.id === app.id);
-  const savedRecord: CollectiveApplication = {
-    ...app,
-    updatedAt: new Date().toISOString(),
-  };
-  let next: CollectiveApplication[];
-  if (index >= 0) {
-    next = [...current];
-    next[index] = savedRecord;
-  } else {
-    next = [savedRecord, ...current];
-  }
-  cachedApps = next;
-  saveApplicationsToStorage(next);
+  cachedApps = current.some((record) => record.id === app.id)
+    ? current.map((record) => record.id === app.id ? app : record)
+    : [app, ...current];
+  saveApplicationsToStorage(cachedApps);
+}
+
+export function saveCollectiveApplication(app: CollectiveApplication): void {
+  const savedRecord = { ...app, updatedAt: new Date().toISOString() };
+  cacheCollectiveApplication(savedRecord);
   if (isBackendMode() && savedRecord.id) {
-    apiRequest(`/api/v2/portal/collective/applications/${encodeURIComponent(savedRecord.id)}`, {
-      method: 'PUT',
-      body: { application: savedRecord },
-    }).catch(() => {});
+    void persistCollectiveApplication(savedRecord).catch(() => {});
   }
 }
 

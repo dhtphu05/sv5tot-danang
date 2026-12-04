@@ -5,6 +5,8 @@ import {
   submitWhiteBirdApplication,
   hydrateWhiteBirdStore,
   createWhiteBirdApplication,
+  cacheWhiteBirdApplication,
+  getSubmittedWhiteBirdApplicationsForUdn,
   updateWhiteBirdWB01,
   updateWhiteBirdWB02,
   updateWhiteBirdWB03,
@@ -112,7 +114,9 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
     // Submit should succeed
     const submitRes = submitWhiteBirdApplication(app.id);
     assert.strictEqual(submitRes.success, true, 'Submission must succeed');
-    assert.strictEqual(submitRes.application?.status, 'submitted', 'Status must transition to submitted');
+    assert.strictEqual(submitRes.application?.status, 'school_review');
+    assert.strictEqual(submitRes.application?.schoolReview?.status, 'pending');
+    assert.strictEqual(submitRes.application?.schoolReview?.unitId, 'unit-udn');
   });
 
   it('2. WB01 + WB02 hoàn thiện, WB03 có tệp → trạng thái hợp lệ, readyCount vẫn là 2/2', () => {
@@ -343,11 +347,11 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
     // WB03 is empty
     const res = submitWhiteBirdApplication(app.id);
     assert.strictEqual(res.success, true);
-    assert.strictEqual(res.application?.status, 'submitted');
+    assert.strictEqual(res.application?.status, 'school_review');
     assert.strictEqual(res.application?.submittedAt !== undefined, true);
 
     const fromStore = getAllWhiteBirdApplications().find((a) => a.id === app.id);
-    assert.strictEqual(fromStore?.status, 'submitted');
+    assert.strictEqual(fromStore?.status, 'school_review');
     assert.strictEqual(fromStore?.requirements.wb03.evidenceFiles.length, 0);
   });
 
@@ -401,7 +405,7 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
 
     const submitRes = submitWhiteBirdApplication(app.id);
     assert.strictEqual(submitRes.success, true);
-    assert.strictEqual(submitRes.application?.status, 'submitted');
+    assert.strictEqual(submitRes.application?.status, 'school_review');
   });
 
   it('12. Cánh chim sáng tạo (SANG_TAO) Tập thể: Kê khai đầy đủ người chịu trách nhiệm chính, danh sách thành viên nhóm, cam kết bản quyền & minh chứng giải thưởng → lưu trữ đầy đủ, canSubmit = true', () => {
@@ -855,7 +859,7 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
     // 6. Nộp hồ sơ
     const submitResult = submitWhiteBirdApplication(app.id);
     assert.strictEqual(submitResult.success, true, 'Submission must succeed');
-    assert.strictEqual(submitResult.application?.status, 'submitted', 'Status must be updated to submitted');
+    assert.strictEqual(submitResult.application?.status, 'school_review', 'Status must move to unit screening');
   });
 
   it('21. Section 6.1: Tạo mới hồ sơ Truyền lửa: Lấy đúng tên cá nhân, WB02 mặc định đúng tiêu đề, không dính "DanangBooth"', () => {
@@ -1195,7 +1199,7 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
     );
   });
 
-  it('29. Section 6.9: Nộp hồ sơ đủ 3/3: Phân biệt rõ Người nộp và Cá nhân được đề cử, nộp thành công và chuyển trạng thái submitted', () => {
+  it('29. Section 6.9: Nộp hồ sơ đủ 3/3: Phân biệt rõ Người nộp và Cá nhân được đề cử, nộp thành công và chuyển sang sơ tuyển cấp đơn vị', () => {
     hydrateWhiteBirdStore();
     const app = createTestApplication('TRUYEN_LUA', 'INDIVIDUAL');
     app.preparedByUserName = 'Trần Văn Nộp Trực Tuyến';
@@ -1244,7 +1248,7 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
 
     const submitRes = submitWhiteBirdApplication(app.id);
     assert.strictEqual(submitRes.success, true);
-    assert.strictEqual(submitRes.application?.status, 'submitted');
+    assert.strictEqual(submitRes.application?.status, 'school_review');
     assert.ok(submitRes.application?.submittedAt, 'submittedAt must be set');
   });
 
@@ -1887,7 +1891,7 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
     assert.strictEqual(readiness.missingReasons.length, 0);
   });
 
-  it('43. Scenario 12: Xác nhận nộp hồ sơ Truyền lửa → tự động tổng hợp danh mục WB03 nếu còn trống, chuyển trạng thái submitted', () => {
+  it('43. Scenario 12: Xác nhận nộp hồ sơ Truyền lửa → tự động tổng hợp danh mục WB03 nếu còn trống, chuyển sang sơ tuyển cấp đơn vị', () => {
     hydrateWhiteBirdStore();
     const app = createTestApplication('TRUYEN_LUA', 'INDIVIDUAL');
 
@@ -1927,7 +1931,7 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
     // Nộp hồ sơ
     const submitRes = submitWhiteBirdApplication(app.id);
     assert.strictEqual(submitRes.success, true, 'Nộp hồ sơ thành công');
-    assert.strictEqual(submitRes.application?.status, 'submitted');
+    assert.strictEqual(submitRes.application?.status, 'school_review');
     assert.ok(submitRes.application?.submittedAt);
 
     // awardOrRecognitionSummary đã được tự động tổng hợp từ tệp
@@ -1937,7 +1941,7 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
     );
   });
 
-  it('44. Scenario 13: Thay đổi hồ sơ cá nhân sau khi nộp (status === submitted) → snapshot hồ sơ đã nộp không bị biến đổi', () => {
+  it('44. Scenario 13: Thay đổi hồ sơ cá nhân sau khi nộp (status === school_review) → snapshot hồ sơ đã nộp không bị biến đổi', () => {
     hydrateWhiteBirdStore();
     const app = createTestApplication('TRUYEN_LUA', 'INDIVIDUAL');
 
@@ -1988,7 +1992,7 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
 
     const submitRes = submitWhiteBirdApplication(app.id);
     assert.strictEqual(submitRes.success, true);
-    assert.strictEqual(submitRes.application?.status, 'submitted');
+    assert.strictEqual(submitRes.application?.status, 'school_review');
 
     // Sau khi nộp, người dùng đổi số điện thoại, tên, và chức vụ trong trang cá nhân
     const alteredProfile: StudentProfileDto = {
@@ -2041,9 +2045,31 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
     addWhiteBirdEvidence(app.id, 'WB02', mockEv('wb02-sc14', 'wb02.pdf'));
     addWhiteBirdEvidence(app.id, 'WB03', mockEv('wb03-sc14', 'wb03.pdf'));
 
-    submitWhiteBirdApplication(app.id);
+    const submitted = submitWhiteBirdApplication(app.id).application!;
+    assert.ok(!getSubmittedWhiteBirdApplicationsForUdn().some((record) => record.id === app.id));
+    assert.equal(requestWhiteBirdSupplementFromUdn(app.id, 'Yêu cầu cấp Thành phố', 'Cán bộ'), null);
+    cacheWhiteBirdApplication({
+      ...submitted,
+      status: 'school_review',
+      schoolReview: {
+        ...submitted.schoolReview!,
+        status: 'supplement_requested',
+        supplement: { criteria: ['WB03'], note: 'Bổ sung hồ sơ WB03', requestedAt: new Date().toISOString() },
+      },
+    });
+    assert.equal(addWhiteBirdEvidence(app.id, 'WB02', mockEv('wrong-scope', 'khong-yeu-cau.pdf')), null);
+    addWhiteBirdEvidence(app.id, 'WB03', mockEv('additional-school-wb03', 'bo-sung-don-vi.pdf'));
+    const schoolResponse = submitWhiteBirdApplication(app.id).application!;
+    assert.equal(schoolResponse.status, 'school_review');
+    assert.equal(schoolResponse.schoolReview?.status, 'supplement_returned');
+    assert.ok(schoolResponse.schoolReview?.supplement?.respondedAt);
 
-    // 2. Cán bộ ĐHĐN yêu cầu bổ sung minh chứng
+    // Cấp Thành phố có thể yêu cầu bổ sung sau khi nhận hồ sơ từ đợt chuyển của đơn vị.
+    cacheWhiteBirdApplication({
+      ...schoolResponse,
+      status: 'submitted',
+      schoolReview: { ...schoolResponse.schoolReview!, status: 'forwarded', forwardingBatchId: 'batch-91' },
+    });
     const note = 'Đề nghị bổ sung Quyết định chuẩn y chức vụ Chi hội trưởng năm học 2023-2024';
     const supplementRequestedApp = requestWhiteBirdSupplementFromUdn(app.id, note, 'Cán bộ Nguyễn Văn Thẩm Định');
     assert.ok(supplementRequestedApp);

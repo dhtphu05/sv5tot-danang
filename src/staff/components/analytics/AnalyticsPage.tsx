@@ -69,6 +69,7 @@ import {
   getAllCollectiveApplications,
   subscribeToCollectiveStore,
 } from '../../collectiveStore';
+import { isCollectiveCityEligible } from '../../programCityEligibility';
 import {
   COLLECTIVE_TYPE_LABELS,
 } from '../../collectiveTypes';
@@ -161,7 +162,7 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
   }, []);
 
   const allCollectiveApps = useMemo(
-    () => getAllCollectiveApplications(),
+    () => getAllCollectiveApplications().filter(isCollectiveCityEligible),
     [collectiveTick]
   );
   const collectiveSeasonAnalytics = useMemo(

@@ -22,6 +22,8 @@ interface RawAwardSeasonRecord {
   isActive: boolean;
   individualSubmissionStart: Date;
   individualSubmissionEnd: Date;
+  schoolReviewStartAt: Date | null;
+  schoolReviewEndAt: Date | null;
   schoolForwardingDeadline: Date;
   collectiveSubmissionStart: Date;
   collectiveSubmissionEnd: Date;
@@ -32,8 +34,6 @@ interface RawAwardSeasonRecord {
 interface ExtendedSeasonOverlay {
   lifecycleStatus?: SeasonLifecycleStatus;
   copiedFromSeasonId?: string | null;
-  schoolReviewStartAt?: Date | null;
-  schoolReviewEndAt?: Date | null;
   cityReviewStartAt?: Date | null;
   cityReviewEndAt?: Date | null;
   committeeMeetingStartAt?: Date | null;
@@ -99,6 +99,8 @@ export class PrismaAwardSeasonRepository implements IAwardSeasonRepository {
         isActive: data.isActive ?? false,
         individualSubmissionStart: data.individualSubmissionStart,
         individualSubmissionEnd: data.individualSubmissionEnd,
+        schoolReviewStartAt: data.schoolReviewStartAt ?? null,
+        schoolReviewEndAt: data.schoolReviewEndAt ?? null,
         schoolForwardingDeadline: data.schoolForwardingDeadline,
         collectiveSubmissionStart: data.collectiveSubmissionStart,
         collectiveSubmissionEnd: data.collectiveSubmissionEnd,
@@ -108,8 +110,6 @@ export class PrismaAwardSeasonRepository implements IAwardSeasonRepository {
     this.overlays.set(created.id, {
       lifecycleStatus: data.lifecycleStatus ?? (created.isActive ? 'ACTIVE' : 'DRAFT'),
       copiedFromSeasonId: data.copiedFromSeasonId ?? null,
-      schoolReviewStartAt: data.schoolReviewStartAt ?? data.individualSubmissionStart,
-      schoolReviewEndAt: data.schoolReviewEndAt ?? data.schoolForwardingDeadline,
       cityReviewStartAt: data.cityReviewStartAt ?? null,
       cityReviewEndAt: data.cityReviewEndAt ?? null,
       committeeMeetingStartAt: data.committeeMeetingStartAt ?? null,
@@ -133,6 +133,8 @@ export class PrismaAwardSeasonRepository implements IAwardSeasonRepository {
         ...(data.individualSubmissionEnd && {
           individualSubmissionEnd: data.individualSubmissionEnd,
         }),
+        ...(data.schoolReviewStartAt !== undefined && { schoolReviewStartAt: data.schoolReviewStartAt }),
+        ...(data.schoolReviewEndAt !== undefined && { schoolReviewEndAt: data.schoolReviewEndAt }),
         ...(data.schoolForwardingDeadline && {
           schoolForwardingDeadline: data.schoolForwardingDeadline,
         }),
@@ -149,8 +151,6 @@ export class PrismaAwardSeasonRepository implements IAwardSeasonRepository {
     this.overlays.set(id, {
       ...currentOverlay,
       ...(data.lifecycleStatus !== undefined && { lifecycleStatus: data.lifecycleStatus }),
-      ...(data.schoolReviewStartAt !== undefined && { schoolReviewStartAt: data.schoolReviewStartAt }),
-      ...(data.schoolReviewEndAt !== undefined && { schoolReviewEndAt: data.schoolReviewEndAt }),
       ...(data.cityReviewStartAt !== undefined && { cityReviewStartAt: data.cityReviewStartAt }),
       ...(data.cityReviewEndAt !== undefined && { cityReviewEndAt: data.cityReviewEndAt }),
       ...(data.committeeMeetingStartAt !== undefined && {
@@ -213,8 +213,8 @@ export class PrismaAwardSeasonRepository implements IAwardSeasonRepository {
       copiedFromSeasonId: overlay?.copiedFromSeasonId ?? null,
       individualSubmissionStart: season.individualSubmissionStart,
       individualSubmissionEnd: season.individualSubmissionEnd,
-      schoolReviewStartAt: overlay?.schoolReviewStartAt ?? season.individualSubmissionStart,
-      schoolReviewEndAt: overlay?.schoolReviewEndAt ?? season.schoolForwardingDeadline,
+      schoolReviewStartAt: season.schoolReviewStartAt ?? season.individualSubmissionStart,
+      schoolReviewEndAt: season.schoolReviewEndAt ?? season.schoolForwardingDeadline,
       schoolForwardingDeadline: season.schoolForwardingDeadline,
       collectiveSubmissionStart: season.collectiveSubmissionStart,
       collectiveSubmissionEnd: season.collectiveSubmissionEnd,

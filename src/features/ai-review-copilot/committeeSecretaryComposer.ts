@@ -181,7 +181,7 @@ export function composeCommitteeSecretaryReport({
         schoolNote = schoolReview.notRecommendedReason || 'Chưa đáp ứng đủ tiêu chuẩn cấp Trường.';
       } else if (!isIndividual && !schoolReview) {
         schoolStatus = 'unavailable';
-        schoolRecLabel = 'Không qua xét sơ cấp Trường (Hồ sơ Tập thể nộp trực tiếp)';
+        schoolRecLabel = 'Chưa có dữ liệu sơ tuyển cấp đơn vị';
       }
 
       // Level 2: City Officer Independent Review

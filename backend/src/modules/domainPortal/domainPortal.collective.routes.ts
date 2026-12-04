@@ -5,6 +5,7 @@
  */
 
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { Router, Request, Response } from 'express';
 import { MAX_EVIDENCE_SIZE_BYTES, r2StorageClient } from '../../shared/storage/r2StorageClient';
@@ -17,6 +18,7 @@ import {
   appendPortalAuditLog,
   savePortalStateToDisk,
   resolveSessionActor,
+  isTestRuntime,
   requireAllowedRoles,
   type StoredEvidenceRecord,
 } from './domainPortal.state';
@@ -27,6 +29,20 @@ import {
   deleteEvidenceRecordFromNeonDb,
 } from './domainPortal.dbSync';
 import { extractEvidenceWithOpenAI } from '../copilot/openaiOcr.service';
+import { ApiError } from '../../shared/errors/apiError';
+import {
+  assertProgramOwner,
+  canEditProgramDeclarations,
+  canReadProgram,
+  findPortalProgramApplication,
+  isProgramCityEligible,
+  listPortalProgramApplications,
+  persistPortalProgramApplication,
+  portalProgramHandler,
+  requirePortalProgramApplication,
+  requireProgramActor,
+  type PortalProgramTrack,
+} from './programSchoolReview.store';
 
 const EXT_TO_MIME: Record<string, string> = {
   pdf: 'application/pdf',
@@ -42,109 +58,47 @@ const EXT_TO_MIME: Record<string, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
+async function resolveProgramEvidenceApplication(applicationId: string, ownerTrack?: string) {
+  const preferred = ownerTrack === 'WHITE_BIRD' ? 'white-bird' : 'collective';
+  const tracks: PortalProgramTrack[] = [preferred, preferred === 'collective' ? 'white-bird' : 'collective'];
+  for (const track of tracks) {
+    const app = await findPortalProgramApplication(track, applicationId);
+    if (app) return { track, app };
+  }
+  return undefined;
+}
+
+async function assertProgramEvidenceAccess(req: Request, record: StoredEvidenceRecord, write = false): Promise<void> {
+  const program = await resolveProgramEvidenceApplication(record.applicationId, record.ownerTrack);
+  if (!program) {
+    if (record.ownerTrack !== 'INDIVIDUAL') throw ApiError.notFound('hồ sơ chứa minh chứng');
+    return;
+  }
+  const actor = requireProgramActor(req);
+  if (!canReadProgram(program.track, actor, program.app)) throw ApiError.forbidden();
+  if (write) {
+    assertProgramOwner(actor, program.app);
+    if (!canEditProgramDeclarations(program.app, record.requirementOrCriterionId)) {
+      throw ApiError.conflict('Minh chứng đã khóa hoặc không thuộc yêu cầu bổ sung.');
+    }
+  }
+}
+
 export function registerCollectiveAndEvidencePortalRoutes(router: Router): void {
   // =========================================================================
   // 3. COLLECTIVE & WHITE BIRD APPLICATIONS LIFECYCLE
   // =========================================================================
-  router.get('/white-bird/applications', (_req: Request, res: Response): void => {
-    res.status(200).json({
-      success: true,
-      count: portalState.whiteBirdApplications.length,
-      data: portalState.whiteBirdApplications,
-    });
-  });
-
-  router.put('/white-bird/applications/:id', (req: Request, res: Response): void => {
-    const actor = resolveSessionActor(req);
-    if (actor.authenticated && actor.role === 'SCHOOL_OFFICER') {
-      res.status(403).json({
-        success: false,
-        errorCode: 'FORBIDDEN_ROLE',
-        error: 'Cán bộ sơ tuyển đơn vị không có thẩm quyền cập nhật Giải thưởng 9/1 cấp Thành phố.',
-      });
-      return;
-    }
-    const { id } = req.params;
-    const incoming = (req.body?.application || req.body || {}) as Record<string, any>;
-    const idx = portalState.whiteBirdApplications.findIndex((w) => w.id === id);
-    const merged: Record<string, any> = {
-      ...(idx >= 0 ? portalState.whiteBirdApplications[idx] : {}),
-      ...incoming,
-      id,
-      updatedAt: incoming.updatedAt || new Date().toISOString(),
-    };
-    if (idx >= 0) {
-      portalState.whiteBirdApplications[idx] = merged;
-    } else {
-      portalState.whiteBirdApplications.unshift(merged);
-    }
-    savePortalStateToDisk();
-    res.status(200).json({ success: true, data: merged });
-  });
-
-  router.get('/collective/applications', (_req: Request, res: Response): void => {
-    res.status(200).json({
-      success: true,
-      count: portalState.collectiveApplications.length,
-      data: portalState.collectiveApplications,
-    });
-  });
-
-  router.get('/collective/applications/:id', (req: Request, res: Response): void => {
-    const app = portalState.collectiveApplications.find((c) => c.id === req.params.id);
-    if (!app) {
-      res.status(404).json({
-        success: false,
-        errorCode: 'COLLECTIVE_NOT_FOUND',
-        error: 'Không tìm thấy hồ sơ tập thể',
-      });
-      return;
-    }
-    res.status(200).json({ success: true, data: app });
-  });
-
-  router.put('/collective/applications/:id', (req: Request, res: Response): void => {
-    const actor = resolveSessionActor(req);
-    if (actor.authenticated && actor.role === 'SCHOOL_OFFICER') {
-      res.status(403).json({
-        success: false,
-        errorCode: 'FORBIDDEN_ROLE',
-        error: 'Hồ sơ Tập thể nộp trực tiếp cấp Thành phố, không thuộc thẩm quyền chỉnh sửa của đơn vị.',
-      });
-      return;
-    }
-    const { id } = req.params;
-    const incoming = (req.body?.application || req.body || {}) as Record<string, any>;
-    const idx = portalState.collectiveApplications.findIndex((c) => c.id === id);
-    const merged: Record<string, any> = {
-      ...(idx >= 0 ? portalState.collectiveApplications[idx] : {}),
-      ...incoming,
-      id,
-      updatedAt: incoming.updatedAt || new Date().toISOString(),
-    };
-    if (idx >= 0) {
-      portalState.collectiveApplications[idx] = merged;
-    } else {
-      portalState.collectiveApplications.unshift(merged);
-    }
-    savePortalStateToDisk();
-    res.status(200).json({ success: true, data: merged });
-  });
-
-  router.post('/collective/applications', (req: Request, res: Response): void => {
+  router.post('/collective/applications', portalProgramHandler(async (req, res) => {
+    const actor = requireProgramActor(req);
+    if (actor.role !== 'STUDENT' && actor.role !== 'COLLECTIVE_PREPARER') throw ApiError.forbidden();
     const {
       collectiveName,
       collectiveType,
       institutionId,
       institutionName,
-      schoolReviewUnitId,
-      schoolReviewUnitName,
       facultyName,
       academicYear,
       contactPhone,
-      preparedByUserId,
-      preparedByUserName,
-      preparedByUserEmail,
     } = (req.body || {}) as Record<string, string>;
 
     if (!collectiveName || !collectiveType || !institutionId) {
@@ -157,7 +111,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     }
 
     const mappedUnit = SCHOOL_UNIT_MAP[institutionId];
-    const id = `COL-2026-DN-${Date.now().toString(36).toUpperCase()}`;
+    const id = `COL-${randomUUID()}`;
     const created: Record<string, any> = {
       id,
       collectiveName,
@@ -165,15 +119,14 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       institutionId,
       institutionName:
         institutionName || mappedUnit?.instName || 'Trường Đại học Bách khoa – ĐHĐN',
-      schoolReviewUnitId: schoolReviewUnitId || mappedUnit?.unitId || 'unit-udn',
-      schoolReviewUnitName:
-        schoolReviewUnitName || mappedUnit?.unitName || 'Đại học Đà Nẵng',
+      schoolReviewUnitId: mappedUnit?.unitId,
+      schoolReviewUnitName: mappedUnit?.unitName,
       facultyName: facultyName || 'Khoa Đào tạo',
       academicYear: academicYear || '2025–2026',
       contactPhone: contactPhone || '',
-      preparedByUserId: preparedByUserId || 'prep-user',
-      preparedByUserName: preparedByUserName || 'Người lập hồ sơ',
-      preparedByUserEmail: preparedByUserEmail || '',
+      preparedByUserId: actor.id,
+      preparedByUserName: actor.name,
+      preparedByUserEmail: actor.email,
       status: 'draft',
       requirements: createEmptyCollectiveRequirements(),
       requirementJudgments: {},
@@ -183,7 +136,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       updatedAt: new Date().toISOString(),
     };
 
-    portalState.collectiveApplications.unshift(created);
+    await persistPortalProgramApplication('collective', undefined, created);
     appendPortalAuditLog({
       track: 'COLLECTIVE',
       applicationId: id,
@@ -195,40 +148,46 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     });
 
     res.status(201).json({ success: true, data: created });
-  });
+  }));
 
-  router.put('/collective/applications/:id/basic-info', (req: Request, res: Response): void => {
-    const app = portalState.collectiveApplications.find((c) => c.id === req.params.id);
-    if (!app) {
-      res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-      return;
+  router.put('/collective/applications/:id/basic-info', portalProgramHandler(async (req, res) => {
+    const original = await requirePortalProgramApplication('collective', req.params.id);
+    assertProgramOwner(requireProgramActor(req), original);
+    if (!['draft', 'returned_for_correction'].includes(original.status)) {
+      throw ApiError.conflict('Thông tin cơ bản đã khóa trong quá trình xét duyệt.');
     }
+    const app = { ...original };
     const { collectiveName, collectiveType, institutionId, institutionName, facultyName, contactPhone } =
       (req.body || {}) as Record<string, string>;
     if (collectiveName) app.collectiveName = collectiveName;
     if (collectiveType) app.collectiveType = collectiveType;
-    if (institutionId) app.institutionId = institutionId;
+    if (institutionId) {
+      app.institutionId = institutionId;
+      app.schoolReviewUnitId = SCHOOL_UNIT_MAP[institutionId]?.unitId;
+      app.schoolReviewUnitName = SCHOOL_UNIT_MAP[institutionId]?.unitName;
+    }
     if (institutionName) app.institutionName = institutionName;
     if (facultyName) app.facultyName = facultyName;
     if (contactPhone) app.contactPhone = contactPhone;
     app.updatedAt = new Date().toISOString();
-    savePortalStateToDisk();
+    await persistPortalProgramApplication('collective', original, app);
 
     res.status(200).json({ success: true, data: app });
-  });
+  }));
 
   router.put(
     '/collective/applications/:id/declarations/:requirementId',
-    (req: Request, res: Response): void => {
+    portalProgramHandler(async (req, res) => {
       const { id, requirementId } = req.params;
-      const app = portalState.collectiveApplications.find((c) => c.id === id);
-      if (!app) {
-        res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-        return;
+      const original = await requirePortalProgramApplication('collective', id);
+      assertProgramOwner(requireProgramActor(req), original);
+      if (!canEditProgramDeclarations(original, requirementId)) {
+        throw ApiError.conflict('Kê khai đã khóa hoặc không thuộc yêu cầu bổ sung.');
       }
+      const app = structuredClone(original);
 
       const key = requirementId.toLowerCase() as 'tt01' | 'tt02' | 'tt03' | 'tt04';
-      if (!app.requirements[key]) {
+      if (!['tt01', 'tt02', 'tt03', 'tt04'].includes(key) || !app.requirements?.[key]) {
         res.status(400).json({ success: false, error: `Mã tiêu chuẩn không hợp lệ: ${requirementId}` });
         return;
       }
@@ -238,7 +197,9 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         ...app.requirements[key],
         ...payloadData,
       };
+      app[key] = app.requirements[key];
       app.updatedAt = new Date().toISOString();
+      await persistPortalProgramApplication('collective', original, app);
 
       const actor = resolveSessionActor(req);
       appendPortalAuditLog({
@@ -252,18 +213,19 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       });
 
       res.status(200).json({ success: true, data: app });
-    }
+    })
   );
 
   router.put(
     '/collective/applications/:id/members/:requirementId',
-    (req: Request, res: Response): void => {
+    portalProgramHandler(async (req, res) => {
       const { id, requirementId } = req.params;
-      const app = portalState.collectiveApplications.find((c) => c.id === id);
-      if (!app) {
-        res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-        return;
+      const original = await requirePortalProgramApplication('collective', id);
+      assertProgramOwner(requireProgramActor(req), original);
+      if (!canEditProgramDeclarations(original, requirementId)) {
+        throw ApiError.conflict('Kê khai đã khóa hoặc không thuộc yêu cầu bổ sung.');
       }
+      const app = structuredClone(original);
 
       const members = Array.isArray(req.body?.members) ? req.body.members : [];
       const reqUpper = requirementId.toUpperCase();
@@ -284,57 +246,28 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         res.status(400).json({ success: false, error: 'Chỉ hỗ trợ TT02 hoặc TT03' });
         return;
       }
+      app[reqUpper.toLowerCase()] = app.requirements[reqUpper.toLowerCase()];
       app.updatedAt = new Date().toISOString();
-      savePortalStateToDisk();
+      await persistPortalProgramApplication('collective', original, app);
       res.status(200).json({ success: true, data: app });
-    }
+    })
   );
-
-  router.post('/collective/applications/:id/submit', (req: Request, res: Response): void => {
-    const { id } = req.params;
-    const app = portalState.collectiveApplications.find((c) => c.id === id);
-    if (!app) {
-      res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-      return;
-    }
-
-    app.status = 'city_unassigned';
-    app.submittedAt = new Date().toISOString();
-    app.updatedAt = new Date().toISOString();
-
-    const actor = resolveSessionActor(req);
-    appendPortalAuditLog({
-      track: 'COLLECTIVE',
-      applicationId: id,
-      action: 'SUBMIT_COLLECTIVE_TO_CITY',
-      actorId: actor.id,
-      actorName: actor.name,
-      actorRole: actor.role,
-      details: 'Nộp trực tiếp hồ sơ tập thể lên Hội Sinh viên Việt Nam TP. Đà Nẵng',
-    });
-
-    res.status(200).json({
-      success: true,
-      message: 'Đã nộp hồ sơ tập thể trực tiếp lên Hội Sinh viên Việt Nam TP. Đà Nẵng.',
-      destination: 'Hội Sinh viên Việt Nam Thành phố Đà Nẵng',
-      data: app,
-    });
-  });
 
   router.post(
     '/collective/applications/:id/assign',
     requireAllowedRoles('CITY_MANAGER', 'ADMIN'),
-    (req: Request, res: Response): void => {
+    portalProgramHandler(async (req, res) => {
       const { id } = req.params;
       const { officerId, assignmentNote } = (req.body || {}) as {
         officerId?: string;
         assignmentNote?: string;
       };
-      const app = portalState.collectiveApplications.find((c) => c.id === id);
-      if (!app) {
-        res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-        return;
+      requireProgramActor(req);
+      const original = await requirePortalProgramApplication('collective', id);
+      if (!isProgramCityEligible('collective', original)) {
+        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
       }
+      const app = structuredClone(original);
 
       const isReassignment = Boolean(app.assignedOfficerId);
       const officerAcc =
@@ -347,6 +280,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       app.assignmentNote = assignmentNote || '';
       app.updatedAt = new Date().toISOString();
 
+      await persistPortalProgramApplication('collective', original, app);
       const actor = resolveSessionActor(req);
       appendPortalAuditLog({
         track: 'COLLECTIVE',
@@ -364,34 +298,36 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         isReassignment,
         data: app,
       });
-    }
+    })
   );
 
   router.post(
     '/collective/applications/:id/review/start',
     requireAllowedRoles('CITY_OFFICER', 'CITY_MANAGER', 'ADMIN'),
-    (req: Request, res: Response): void => {
-      const app = portalState.collectiveApplications.find((c) => c.id === req.params.id);
-      if (!app) {
-        res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-        return;
+    portalProgramHandler(async (req, res) => {
+      requireProgramActor(req);
+      const original = await requirePortalProgramApplication('collective', req.params.id);
+      if (!isProgramCityEligible('collective', original)) {
+        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
       }
+      const app = structuredClone(original);
       app.status = 'city_in_review';
       app.updatedAt = new Date().toISOString();
-      savePortalStateToDisk();
+      await persistPortalProgramApplication('collective', original, app);
       res.status(200).json({ success: true, data: app });
-    }
+    })
   );
 
   router.post(
     '/collective/applications/:id/review/requirement',
     requireAllowedRoles('CITY_OFFICER', 'CITY_MANAGER', 'ADMIN'),
-    (req: Request, res: Response): void => {
-      const app = portalState.collectiveApplications.find((c) => c.id === req.params.id);
-      if (!app) {
-        res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-        return;
+    portalProgramHandler(async (req, res) => {
+      requireProgramActor(req);
+      const original = await requirePortalProgramApplication('collective', req.params.id);
+      if (!isProgramCityEligible('collective', original)) {
+        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
       }
+      const app = structuredClone(original);
       const { requirementId, judgment, notes } = (req.body || {}) as {
         requirementId?: string;
         judgment?: string;
@@ -419,20 +355,21 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         officerName: actor.name,
       };
       app.updatedAt = nowIso;
-      savePortalStateToDisk();
+      await persistPortalProgramApplication('collective', original, app);
       res.status(200).json({ success: true, data: app });
-    }
+    })
   );
 
   router.post(
     '/collective/applications/:id/review/evidence',
     requireAllowedRoles('CITY_OFFICER', 'CITY_MANAGER', 'ADMIN'),
-    (req: Request, res: Response): void => {
-      const app = portalState.collectiveApplications.find((c) => c.id === req.params.id);
-      if (!app) {
-        res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-        return;
+    portalProgramHandler(async (req, res) => {
+      requireProgramActor(req);
+      const original = await requirePortalProgramApplication('collective', req.params.id);
+      if (!isProgramCityEligible('collective', original)) {
+        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
       }
+      const app = structuredClone(original);
       const { requirementId, evidenceId, status, notes } = (req.body || {}) as {
         requirementId?: string;
         evidenceId?: string;
@@ -462,20 +399,21 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         officerName: actor.name,
       };
       app.updatedAt = nowIso;
-      savePortalStateToDisk();
+      await persistPortalProgramApplication('collective', original, app);
       res.status(200).json({ success: true, data: app });
-    }
+    })
   );
 
   router.post(
     '/collective/applications/:id/review/supplement-request',
     requireAllowedRoles('CITY_OFFICER', 'CITY_MANAGER', 'ADMIN'),
-    (req: Request, res: Response): void => {
-      const app = portalState.collectiveApplications.find((c) => c.id === req.params.id);
-      if (!app) {
-        res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-        return;
+    portalProgramHandler(async (req, res) => {
+      requireProgramActor(req);
+      const original = await requirePortalProgramApplication('collective', req.params.id);
+      if (!isProgramCityEligible('collective', original)) {
+        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
       }
+      const app = structuredClone(original);
       const { requirementId, reason, deadline, scopeType } = (req.body || {}) as {
         requirementId?: string;
         reason?: string;
@@ -501,6 +439,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       });
       app.updatedAt = new Date().toISOString();
 
+      await persistPortalProgramApplication('collective', original, app);
       const actor = resolveSessionActor(req);
       appendPortalAuditLog({
         track: 'COLLECTIVE',
@@ -513,39 +452,53 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       });
 
       res.status(200).json({ success: true, data: app });
-    }
+    })
   );
 
-  router.post('/collective/applications/:id/supplement', (req: Request, res: Response): void => {
-    const app = portalState.collectiveApplications.find((c) => c.id === req.params.id);
-    if (!app) {
-      res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-      return;
+  router.post('/collective/applications/:id/supplement', portalProgramHandler(async (req, res) => {
+    const actor = requireProgramActor(req);
+    const original = await requirePortalProgramApplication('collective', req.params.id);
+    assertProgramOwner(actor, original);
+    if (!isProgramCityEligible('collective', original) || !['city_supplement_pending', 'city_supplement_requested'].includes(original.status)) {
+      throw ApiError.conflict('Hồ sơ chưa có yêu cầu bổ sung của Thành phố.');
     }
     const { requirementId, files, notes } = (req.body || {}) as {
       requirementId?: string;
       files?: Array<Record<string, any>>;
       notes?: string;
     };
-    if (!requirementId) {
-      res.status(400).json({ success: false, error: 'Thiếu requirementId' });
-      return;
+    if (requirementId && !['TT01', 'TT02', 'TT03', 'TT04'].includes(requirementId)) {
+      throw ApiError.badRequest('Mã tiêu chuẩn bổ sung không hợp lệ.');
     }
-
-    const key = requirementId.toLowerCase() as 'tt01' | 'tt02' | 'tt03' | 'tt04';
-    if (app.requirements?.[key] && Array.isArray(files)) {
-      app.requirements[key].evidenceFiles = [
-        ...(app.requirements[key].evidenceFiles || []),
-        ...files,
-      ];
+    const app = structuredClone(original);
+    const now = new Date().toISOString();
+    const key = requirementId?.toLowerCase();
+    if (key && Array.isArray(files)) {
+      const requirement = app.requirements?.[key] ?? app[key];
+      if (requirement) {
+        const knownIds = new Set((requirement.evidenceFiles || []).map((file: Record<string, any>) => file.id));
+        requirement.evidenceFiles = [...(requirement.evidenceFiles || []), ...files.filter((file) => !knownIds.has(file.id))];
+        app.requirements = { ...app.requirements, [key]: requirement };
+        app[key] = requirement;
+      }
     }
-    if (app[key] && Array.isArray(files)) {
-      app[key].evidenceFiles = [...(app[key].evidenceFiles || []), ...files];
+    app.supplementRequests = (app.supplementRequests || []).map((request: Record<string, any>) =>
+      request.status === 'pending' && (!requirementId || request.requirementId === requirementId)
+        ? { ...request, status: 'returned', returnedAt: now, returnedNotes: notes }
+        : request
+    );
+    app.cityRequirementReviews = { ...app.cityRequirementReviews };
+    for (const code of requirementId ? [requirementId] : ['TT01', 'TT02', 'TT03', 'TT04']) {
+      const review = app.cityRequirementReviews[code];
+      if (review?.judgment === 'needs_supplement') {
+        app.cityRequirementReviews[code] = { ...review, judgment: 'reviewing' };
+      }
     }
-    app.status = 'city_supplement_returned';
-    app.updatedAt = new Date().toISOString();
-
-    const actor = resolveSessionActor(req);
+    if (!app.supplementRequests.some((request: Record<string, any>) => request.status === 'pending')) {
+      app.status = 'city_supplement_returned';
+    }
+    app.updatedAt = now;
+    await persistPortalProgramApplication('collective', original, app);
     appendPortalAuditLog({
       track: 'COLLECTIVE',
       applicationId: app.id,
@@ -553,64 +506,67 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       actorId: actor.id,
       actorName: actor.name,
       actorRole: actor.role,
-      details: `Nộp bổ sung cho tiêu chuẩn ${requirementId}: ${notes || ''}`,
+      details: notes || 'Đã gửi bổ sung đến Thành phố.',
     });
 
     res.status(200).json({ success: true, data: app });
-  });
+  }));
 
   router.post(
     '/collective/applications/:id/review/complete',
     requireAllowedRoles('CITY_OFFICER', 'CITY_MANAGER', 'ADMIN'),
-    (req: Request, res: Response): void => {
-      const app = portalState.collectiveApplications.find((c) => c.id === req.params.id);
-      if (!app) {
-        res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-        return;
+    portalProgramHandler(async (req, res) => {
+      requireProgramActor(req);
+      const original = await requirePortalProgramApplication('collective', req.params.id);
+      if (!isProgramCityEligible('collective', original)) {
+        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
       }
+      const app = structuredClone(original);
       const { summaryNote } = (req.body || {}) as { summaryNote?: string };
       app.status = 'city_review_completed';
       app.reviewSummaryNote = summaryNote || '';
       app.updatedAt = new Date().toISOString();
-      savePortalStateToDisk();
+      await persistPortalProgramApplication('collective', original, app);
 
       res.status(200).json({
         success: true,
         message: 'Đã hoàn tất thẩm định hồ sơ tập thể và chuyển Hội đồng xét chọn.',
         data: app,
       });
-    }
+    })
   );
 
   router.post(
     '/collective/applications/:id/review/reopen',
     requireAllowedRoles('CITY_OFFICER', 'CITY_MANAGER', 'ADMIN'),
-    (req: Request, res: Response): void => {
-      const app = portalState.collectiveApplications.find((c) => c.id === req.params.id);
-      if (!app) {
-        res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-        return;
+    portalProgramHandler(async (req, res) => {
+      requireProgramActor(req);
+      const original = await requirePortalProgramApplication('collective', req.params.id);
+      if (!isProgramCityEligible('collective', original)) {
+        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
       }
+      const app = structuredClone(original);
       app.status = 'city_in_review';
       app.updatedAt = new Date().toISOString();
-      savePortalStateToDisk();
+      await persistPortalProgramApplication('collective', original, app);
       res.status(200).json({
         success: true,
         message: 'Đã mở lại thẩm định hồ sơ tập thể.',
         data: app,
       });
-    }
+    })
   );
 
   router.post(
     '/collective/applications/:id/committee/decision',
     requireAllowedRoles('CITY_COMMITTEE'),
-    (req: Request, res: Response): void => {
-      const app = portalState.collectiveApplications.find((c) => c.id === req.params.id);
-      if (!app) {
-        res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-        return;
+    portalProgramHandler(async (req, res) => {
+      requireProgramActor(req);
+      const original = await requirePortalProgramApplication('collective', req.params.id);
+      if (!isProgramCityEligible('collective', original)) {
+        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
       }
+      const app = structuredClone(original);
       const { outcome, notes } = (req.body || {}) as { outcome?: string; notes?: string };
       if (outcome !== 'recognized' && outcome !== 'not_recognized') {
         res.status(400).json({
@@ -629,6 +585,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         decidedBy: actor.name,
       };
       app.updatedAt = new Date().toISOString();
+      await persistPortalProgramApplication('collective', original, app);
 
       appendPortalAuditLog({
         track: 'COLLECTIVE',
@@ -645,18 +602,19 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         message: 'Đã ghi nhận quyết định Hội đồng cho hồ sơ tập thể.',
         data: app,
       });
-    }
+    })
   );
 
   router.post(
     '/collective/applications/:id/committee/publish',
     requireAllowedRoles('CITY_COMMITTEE'),
-    (req: Request, res: Response): void => {
-      const app = portalState.collectiveApplications.find((c) => c.id === req.params.id);
-      if (!app) {
-        res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-        return;
+    portalProgramHandler(async (req, res) => {
+      requireProgramActor(req);
+      const original = await requirePortalProgramApplication('collective', req.params.id);
+      if (!isProgramCityEligible('collective', original)) {
+        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
       }
+      const app = structuredClone(original);
       const { decisionNumber, decisionDate } = (req.body || {}) as {
         decisionNumber?: string;
         decisionDate?: string;
@@ -672,6 +630,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         publishedBy: actor.name,
       };
       app.updatedAt = new Date().toISOString();
+      await persistPortalProgramApplication('collective', original, app);
 
       appendPortalAuditLog({
         track: 'COLLECTIVE',
@@ -688,33 +647,34 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         message: 'Đã công bố kết quả chính thức cho tập thể.',
         data: app,
       });
-    }
+    })
   );
 
   router.post(
     '/collective/applications/:id/committee/reopen',
     requireAllowedRoles('CITY_COMMITTEE'),
-    (req: Request, res: Response): void => {
-      const app = portalState.collectiveApplications.find((c) => c.id === req.params.id);
-      if (!app) {
-        res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ tập thể' });
-        return;
+    portalProgramHandler(async (req, res) => {
+      requireProgramActor(req);
+      const original = await requirePortalProgramApplication('collective', req.params.id);
+      if (!isProgramCityEligible('collective', original)) {
+        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
       }
+      const app = structuredClone(original);
       app.status = 'city_review_completed';
       app.updatedAt = new Date().toISOString();
-      savePortalStateToDisk();
+      await persistPortalProgramApplication('collective', original, app);
       res.status(200).json({
         success: true,
         message: 'Đã mở lại kết luận Hội đồng cho hồ sơ tập thể.',
         data: app,
       });
-    }
+    })
   );
 
   // =========================================================================
   // 4. EVIDENCE UPLOAD / RETRIEVAL & AUDIT LOGS
   // =========================================================================
-  router.post('/evidence/upload', async (req: Request, res: Response): Promise<void> => {
+  router.post('/evidence/upload', portalProgramHandler(async (req, res) => {
     const {
       id: clientEvidenceId,
       ownerTrack,
@@ -730,7 +690,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       remoteEvidenceId,
     } = (req.body || {}) as {
       id?: string;
-      ownerTrack?: 'INDIVIDUAL' | 'COLLECTIVE';
+      ownerTrack?: StoredEvidenceRecord['ownerTrack'];
       applicationId?: string;
       requirementOrCriterionId?: string;
       fileName?: string;
@@ -750,6 +710,23 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         error: 'Thiếu thông tin hồ sơ, tiêu chí hoặc tên tệp minh chứng.',
       });
       return;
+    }
+
+    const program = await resolveProgramEvidenceApplication(applicationId, ownerTrack);
+    if (program) {
+      assertProgramOwner(requireProgramActor(req), program.app);
+      const code = requirementOrCriterionId.toUpperCase();
+      const validCodes = program.track === 'collective' ? ['TT01', 'TT02', 'TT03', 'TT04'] : ['WB01', 'WB02', 'WB03'];
+      if (!validCodes.includes(code)) throw ApiError.badRequest('Mã tiêu chuẩn minh chứng không hợp lệ.');
+      if (!canEditProgramDeclarations(program.app, code)) {
+        throw ApiError.conflict('Minh chứng đã khóa hoặc không thuộc yêu cầu bổ sung.');
+      }
+      if (!(typeof base64Content === 'string' && base64Content.trim()) &&
+          !(typeof clientR2ObjectKey === 'string' && clientR2ObjectKey.trim())) {
+        throw ApiError.badRequest('Thiếu nội dung tệp minh chứng.');
+      }
+    } else if (ownerTrack !== 'INDIVIDUAL') {
+      throw ApiError.notFound('hồ sơ chứa minh chứng');
     }
 
     const ext = (fileName.split('.').pop() || fileType || 'pdf')
@@ -783,7 +760,15 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         ? clientEvidenceId.trim()
         : `ev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-    const normalizedTrack = ownerTrack === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'COLLECTIVE';
+    const normalizedTrack = program?.track === 'white-bird' ? 'WHITE_BIRD' : program ? 'COLLECTIVE' : 'INDIVIDUAL';
+    const priorEvidence = portalState.evidenceIndex.get(evidenceId)
+      ?? (await hydrateEvidenceRecordFromNeonDb(evidenceId));
+    if (priorEvidence && (
+      priorEvidence.applicationId !== applicationId ||
+      priorEvidence.requirementOrCriterionId.toLowerCase() !== requirementOrCriterionId.toLowerCase()
+    )) {
+      throw ApiError.conflict('Mã minh chứng đã được liên kết với hồ sơ hoặc tiêu chuẩn khác.');
+    }
     let resolvedR2ObjectKey =
       typeof clientR2ObjectKey === 'string' && clientR2ObjectKey.trim()
         ? clientR2ObjectKey.trim()
@@ -793,7 +778,26 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         ? clientR2Bucket.trim()
         : undefined;
 
-    // If client uploaded base64Content directly without a pre-uploaded R2 objectKey, push directly to Cloudflare R2 when configured
+    if (resolvedR2ObjectKey && !base64Content) {
+      if (!isNeonDbSyncEnabled()) throw ApiError.badRequest('Cần tải trực tiếp nội dung tệp minh chứng.');
+      if (!remoteEvidenceId) throw ApiError.badRequest('Thiếu mã tệp đã xác nhận.');
+      const { dbManager } = await import('../../shared/database/prismaClient');
+      const prisma = await dbManager.getClient();
+      const linked = await prisma.evidenceObject.findFirst({
+        where: {
+          id: remoteEvidenceId, ownerUserId: requireProgramActor(req).id, objectKey: resolvedR2ObjectKey,
+          ...(program ? { collectiveAppId: applicationId } : { individualAppId: applicationId }),
+          isFinalized: true, deletedAt: null,
+        },
+        select: { bucketName: true },
+      });
+      if (!linked) throw ApiError.forbidden('Tệp lưu trữ không thuộc hồ sơ.');
+      resolvedR2Bucket = linked.bucketName;
+    }
+    if (base64Content) {
+      resolvedR2ObjectKey = undefined;
+      resolvedR2Bucket = undefined;
+    }
     if (!resolvedR2ObjectKey && base64Content && r2StorageClient.isConfigured() && isNeonDbSyncEnabled()) {
       try {
         const cleanBase64 = base64Content.includes(',')
@@ -819,11 +823,12 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     }
 
     const publicTestPath = path.resolve(process.cwd(), 'public/minhchung_test', path.basename(fileName));
-    const resolvedViewUrl =
+    const portalEvidenceUrl = `/api/v2/portal/evidence/${encodeURIComponent(evidenceId)}`;
+    const resolvedViewUrl = program ? portalEvidenceUrl :
       fileUrl ||
       (fs.existsSync(publicTestPath)
         ? `/minhchung_test/${encodeURIComponent(path.basename(fileName))}`
-        : `/api/v2/portal/evidence/${encodeURIComponent(evidenceId)}`);
+        : portalEvidenceUrl);
 
     const metadataRecord: StoredEvidenceRecord = {
       id: evidenceId,
@@ -844,11 +849,11 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     const onlineDbMode = isNeonDbSyncEnabled();
     if (onlineDbMode) {
       // Never store base64Content in Node.js RAM in online mode
-      portalState.evidenceIndex.set(evidenceId, metadataRecord);
       const dbRecord: StoredEvidenceRecord = resolvedR2ObjectKey
         ? metadataRecord
         : { ...metadataRecord, base64Content };
-      await persistEvidenceRecordToNeonDb(dbRecord);
+      await persistEvidenceRecordToNeonDb(dbRecord, Boolean(program));
+      portalState.evidenceIndex.set(evidenceId, metadataRecord);
     } else {
       portalState.evidenceIndex.set(evidenceId, {
         ...metadataRecord,
@@ -856,43 +861,29 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       });
     }
 
-    if (metadataRecord.ownerTrack === 'COLLECTIVE') {
-      const colApp = portalState.collectiveApplications.find((c) => c.id === applicationId);
-      const reqKey = requirementOrCriterionId.toLowerCase() as 'tt01' | 'tt02' | 'tt03' | 'tt04';
-      if (colApp && colApp.requirements?.[reqKey]) {
-        colApp.requirements[reqKey].evidenceFiles = [
-          ...(colApp.requirements[reqKey].evidenceFiles || []),
-          {
-            id: metadataRecord.id,
-            name: metadataRecord.name,
-            fileType: metadataRecord.fileType,
-            size: metadataRecord.size,
-            uploadedAt: metadataRecord.uploadedAt,
-            status: metadataRecord.status,
-            url: metadataRecord.url,
-          },
-        ];
+    if (program) {
+      const original = await requirePortalProgramApplication(program.track, applicationId);
+      const key = requirementOrCriterionId.toLowerCase();
+      const declaration = original.requirements?.[key] ?? original[key];
+      if (!canEditProgramDeclarations(original, key)) {
+        throw ApiError.conflict('Minh chứng đã khóa hoặc không thuộc yêu cầu bổ sung.');
       }
-
-      const wbApp = portalState.whiteBirdApplications.find((w) => w.id === applicationId);
-      const wbReqKey = requirementOrCriterionId.toLowerCase() as 'wb01' | 'wb02' | 'wb03';
-      if (wbApp && wbApp.requirements?.[wbReqKey]) {
-        const existing = Array.isArray(wbApp.requirements[wbReqKey].evidenceFiles)
-          ? wbApp.requirements[wbReqKey].evidenceFiles
-          : [];
-        if (!existing.some((f: Record<string, any>) => f.id === metadataRecord.id)) {
-          wbApp.requirements[wbReqKey].evidenceFiles = [
-            ...existing,
-            {
-              id: metadataRecord.id,
-              name: metadataRecord.name,
-              fileType: metadataRecord.fileType,
-              size: metadataRecord.size,
-              uploadedAt: metadataRecord.uploadedAt,
-              status: 'ready',
-              url: metadataRecord.url,
-            },
-          ];
+      if (declaration) {
+        const evidenceFiles = Array.isArray(declaration.evidenceFiles) ? declaration.evidenceFiles : [];
+        if (!evidenceFiles.some((file: Record<string, any>) => file.id === metadataRecord.id)) {
+          const saved = {
+            ...declaration,
+            evidenceFiles: [...evidenceFiles, {
+              id: metadataRecord.id, name: metadataRecord.name, fileType: metadataRecord.fileType,
+              size: metadataRecord.size, uploadedAt: metadataRecord.uploadedAt,
+              status: program.track === 'white-bird' ? 'ready' : metadataRecord.status, url: metadataRecord.url,
+            }],
+          };
+          await persistPortalProgramApplication(program.track, original, {
+            ...original,
+            ...(program.track === 'collective' ? { [key]: saved } : {}),
+            requirements: { ...original.requirements, [key]: saved },
+          });
         }
       }
     }
@@ -911,7 +902,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
 
     // Trigger background OpenAI OCR immediately upon student upload so detailed fields are extracted before review
     const studentApp = portalState.studentApplications[applicationId] as Record<string, any> | undefined;
-    void extractEvidenceWithOpenAI({
+    if (!isTestRuntime()) void extractEvidenceWithOpenAI({
       evidenceId,
       fileName,
       mimeType: EXT_TO_MIME[ext] || 'application/pdf',
@@ -930,9 +921,9 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       success: true,
       data: onlineDbMode ? metadataRecord : portalState.evidenceIndex.get(evidenceId)!,
     });
-  });
+  }));
 
-  router.get('/evidence/:id', async (req: Request, res: Response): Promise<void> => {
+  router.get('/evidence/:id', portalProgramHandler(async (req, res) => {
     const targetId = req.params.id;
     let record = portalState.evidenceIndex.get(targetId);
     if (!record) {
@@ -950,18 +941,20 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       }
     }
     // Fallback to authoritative EvidenceObject table in Neon PostgreSQL (for direct 3-step R2 uploads & portrait photos)
-    if ((!record || !record.r2ObjectKey) && isNeonDbSyncEnabled()) {
+    if ((!record || (!record.r2ObjectKey && record.remoteEvidenceId)) && isNeonDbSyncEnabled()) {
       try {
         const { dbManager } = await import('../../shared/database/prismaClient');
         const prisma = await dbManager.getClient();
         const evObj = await prisma.evidenceObject.findFirst({
           where: {
             deletedAt: null,
-            OR: [
-              { id: targetId },
-              { objectKey: targetId },
-              { originalFileName: targetId },
-            ],
+            ...(record ? {
+              id: record.remoteEvidenceId,
+              ...(record.ownerTrack === 'INDIVIDUAL'
+                ? { individualAppId: record.applicationId } : { collectiveAppId: record.applicationId }),
+            } : {
+              OR: [{ id: targetId }, { objectKey: targetId }, { originalFileName: targetId }],
+            }),
           },
           orderBy: { uploadedAt: 'desc' },
         });
@@ -969,7 +962,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
           const sizeKb = Math.max(1, Math.round(Number(evObj.sizeBytes) / 1024));
           record = {
             id: record?.id || evObj.id,
-            ownerTrack: evObj.track,
+            ownerTrack: record?.ownerTrack ?? evObj.track,
             applicationId: evObj.individualAppId || evObj.collectiveAppId || '',
             requirementOrCriterionId: record?.requirementOrCriterionId || 'general',
             name: evObj.originalFileName,
@@ -997,6 +990,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       return;
     }
 
+    await assertProgramEvidenceAccess(req, record);
     const fetchDest = String(req.headers['sec-fetch-dest'] || '').toLowerCase();
     const isDirectMediaNavigation =
       req.query.raw === '1' ||
@@ -1043,13 +1037,16 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     }
 
     res.status(200).json({ success: true, data: record });
-  });
+  }));
 
-  router.delete('/evidence/:id', (req: Request, res: Response): void => {
+  router.delete('/evidence/:id', portalProgramHandler(async (req, res) => {
     const { id } = req.params;
-    const ownerTrack = (req.query.ownerTrack as string) || 'COLLECTIVE';
-    const applicationId = req.query.applicationId as string | undefined;
-    const existing = portalState.evidenceIndex.get(id);
+    const existing = portalState.evidenceIndex.get(id) ?? await hydrateEvidenceRecordFromNeonDb(id);
+    if (!existing) {
+      res.json({ success: true });
+      return;
+    }
+    await assertProgramEvidenceAccess(req, existing, true);
     if (existing?.r2ObjectKey && r2StorageClient.isConfigured() && isNeonDbSyncEnabled()) {
       void r2StorageClient.deleteObject(existing.r2ObjectKey).catch(() => {});
     }
@@ -1059,8 +1056,8 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
 
     const actor = resolveSessionActor(req);
     appendPortalAuditLog({
-      track: ownerTrack === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'COLLECTIVE',
-      applicationId,
+      track: existing.ownerTrack,
+      applicationId: existing.applicationId,
       action: 'DELETE_EVIDENCE_FILE',
       actorId: actor.id,
       actorName: actor.name,
@@ -1069,22 +1066,38 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     });
 
     res.status(200).json({ success: true });
-  });
+  }));
 
-  router.get('/audit-logs', (req: Request, res: Response): void => {
+  router.get('/audit-logs', portalProgramHandler(async (req, res) => {
     const applicationId = req.query.applicationId as string | undefined;
     const track = req.query.track as string | undefined;
-
-    const filtered = portalState.auditLogs.filter((entry) => {
+    const actor = resolveSessionActor(req);
+    const entries = portalState.auditLogs.filter((entry) => {
       if (applicationId && entry.applicationId !== applicationId) return false;
       if (track && entry.track !== track) return false;
       return true;
     });
+    const needsProgramScope = entries.some((entry) => entry.track === 'COLLECTIVE' || entry.track === 'WHITE_BIRD');
+    const visibleProgramIds = new Set<string>();
+    if (needsProgramScope && actor.authenticated) {
+      for (const programTrack of ['collective', 'white-bird'] as const) {
+        const applications = applicationId
+          ? [await findPortalProgramApplication(programTrack, applicationId)]
+          : await listPortalProgramApplications(programTrack);
+        for (const application of applications) {
+          if (application && canReadProgram(programTrack, actor, application)) visibleProgramIds.add(application.id);
+        }
+      }
+    }
+    const filtered = entries.filter((entry) =>
+      (entry.track !== 'COLLECTIVE' && entry.track !== 'WHITE_BIRD') ||
+      Boolean(entry.applicationId && visibleProgramIds.has(entry.applicationId))
+    );
 
     res.status(200).json({
       success: true,
       count: filtered.length,
       data: filtered,
     });
-  });
+  }));
 }

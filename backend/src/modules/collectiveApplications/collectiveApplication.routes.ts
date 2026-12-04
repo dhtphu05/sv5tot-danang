@@ -24,6 +24,8 @@ export function createCollectiveApplicationRouter(
     controller.startOrResumeDraft
   );
 
+  router.get('/school-review', requireRole('SCHOOL_OFFICER'), controller.listSchoolApplications);
+  router.get('/city-review', requireRole('CITY_MANAGER', 'CITY_OFFICER', 'CITY_COMMITTEE', 'ADMIN'), controller.listCityApplications);
   router.get('/:id', controller.getDetail);
 
   router.patch(
@@ -84,7 +86,10 @@ export function createCollectiveApplicationRouter(
     controller.batchImportRoster
   );
 
-  // Direct Submission to City (Bypasses School preliminary stage)
+  router.post('/:id/submit-to-school', requireRole('COLLECTIVE_PREPARER', 'ADMIN'), controller.submitToSchool);
+  router.post('/:id/school-review', requireRole('SCHOOL_OFFICER', 'COLLECTIVE_PREPARER', 'ADMIN'), controller.updateSchoolReview);
+
+  // The legacy endpoint returns the rule change to clients still calling it.
   router.post(
     '/:id/submit-to-city',
     requireRole('COLLECTIVE_PREPARER', 'ADMIN'),

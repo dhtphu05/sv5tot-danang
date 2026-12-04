@@ -2,7 +2,11 @@
  * 5TOT Đà Nẵng — Fake City Workflow Repository (Test-Only Fake)
  */
 
-import type { ICityWorkflowRepository, CityIntakeFilter } from '../../src/modules/cityWorkflow/cityWorkflow.repository';
+import {
+  assertCompleteCollectiveEvaluation,
+  type ICityWorkflowRepository,
+  type CityIntakeFilter,
+} from '../../src/modules/cityWorkflow/cityWorkflow.repository';
 import type {
   CityIntakeQueueItemDto,
   CityOfficerWorkloadDto,
@@ -170,6 +174,10 @@ export class FakeCityWorkflowRepository implements ICityWorkflowRepository {
         'VERSION_CONFLICT'
       );
     }
+    const evaluatedCodes = [...this.collectiveJudgments.values()]
+      .filter((judgment) => judgment.collectiveApplicationId === applicationId && judgment.judgmentStatus !== 'NOT_REVIEWED')
+      .map((judgment) => judgment.requirementCode);
+    assertCompleteCollectiveEvaluation(evaluatedCodes);
     this.completedApps.add(applicationId);
     this.appVersions.set(applicationId, currentVer + 1);
   }

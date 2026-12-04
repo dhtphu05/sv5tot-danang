@@ -63,6 +63,7 @@ import { CollectiveEvidenceReviewModal } from './collective/CollectiveEvidenceRe
 import { CollectiveCompleteReviewDialog } from './collective/CollectiveCompleteReviewDialog';
 import { CollectiveAuditHistoryModal } from './collective/CollectiveAuditHistoryModal';
 import { ApplicationEvidence } from '../../../demo/fixtures/studentApplication';
+import { ProgramForwardingDocumentButton } from './ProgramForwardingDocumentButton';
 
 export interface CollectiveOfficerReviewWorkspaceProps {
   application: CollectiveApplication;
@@ -596,15 +597,20 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
             );
           })}
 
-          {/* Institutional Direct Submission Notice Box */}
+          {/* City review context */}
           <div className="mt-auto p-4 bg-white border border-[#DCE7EE] rounded-[12px] text-[12px] space-y-1.5 shadow-2xs">
             <div className="font-bold text-[#172A3A] flex items-center gap-1.5">
               <Building2 size={14} className="text-[#0D78AE]" />
-              <span>Thẩm định trực tiếp cấp Thành phố Đà Nẵng</span>
+              <span>Thẩm định cấp Thành phố Đà Nẵng</span>
             </div>
             <div className="text-[#607483] leading-relaxed text-[11.5px]">
-              Tập thể nộp thẳng lên Hội Sinh viên Việt Nam Thành phố Đà Nẵng. Không qua khâu sơ tuyển hay chuyển tiếp của Trường. Cán bộ thẩm định độc lập cả 04 tiêu chuẩn.
+              {app.schoolReview?.forwardingBatchId
+                ? `Đơn vị ${app.schoolReviewUnitName} đã chuyển hồ sơ sau sơ tuyển. Cán bộ Thành phố thẩm định độc lập cả 04 tiêu chuẩn.`
+                : 'Cán bộ Thành phố thẩm định độc lập cả 04 tiêu chuẩn của hồ sơ đã tiếp nhận.'}
             </div>
+            {app.schoolReview?.forwardingBatchId && (
+              <ProgramForwardingDocumentButton batchId={app.schoolReview.forwardingBatchId} />
+            )}
           </div>
         </div>
 

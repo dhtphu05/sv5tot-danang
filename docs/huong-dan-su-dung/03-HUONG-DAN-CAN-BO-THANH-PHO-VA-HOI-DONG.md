@@ -109,7 +109,7 @@
 
 ## SLIDE 10 — THẨM ĐỊNH HỒ SƠ TẬP THỂ
 
-1. **Mở Hồ sơ tập thể** trên thanh điều hướng.
+1. **Mở Hồ sơ tập thể** trên thanh điều hướng để xem hồ sơ đơn vị đã chuyển và hồ sơ Thành phố đã tiếp nhận trước đó.
 2. **Kiểm tra bốn tiêu chuẩn `TT01–TT04`** `①`:
    - `TT01`: Danh hiệu thi đua / Khen thưởng tập thể.
    - `TT02`: Tỷ lệ sinh viên tham gia phong trào Sinh viên 5 tốt.
@@ -119,6 +119,8 @@
 
 ![Thẩm định hồ sơ Tập thể Sinh viên 5 tốt theo TT01–TT04](./images/g3_s10_ho_so_tap_the.png)
 *Thẩm định hồ sơ Tập thể Sinh viên 5 tốt theo TT01–TT04.*
+
+Với **Giải thưởng 9/1**, mở mục tương ứng để thẩm định các hồ sơ đơn vị đã chuyển. Hồ sơ cần làm rõ trong bước thẩm định này được gửi yêu cầu bổ sung từ cấp Thành phố.
 
 ---
 

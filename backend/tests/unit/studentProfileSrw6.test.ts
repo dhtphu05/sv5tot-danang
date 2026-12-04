@@ -173,7 +173,8 @@ describe('SRW-6: Student Personal Information Profile & Safe Application Snapsho
     );
   });
 
-  it('P0-5: Application submission captures immutable snapshot of 13 personal info fields', async () => {
+  it('P0-5: Application submission captures immutable snapshot of 13 personal info fields', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-20T00:00:00Z') });
     // 1. Setup profile with complete data
     await identityService.updateProfile(mockStudentActor.userId, {
       fullName: 'Nguyễn Minh Anh',

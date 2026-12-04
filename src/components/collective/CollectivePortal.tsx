@@ -41,7 +41,9 @@ import {
   CollectiveType,
   COLLECTIVE_REQUIREMENTS_META,
   COLLECTIVE_TYPE_LABELS,
+  COLLECTIVE_STATUS_LABELS,
 } from '../../staff/collectiveTypes';
+import { PROGRAM_SCHOOL_REVIEW_LABELS } from '../../entities/application/programSchoolReview';
 import { SchoolReviewUnitId } from '../../staff/schoolReviewTypes';
 import { CollectiveWorkspace } from './CollectiveWorkspace';
 import { CollectiveResultModal } from './CollectiveResultModal';
@@ -175,17 +177,17 @@ export const CollectivePortal: React.FC<CollectivePortalProps> = ({
       if (!selectedAppId || !myApps.some((a) => a.id === selectedAppId)) {
         setSelectedAppId(myApps[0].id);
       }
-    } else if (selectedAppId && !allApps.some((a) => a.id === selectedAppId)) {
+    } else if (selectedAppId) {
       setSelectedAppId('');
     }
-  }, [myApps, allApps, initialAppId, selectedAppId]);
+  }, [myApps, initialAppId, selectedAppId]);
 
   const currentApp: CollectiveApplication | undefined = useMemo(() => {
     if (selectedAppId) {
-      return myApps.find((a) => a.id === selectedAppId) || allApps.find((a) => a.id === selectedAppId);
+      return myApps.find((a) => a.id === selectedAppId) || myApps[0];
     }
     return myApps[0];
-  }, [myApps, allApps, selectedAppId]);
+  }, [myApps, selectedAppId]);
 
   const tt01 = currentApp?.tt01 || {
     isRecognizedSchoolLevel: false,
@@ -254,7 +256,7 @@ export const CollectivePortal: React.FC<CollectivePortalProps> = ({
       id: 'supplements',
       label: 'Yêu cầu bổ sung',
       icon: <Clock size={15} />,
-      badge: pendingSupplement ? 1 : 0,
+      badge: pendingSupplement || currentApp?.schoolReview?.status === 'supplement_requested' || status === 'returned_for_correction' ? 1 : 0,
       badgeColor: 'bg-[#D97706]/15 text-[#D97706]',
     },
     {
@@ -401,8 +403,7 @@ export const CollectivePortal: React.FC<CollectivePortalProps> = ({
               Quy trình khởi tạo và nộp hồ sơ Tập thể:
             </span>
             <p>
-              Sau khi nhấn <strong>“Khởi tạo hồ sơ Tập thể SV5T”</strong>, bạn kê khai đầy đủ 04 tiêu chuẩn, danh sách thành viên và minh chứng kèm theo, sau đó nộp trực tiếp lên{' '}
-              <strong>Hội Sinh viên Việt Nam Thành phố Đà Nẵng</strong> để thẩm định và xét chọn.
+              Sau khi kê khai 04 tiêu chuẩn, danh sách thành viên và minh chứng, nộp hồ sơ đến đơn vị sơ tuyển trong thời gian nhận hồ sơ T04. Đơn vị chuyển hồ sơ được đề xuất lên Thành phố.
             </p>
           </div>
         </div>
@@ -665,7 +666,9 @@ export const CollectivePortal: React.FC<CollectivePortalProps> = ({
               </div>
               <p className="text-[12.5px] text-[#607483] leading-relaxed">
                 Hồ sơ {currentApp.collectiveName} hiện đang ở trạng thái:{' '}
-                <strong className="text-[#172A3A]">{currentApp.status}</strong>. Mọi yêu cầu điều chỉnh hoặc quyết định công nhận sẽ được thông báo trực tiếp tại đây.
+                <strong className="text-[#172A3A]">{currentApp.status === 'school_review' && currentApp.schoolReview
+                  ? PROGRAM_SCHOOL_REVIEW_LABELS[currentApp.schoolReview.status]
+                  : COLLECTIVE_STATUS_LABELS[currentApp.status] || 'Đang xử lý'}</strong>. Mọi yêu cầu điều chỉnh hoặc quyết định công nhận sẽ được thông báo tại đây.
               </p>
             </div>
           </div>

@@ -46,7 +46,7 @@ export const SelectionCyclePanel: React.FC = () => {
               04/12/2026 – 10/12/2026
             </div>
             <div className="text-[13px] text-[#526B7E] mt-0.5">
-              Nộp & rà soát tại cấp Trường / Đơn vị
+              Cá nhân, Tập thể và 9/1 nộp về đơn vị sơ tuyển
             </div>
           </div>
         </div>

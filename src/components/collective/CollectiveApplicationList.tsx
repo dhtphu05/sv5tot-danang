@@ -27,6 +27,7 @@ import {
   COLLECTIVE_TYPE_LABELS,
 } from '../../staff/collectiveTypes';
 import { Button } from '../buttons/Button';
+import { PROGRAM_SCHOOL_REVIEW_LABELS } from '../../entities/application/programSchoolReview';
 
 export interface CollectiveApplicationListProps {
   applications: CollectiveApplication[];
@@ -55,22 +56,30 @@ export const CollectiveApplicationList: React.FC<CollectiveApplicationListProps>
         statusFilter === 'all' ||
         (statusFilter === 'draft' && app.status === 'draft') ||
         (statusFilter === 'pending' &&
-          (app.status === 'submitted_for_unit_confirmation' ||
+          ((app.status === 'school_review' && app.schoolReview?.status !== 'supplement_requested' && app.schoolReview?.status !== 'not_recommended') ||
+            app.status === 'submitted_for_unit_confirmation' ||
             app.status === 'city_unassigned' ||
             app.status === 'city_assigned' ||
             app.status === 'city_in_review')) ||
-        (statusFilter === 'supplement' && app.status === 'city_supplement_pending') ||
+        (statusFilter === 'supplement' && (app.schoolReview?.status === 'supplement_requested' ||
+          app.status === 'returned_for_correction' || app.status === 'city_supplement_pending')) ||
         (statusFilter === 'completed' &&
-          (app.status === 'published' || app.status === 'finalized'));
+          (app.status === 'published' || app.status === 'finalized' || app.schoolReview?.status === 'not_recommended'));
 
       return matchSearch && matchStatus;
     });
   }, [applications, searchQuery, statusFilter]);
 
-  const getStatusBadge = (status: CollectiveApplication['status']) => {
+  const getStatusBadge = ({ status, schoolReview }: CollectiveApplication) => {
     switch (status) {
       case 'draft':
         return { label: 'Đang kê khai', style: 'text-[#0D78AE] bg-[#EAF6FC] border-[#CFE3F0]' };
+      case 'school_review':
+        return { label: schoolReview ? PROGRAM_SCHOOL_REVIEW_LABELS[schoolReview.status] : 'Đơn vị đang sơ tuyển', style: 'text-[#0369A1] bg-[#F0F9FF] border-[#BAE6FD]' };
+      case 'submitted_for_unit_confirmation':
+        return { label: 'Đã nộp · Chờ đơn vị sơ tuyển', style: 'text-[#0369A1] bg-[#F0F9FF] border-[#BAE6FD]' };
+      case 'returned_for_correction':
+        return { label: 'Đơn vị yêu cầu bổ sung', style: 'text-[#D97706] bg-[#FEF6EB] border-[#FADDB6]' };
       case 'city_unassigned':
         return { label: 'Đã nộp cấp Thành phố · Chờ phân công', style: 'text-[#16A34A] bg-[#EDF9F1] border-[#C6EED5]' };
       case 'city_assigned':
@@ -154,7 +163,7 @@ export const CollectiveApplicationList: React.FC<CollectiveApplicationListProps>
         <div className="space-y-3.5">
           {filteredApps.length > 0 ? (
             filteredApps.map((app) => {
-              const badge = getStatusBadge(app.status);
+              const badge = getStatusBadge(app);
               const partRate =
                 app.tt02.totalMembers > 0
                   ? (app.tt02.participatingCount / app.tt02.totalMembers) * 100

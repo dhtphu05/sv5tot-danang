@@ -11,6 +11,7 @@ import type { IEvidenceRepository } from './evidence.repository';
 import type { IIndividualApplicationRepository } from '../individualApplications/individualApplication.repository';
 import type { IndividualApplicationDto } from '../individualApplications/individualApplication.types';
 import type { AuthenticatedActor } from '../authorization/authorization.types';
+import type { CollectiveApplicationService } from '../collectiveApplications/collectiveApplication.service';
 import type {
   UploadIntentRequest,
   UploadIntentResponse,
@@ -33,13 +34,17 @@ export class EvidenceService {
   constructor(
     private readonly repo: IEvidenceRepository,
     private readonly applicationRepo?: IIndividualApplicationRepository,
-    private readonly storageClient: IObjectStorageClient = r2StorageClient
+    private readonly storageClient: IObjectStorageClient = r2StorageClient,
+    private readonly collectiveService?: Pick<CollectiveApplicationService, 'assertEvidenceAccess'>
   ) {}
 
   public async requestUploadIntent(
     actor: AuthenticatedActor,
     input: UploadIntentRequest
   ): Promise<UploadIntentResponse> {
+    if (input.track === 'COLLECTIVE') {
+      await this.assertCollectiveEvidenceAccess(actor, input.applicationId, true);
+    }
     if (input.sizeBytes <= 0 || input.sizeBytes > MAX_EVIDENCE_SIZE_BYTES) {
       throw ApiError.payloadTooLarge(
         'Dung lượng tệp minh chứng không hợp lệ (tối đa 100MB).',
@@ -106,6 +111,9 @@ export class EvidenceService {
     if (obj.ownerUserId !== actor.userId && actor.activeRole !== 'ADMIN') {
       throw ApiError.forbidden('Chỉ người tải lên minh chứng mới có quyền yêu cầu tải lại đối tượng này.');
     }
+    if (obj.track === 'COLLECTIVE') {
+      await this.assertCollectiveEvidenceAccess(actor, obj.collectiveAppId, true);
+    }
 
     if (obj.isFinalized) {
       throw ApiError.conflict(
@@ -163,6 +171,9 @@ export class EvidenceService {
     // Idempotent finalize: if already finalized & CLEAN, return immediately without duplicating version v1
     if (obj.isFinalized && obj.scanStatus === 'CLEAN') {
       return obj;
+    }
+    if (obj.track === 'COLLECTIVE') {
+      await this.assertCollectiveEvidenceAccess(actor, obj.collectiveAppId, true);
     }
 
     // Inspect uploaded binary directly on Cloudflare R2 when active (64-byte Range GET)
@@ -360,6 +371,9 @@ export class EvidenceService {
     if (obj.ownerUserId !== actor.userId && actor.activeRole !== 'ADMIN') {
       throw ApiError.forbidden('Chỉ người sở hữu minh chứng mới có quyền liên kết vào mục khai báo.');
     }
+    if (obj.track !== 'INDIVIDUAL') {
+      throw ApiError.forbidden('Minh chứng tập thể chỉ được liên kết với tiêu chuẩn của hồ sơ tập thể.');
+    }
 
     return this.repo.linkToIndividualDeclaration({
       evidenceObjectId,
@@ -378,16 +392,40 @@ export class EvidenceService {
     if (obj.ownerUserId !== actor.userId && actor.activeRole !== 'ADMIN') {
       throw ApiError.forbidden('Chỉ người sở hữu minh chứng mới có quyền liên kết vào tiêu chuẩn tập thể.');
     }
+    if (obj.track !== 'COLLECTIVE' || !obj.collectiveAppId) {
+      throw ApiError.forbidden('Minh chứng chưa thuộc hồ sơ tập thể.');
+    }
+    await this.assertCollectiveEvidenceAccess(actor, obj.collectiveAppId, true);
 
     return this.repo.linkToCollectiveRequirement({
       evidenceObjectId,
       collectiveRequirementId,
+      collectiveAppId: obj.collectiveAppId,
       linkedByUserId: actor.userId,
     });
   }
 
   public async unlink(actor: AuthenticatedActor, linkId: string): Promise<void> {
+    const link = await this.repo.findLinkAccess(linkId);
+    if (!link) throw ApiError.notFound('liên kết minh chứng');
+    if (link.ownerUserId !== actor.userId && actor.activeRole !== 'ADMIN') {
+      throw ApiError.forbidden('Chỉ người sở hữu minh chứng mới có quyền gỡ liên kết.');
+    }
+    if (link.collectiveAppId) {
+      await this.assertCollectiveEvidenceAccess(actor, link.collectiveAppId, true);
+    }
     await this.repo.unlink(linkId);
+  }
+
+  private async assertCollectiveEvidenceAccess(
+    actor: AuthenticatedActor,
+    applicationId: string | null | undefined,
+    editable = false
+  ): Promise<void> {
+    if (!this.collectiveService || !applicationId) {
+      throw ApiError.forbidden('Minh chứng cần thuộc một hồ sơ tập thể được phân quyền.', 'FORBIDDEN_TRACK_ACCESS');
+    }
+    await this.collectiveService.assertEvidenceAccess(actor, applicationId, editable);
   }
 
   public async listOwnerEvidence(actor: AuthenticatedActor): Promise<EvidenceObjectDto[]> {
@@ -456,6 +494,10 @@ export class EvidenceService {
     obj: EvidenceObjectDto,
     appCache?: Map<string, Promise<IndividualApplicationDto | null>>
   ): Promise<void> {
+    if (obj.track === 'COLLECTIVE') {
+      await this.assertCollectiveEvidenceAccess(actor, obj.collectiveAppId);
+      return;
+    }
     // 1. Technical ADMIN has audit and maintenance access
     if (actor.activeRole === 'ADMIN') {
       return;
@@ -468,12 +510,6 @@ export class EvidenceService {
 
     // 3. School Officer access: strictly scoped to individual applications in their authorized School Review Unit
     if (actor.activeRole === 'SCHOOL_OFFICER') {
-      if (obj.track === 'COLLECTIVE') {
-        throw ApiError.forbidden(
-          'Cán bộ cấp Trường không có thẩm quyền truy cập minh chứng của hồ sơ tập thể.',
-          'FORBIDDEN_TRACK_ACCESS'
-        );
-      }
       if (!obj.individualAppId) {
         throw ApiError.forbidden(
           'Minh chứng cá nhân chưa liên kết vào hồ sơ chỉ có thể truy cập bởi chính người sở hữu.',

@@ -1,4 +1,5 @@
 import React from 'react';
+import { ProgramSchoolReviewNotice } from '../../submission/ProgramSchoolReviewNotice';
 import { Award, FileText, Clock, Printer } from 'lucide-react';
 import { Button } from '../../buttons/Button';
 import { CollectiveApplication, COLLECTIVE_TYPE_LABELS } from '../../../staff/collectiveTypes';
@@ -138,7 +139,9 @@ export const CollectiveResultsTab: React.FC<CollectiveResultsTabProps> = ({
           </div>
         )
       ) : (
-        /* Pre-publication State (Section 37 — NO leaked internal conclusions) */
+        status === 'school_review' && currentApp.schoolReview ? (
+          <ProgramSchoolReviewNotice review={currentApp.schoolReview} unitName={currentApp.schoolReviewUnitName} />
+        ) : (
         <div className="p-8 bg-white border border-[#DCE7EE] rounded-[18px] text-center space-y-3.5 shadow-2xs">
           <div className="w-14 h-14 rounded-full bg-[#EAF6FC] border border-[#CFE3F0] flex items-center justify-center mx-auto text-[#0D78AE]">
             <Clock size={28} />
@@ -147,6 +150,8 @@ export const CollectiveResultsTab: React.FC<CollectiveResultsTabProps> = ({
             <h3 className="text-[17px] font-extrabold text-[#172A3A]">
               {status === 'finalized'
                 ? 'Đang chờ công bố kết quả chính thức'
+                : status === 'draft' ? 'Hồ sơ đang kê khai'
+                : status === 'submitted_for_unit_confirmation' || status === 'returned_for_correction' ? 'Hồ sơ đang sơ tuyển tại đơn vị'
                 : 'Hồ sơ đang trong quá trình xem xét của cấp Thành phố'}
             </h3>
             <p className="text-[13px] text-[#607483] max-w-lg mx-auto mt-1 leading-relaxed">
@@ -154,6 +159,8 @@ export const CollectiveResultsTab: React.FC<CollectiveResultsTabProps> = ({
                 ? 'Hội đồng xét chọn đã hoàn tất quy trình xem xét hồ sơ. Kết quả chính thức đang được chuẩn bị để công bố theo quyết định của Ban Thư ký Hội Sinh viên TP. Đà Nẵng.'
                 : status === 'committee_pending'
                 ? 'Hồ sơ đã hoàn tất phần thẩm định của Cán bộ và đang được trình Hội đồng xét chọn cấp Thành phố xem xét kết luận.'
+                : status === 'draft' || status === 'submitted_for_unit_confirmation' || status === 'returned_for_correction'
+                ? `Đơn vị sơ tuyển hồ sơ là ${currentApp.schoolReviewUnitName}.`
                 : 'Hồ sơ tập thể đang được xử lý theo quy trình xét chọn cấp Thành phố. Khi có quyết định chính thức, kết quả sẽ được công bố và thông báo trực tiếp đến tài khoản này.'}
             </p>
           </div>
@@ -161,6 +168,7 @@ export const CollectiveResultsTab: React.FC<CollectiveResultsTabProps> = ({
             Trạng thái hiện tại: <span className="font-semibold text-[#172A3A]">{status === 'finalized' ? 'Đã hoàn tất kết luận · Chờ công bố' : status === 'committee_pending' ? 'Hội đồng đang xem xét' : status === 'city_review_completed' ? 'Đã hoàn tất thẩm định Cán bộ' : 'Đang xử lý'}</span>
           </div>
         </div>
+        )
       )}
     </div>
   );

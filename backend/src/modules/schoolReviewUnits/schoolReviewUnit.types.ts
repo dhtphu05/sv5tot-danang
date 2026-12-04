@@ -8,10 +8,10 @@
  * - Institution vs School Review Unit separation.
  * - UDN member institutions route to `unit-udn`.
  * - Independent institutions route to their respective review units.
- * - Collective applications do NOT undergo School preliminary review.
  */
 
 export type ReviewUnitType = 'HSV_TRUONG' | 'DOAN_TRUONG' | 'BAN_THU_KY';
+export type SchoolReviewTrack = 'INDIVIDUAL' | 'COLLECTIVE' | 'WHITE_BIRD';
 
 export interface SchoolReviewUnitDto {
   id: string;
@@ -33,8 +33,7 @@ export interface SchoolReviewUnitDto {
 export type SchoolReviewUnitResolutionErrorCode =
   | 'NOT_CONFIGURED'
   | 'UNIT_SUSPENDED'
-  | 'INVALID_INSTITUTION'
-  | 'COLLECTIVE_NOT_APPLICABLE';
+  | 'INVALID_INSTITUTION';
 
 export interface SchoolReviewUnitResolutionResult {
   resolved: boolean;
@@ -81,7 +80,7 @@ export interface ReviewApplicationScopeContext {
   id?: string;
   institutionId: string;
   schoolReviewUnitId: string;
-  track?: 'INDIVIDUAL' | 'COLLECTIVE';
+  track?: SchoolReviewTrack;
 }
 
 export interface SharedUdnReviewerAuditContext {

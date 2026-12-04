@@ -32,7 +32,13 @@ import {
   formatAcademicYearLabel,
   formatShortAcademicYear,
 } from '@5tot/contracts';
-import { syncAdminActionToServer } from './adminApiService';
+import {
+  createServerSeason,
+  isRealBackendActive,
+  mapServerSeason,
+  syncAdminActionToServer,
+  updateServerSeason,
+} from './adminApiService';
 import type { AdminActionFeedback } from './useAdminControlPlane';
 
 interface UseAdminSeasonAndOperationsParams {
@@ -78,7 +84,7 @@ export function useAdminSeasonAndOperations({
   // 4. SEASONS, CENTRAL TIMELINE (T01–T07), COPY & READINESS ACTIVATION
   // ===========================================================================
   const handleCreateSeason = useCallback(
-    (
+    async (
       newSeason: Omit<
         Season,
         | 'id'
@@ -88,6 +94,7 @@ export function useAdminSeasonAndOperations({
         | 'updatedAt'
       > & { copyFromSeasonId?: string }
     ) => {
+      const saved = isRealBackendActive() ? await createServerSeason(newSeason) : undefined;
       const nowLabel = 'Vừa xong · Hôm nay';
       const shortYear = formatShortAcademicYear(newSeason.schoolYear);
       const canonicalId = buildCanonicalSeasonId(shortYear);
@@ -137,7 +144,7 @@ export function useAdminSeasonAndOperations({
       const activeInstCount = adminInstitutions.filter(
         (i) => i.status === 'active'
       ).length;
-      const created: Season = {
+      const localSeason: Season = {
         ...newSeason,
         id: adminSeasons.some((s) => s.id === canonicalId)
           ? `${canonicalId}-${Date.now()}`
@@ -154,6 +161,7 @@ export function useAdminSeasonAndOperations({
         createdAt: nowLabel,
         updatedAt: nowLabel,
       };
+      const created = saved ? mapServerSeason(saved, localSeason) : localSeason;
       setAdminSeasons((prev) => [created, ...prev]);
 
       const auditEv: AuditEvent = {
@@ -177,11 +185,6 @@ export function useAdminSeasonAndOperations({
         type: 'success',
         message: `Đã tạo mùa xét ${formatAcademicYearLabel(created.schoolYear)} ở trạng thái Bản nháp.`,
       });
-      void syncAdminActionToServer(
-        '/api/v2/admin/seasons/copy-and-prepare',
-        'POST',
-        newSeason
-      );
     },
     [
       staffUser,
@@ -196,15 +199,20 @@ export function useAdminSeasonAndOperations({
   );
 
   const handleUpdateSeason = useCallback(
-    (id: string, updates: Partial<Season>, reason?: string) => {
+    async (id: string, updates: Partial<Season>, reason?: string) => {
       const nowLabel = 'Vừa xong · Hôm nay';
       const target = adminSeasons.find((s) => s.id === id);
       if (!target) return;
+      const changed = Object.fromEntries(Object.entries(updates).filter(([key, value]) =>
+        value !== target[key as keyof Season]
+      )) as Partial<Season>;
+      const localSeason = { ...target, ...updates, updatedAt: nowLabel };
+      const updated = isRealBackendActive()
+        ? mapServerSeason(await updateServerSeason(id, changed), localSeason)
+        : localSeason;
 
       setAdminSeasons((prev) =>
-        prev.map((s) =>
-          s.id === id ? { ...s, ...updates, updatedAt: nowLabel } : s
-        )
+        prev.map((s) => s.id === id ? updated : s)
       );
 
       if (target.isCurrentActive) {
@@ -274,10 +282,6 @@ export function useAdminSeasonAndOperations({
       setAdminActionFeedback({
         type: 'success',
         message: `Đã lưu cấu hình mùa xét ${formatAcademicYearLabel(target.schoolYear)}.`,
-      });
-      void syncAdminActionToServer(`/api/v2/seasons/${id}`, 'PUT', {
-        ...updates,
-        reason,
       });
     },
     [

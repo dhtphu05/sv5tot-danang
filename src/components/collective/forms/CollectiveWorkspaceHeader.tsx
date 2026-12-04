@@ -96,10 +96,11 @@ export const CollectiveWorkspaceHeader: React.FC<CollectiveWorkspaceHeaderProps>
               >
                 <Send size={15} />
                 <span>
-                  {status === 'city_supplement_pending' ||
-                  status === 'returned_for_correction'
+                  {status === 'city_supplement_pending' || status === 'city_supplement_requested'
                     ? 'Gửi hồ sơ bổ sung lên Thành phố'
-                    : 'Nộp hồ sơ lên cấp Thành phố'}
+                    : status === 'school_review' || status === 'returned_for_correction'
+                      ? 'Gửi bổ sung đến đơn vị'
+                      : 'Nộp hồ sơ đến đơn vị'}
                 </span>
               </Button>
             </>

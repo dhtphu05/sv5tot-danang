@@ -167,7 +167,8 @@ describe('Backend V2: Individual Application Domain Service Unit Tests', () => {
     );
   });
 
-  it('prevents modifying draft once officially submitted', async () => {
+  it('prevents modifying draft once officially submitted', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-20T00:00:00Z') });
     const app = await service.startOrResumeApplication(studentDutActor);
     await service.submitApplication(studentDutActor, app.id);
 
@@ -322,7 +323,8 @@ describe('Backend V2: Individual Application Domain Service Unit Tests', () => {
   // --------------------------------------------------------------------------
   // 5. OFFICIAL SUBMISSION ORCHESTRATION & IDEMPOTENCY
   // --------------------------------------------------------------------------
-  it('officially submits application to School Preliminary Review (no premature City assignment)', async () => {
+  it('officially submits application to School Preliminary Review (no premature City assignment)', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-20T00:00:00Z') });
     const app = await service.startOrResumeApplication(studentDutActor);
 
     const submission = await service.submitApplication(studentDutActor, app.id);
@@ -348,7 +350,8 @@ describe('Backend V2: Individual Application Domain Service Unit Tests', () => {
     assert.equal(submitAudit.schoolReviewUnitId, 'unit-udn');
   });
 
-  it('submission idempotency: duplicate submit request returns existing submitted application', async () => {
+  it('submission idempotency: duplicate submit request returns existing submitted application', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-20T00:00:00Z') });
     const app = await service.startOrResumeApplication(studentDutActor);
 
     const sub1 = await service.submitApplication(studentDutActor, app.id);

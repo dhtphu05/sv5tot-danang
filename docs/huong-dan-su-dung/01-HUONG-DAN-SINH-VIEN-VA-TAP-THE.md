@@ -120,7 +120,7 @@
 
 ## 10. Nộp hồ sơ xét chọn
 
-1. **Kiểm tra điều kiện nộp cấp Thành phố** `(1)` trong hộp thoại xác nhận gửi hồ sơ.
+1. **Kiểm tra điều kiện nộp và đơn vị nhận hồ sơ** `(1)` trong hộp thoại xác nhận gửi hồ sơ.
 2. **Xác nhận thông tin đã kê khai** là trung thực, chính xác và đầy đủ minh chứng.
 3. **Nhấn Nộp hồ sơ** (`Xác nhận gửi hồ sơ`) `(2)`.
 4. **Kiểm tra thông báo nộp thành công** `(3)`: Hồ sơ chuyển sang trạng thái **Đã gửi hồ sơ / Đang được xét** và được chuyển tới đơn vị đào tạo để xét sơ tuyển.
@@ -129,7 +129,9 @@
 | :---: | :---: |
 | ![Màn hình xác nhận nộp](./images/g1_10a_xac_nhan_nop.png) | ![Trạng thái hồ sơ đã gửi](./images/g1_10b_da_nop_thanh_cong.png) |
 
-*Xác nhận và gửi hồ sơ xét chọn cấp Thành phố.*
+*Xác nhận và gửi hồ sơ về đơn vị sơ tuyển.*
+
+Hồ sơ **Tập thể Sinh viên 5 tốt** và **Giải thưởng 9/1** nộp trong T04. Đơn vị tiếp nhận theo trường ghi trên hồ sơ. Sau khi đơn vị kết luận **Đề xuất**, hồ sơ chờ chuyển cùng danh sách đề nghị. Thành phố tiếp nhận khi đơn vị chốt đợt.
 
 ---
 
@@ -145,6 +147,8 @@
 | ![Thông báo yêu cầu bổ sung](./images/g1_11a_thong_bao_bo_sung.png) | ![Màn hình bổ sung minh chứng](./images/g1_11b_man_hinh_bo_sung.png) |
 
 *Theo dõi yêu cầu bổ sung và gửi lại hồ sơ.*
+
+Hồ sơ bổ sung được gửi về cấp đã yêu cầu. Khi đơn vị kết luận **Không đề xuất**, người lập xem nội dung kết luận ngay trên hồ sơ.
 
 ---
 

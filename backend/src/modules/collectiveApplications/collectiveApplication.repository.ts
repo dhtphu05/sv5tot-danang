@@ -2,6 +2,7 @@
  * 5TOT ĐHĐN — Collective Application Repository Interface (Backend V2)
  */
 
+import { Prisma } from '@prisma/client';
 import type { PaginatedResult } from '../../shared/query/pagination';
 import type {
   CollectiveApplicationDto,
@@ -14,6 +15,18 @@ import type {
   ViolationConfirmationStatus,
 } from './collectiveApplication.types';
 
+export function collectiveAtCityWhere(status?: CollectiveWorkflowStatus): Prisma.CollectiveApplicationWhereInput {
+  return {
+    workflowStatus: { notIn: ['DRAFT', 'SCHOOL_REVIEW'], equals: status },
+    AND: [{
+      OR: [
+        { schoolReview: { equals: Prisma.AnyNull } },
+        { schoolReview: { path: ['status'], equals: 'forwarded' } },
+      ],
+    }],
+  };
+}
+
 export interface CollectiveQueueFilter {
   seasonId?: string;
   institutionId?: string;
@@ -24,12 +37,30 @@ export interface CollectiveQueueFilter {
   limit?: number;
 }
 
+export interface CollectiveApplicationAuditEvent {
+  actorUserId: string;
+  actorRole: string;
+  actorUnitId?: string;
+  action: string;
+  metadata?: Record<string, unknown>;
+}
+
 export interface ICollectiveApplicationRepository {
   findById(id: string): Promise<CollectiveApplicationDto | null>;
 
   findByUnitAndSeason(collectiveUnitId: string, seasonId: string): Promise<CollectiveApplicationDto | null>;
 
   getApplicationDetail(id: string): Promise<CollectiveApplicationDetailDto | null>;
+
+  listSchoolApplicationDetails(unitId: string, seasonId: string): Promise<CollectiveApplicationDetailDto[]>;
+
+  listCityApplicationDetails(seasonId: string): Promise<CollectiveApplicationDetailDto[]>;
+
+  findActiveCollectiveUnit(id: string): Promise<{
+    institutionId: string;
+    officialName: string;
+    collectiveType: CollectiveType;
+  } | null>;
 
   createDraft(data: {
     applicationCode: string;
@@ -46,7 +77,8 @@ export interface ICollectiveApplicationRepository {
   updateApplication(
     id: string,
     data: Partial<CollectiveApplicationDto>,
-    expectedVersion?: number
+    expectedVersion?: number,
+    auditEvent?: CollectiveApplicationAuditEvent
   ): Promise<CollectiveApplicationDto>;
 
   getRequirement(
@@ -96,12 +128,4 @@ export interface ICollectiveApplicationRepository {
 
   listCityQueue(filter: CollectiveQueueFilter): Promise<PaginatedResult<CollectiveQueueItemDto>>;
 
-  recordAuditEvent(event: {
-    actorUserId: string;
-    applicationId: string;
-    seasonId: string;
-    institutionId: string;
-    action: string;
-    metadata?: Record<string, unknown>;
-  }): Promise<void>;
 }

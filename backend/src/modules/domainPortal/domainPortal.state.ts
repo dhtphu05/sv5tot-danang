@@ -24,7 +24,7 @@ import {
 export interface PortalAuditLogRecord {
   id: string;
   timestamp: string;
-  track: 'INDIVIDUAL' | 'COLLECTIVE' | 'SYSTEM';
+  track: 'INDIVIDUAL' | 'COLLECTIVE' | 'WHITE_BIRD' | 'SYSTEM';
   applicationId?: string;
   action: string;
   actorId: string;
@@ -54,7 +54,7 @@ export interface PortalAuthSessionPayload {
 
 export interface StoredEvidenceRecord {
   id: string;
-  ownerTrack: 'INDIVIDUAL' | 'COLLECTIVE';
+  ownerTrack: 'INDIVIDUAL' | 'COLLECTIVE' | 'WHITE_BIRD';
   applicationId: string;
   requirementOrCriterionId: string;
   name: string;

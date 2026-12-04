@@ -10,6 +10,7 @@ import { formatAcademicYearLabel } from '@5tot/contracts';
 import { Season } from '../../adminTypes';
 import { Button } from '../../../components/buttons/Button';
 import { validateSeasonConfiguration } from '../../adminSelectors';
+import { validateSeasonSchedule } from '../../../features/admin-control-plane/adminApiService';
 import {
   VietnameseDateTimePicker,
   generateStandardTimelineFromStart,
@@ -29,7 +30,7 @@ export interface SeasonCreateModalProps {
       | 'createdAt'
       | 'updatedAt'
     > & { copyFromSeasonId?: string }
-  ) => void;
+  ) => void | Promise<void>;
 }
 
 export const SeasonCreateModal: React.FC<SeasonCreateModalProps> = ({
@@ -40,13 +41,14 @@ export const SeasonCreateModal: React.FC<SeasonCreateModalProps> = ({
   onCreateSeason,
 }) => {
   const [createErrors, setCreateErrors] = useState<string[]>([]);
+  const [isSaving, setIsSaving] = useState(false);
   const [createForm, setCreateForm] = useState(() => {
     const autoDates = generateStandardTimelineFromStart('01/10/2026 · 08:00');
     return {
       schoolYear: '2026–2027',
       title:
         'Đợt xét chọn Danh hiệu "Sinh viên 5 Tốt" cấp Thành phố Đà Nẵng Năm học 2026–2027',
-      copyFromSeasonId: defaultCopyFromSeasonId || 'season-2025-2026',
+      copyFromSeasonId: defaultCopyFromSeasonId,
       ...autoDates,
       criteriaVersionId: 'crit-ver-2026-2027-draft',
       criteriaVersionLabel:
@@ -87,8 +89,9 @@ export const SeasonCreateModal: React.FC<SeasonCreateModalProps> = ({
         )}
 
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
+            if (isSaving) return;
             const validation = validateSeasonConfiguration(
               {
                 schoolYear: createForm.schoolYear,
@@ -96,36 +99,29 @@ export const SeasonCreateModal: React.FC<SeasonCreateModalProps> = ({
               },
               seasons
             );
-            if (!validation.isValid) {
-              setCreateErrors(validation.errors);
+            const errors = [...validation.errors, ...validateSeasonSchedule(createForm)];
+            if (errors.length) {
+              setCreateErrors(errors);
               return;
             }
 
-            onCreateSeason({
-              schoolYear: createForm.schoolYear.trim(),
-              title: createForm.title.trim(),
-              status: 'draft',
-              isCurrentActive: false,
-              submissionStart: createForm.submissionStart,
-              submissionDeadline: createForm.submissionDeadline,
-              schoolReviewStart: createForm.schoolReviewStart,
-              schoolReviewDeadline: createForm.schoolReviewDeadline,
-              schoolForwardingDeadline: createForm.schoolForwardingDeadline,
-              collectiveSubmissionStart: createForm.collectiveSubmissionStart,
-              collectiveSubmissionDeadline:
-                createForm.collectiveSubmissionDeadline,
-              reviewStart: createForm.reviewStart,
-              reviewDeadline: createForm.reviewDeadline,
-              supplementStart: createForm.supplementStart,
-              supplementDeadline: createForm.supplementDeadline,
-              committeeDate: createForm.committeeDate,
-              publicationTargetDate: createForm.publicationTargetDate,
-              criteriaVersionId: createForm.criteriaVersionId,
-              criteriaVersionLabel: createForm.criteriaVersionLabel,
-              copyFromSeasonId: createForm.copyFromSeasonId || undefined,
-            });
             setCreateErrors([]);
-            onClose();
+            setIsSaving(true);
+            try {
+              await onCreateSeason({
+                ...createForm,
+                schoolYear: createForm.schoolYear.trim(),
+                title: createForm.title.trim(),
+                status: 'draft',
+                isCurrentActive: false,
+                copyFromSeasonId: createForm.copyFromSeasonId || undefined,
+              });
+              onClose();
+            } catch (error) {
+              setCreateErrors([error instanceof Error ? error.message : 'Không thể lưu mùa xét.']);
+            } finally {
+              setIsSaving(false);
+            }
           }}
           className="space-y-4 text-[13px]"
         >
@@ -240,6 +236,20 @@ export const SeasonCreateModal: React.FC<SeasonCreateModalProps> = ({
               showQuickShifts
             />
             <VietnameseDateTimePicker
+              stageBadge="T02 · Sơ tuyển"
+              label="Bắt đầu sơ tuyển tại đơn vị"
+              value={createForm.schoolReviewStart}
+              onChange={(val) => setCreateForm({ ...createForm, schoolReviewStart: val })}
+              showQuickShifts
+            />
+            <VietnameseDateTimePicker
+              stageBadge="T02 · Sơ tuyển"
+              label="Kết thúc sơ tuyển tại đơn vị"
+              value={createForm.schoolReviewDeadline}
+              onChange={(val) => setCreateForm({ ...createForm, schoolReviewDeadline: val })}
+              showQuickShifts
+            />
+            <VietnameseDateTimePicker
               stageBadge="T03 · Cấp Đơn vị"
               label="Hạn Đơn vị gửi danh sách lên Thành phố"
               value={createForm.schoolForwardingDeadline}
@@ -252,8 +262,15 @@ export const SeasonCreateModal: React.FC<SeasonCreateModalProps> = ({
               showQuickShifts
             />
             <VietnameseDateTimePicker
-              stageBadge="T04 · Tập thể"
-              label="Hạn nộp Tập thể trực tiếp lên Thành phố"
+              stageBadge="T04 · Tập thể và 9/1"
+              label="Mở nhận hồ sơ Tập thể và 9/1"
+              value={createForm.collectiveSubmissionStart}
+              onChange={(val) => setCreateForm({ ...createForm, collectiveSubmissionStart: val })}
+              showQuickShifts
+            />
+            <VietnameseDateTimePicker
+              stageBadge="T04 · Tập thể và 9/1"
+              label="Hạn nộp về đơn vị của Tập thể và 9/1"
               value={createForm.collectiveSubmissionDeadline}
               onChange={(val) =>
                 setCreateForm({
@@ -282,8 +299,8 @@ export const SeasonCreateModal: React.FC<SeasonCreateModalProps> = ({
             >
               Hủy
             </Button>
-            <Button variant="primary" size="sm" type="submit">
-              Lưu bản nháp mùa xét
+            <Button variant="primary" size="sm" type="submit" disabled={isSaving}>
+              {isSaving ? 'Đang lưu…' : 'Lưu bản nháp mùa xét'}
             </Button>
           </div>
         </form>

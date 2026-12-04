@@ -8,6 +8,7 @@ import {
   SaveBatchDraftSchema,
   AttachDecisionDocumentSchema,
   ConfirmBatchForwardingSchema,
+  SchoolForwardingBatchQuerySchema,
 } from './schoolForwardingBatch.schemas';
 import { asyncHandler } from '../../shared/http/asyncHandler';
 import { ApiError } from '../../shared/errors/apiError';
@@ -18,15 +19,15 @@ export class SchoolForwardingBatchController {
 
   public getBatch = asyncHandler(async (req: Request, res: Response) => {
     const actor = req.actor as AuthenticatedActor;
-    const seasonId = (req.query.seasonId as string) || 'season-2025-2026';
-    const batch = await this.batchService.getBatch(actor, seasonId);
+    const { seasonId, track } = this.parseQuery(req);
+    const batch = await this.batchService.getBatch(actor, seasonId || 'season-2025-2026', track);
     return res.status(200).json({ success: true, data: batch });
   });
 
   public getBatchSummary = asyncHandler(async (req: Request, res: Response) => {
     const actor = req.actor as AuthenticatedActor;
-    const seasonId = (req.query.seasonId as string) || 'season-2025-2026';
-    const summary = await this.batchService.getBatchSummary(actor, seasonId);
+    const { seasonId, track } = this.parseQuery(req);
+    const summary = await this.batchService.getBatchSummary(actor, seasonId || 'season-2025-2026', track);
     return res.status(200).json({ success: true, data: summary });
   });
 
@@ -61,8 +62,28 @@ export class SchoolForwardingBatchController {
   });
 
   public listIncomingBatchesForCity = asyncHandler(async (req: Request, res: Response) => {
-    const seasonId = req.query.seasonId as string | undefined;
-    const batches = await this.batchService.listIncomingBatchesForCity(seasonId);
+    const { seasonId, track } = this.parseQuery(req);
+    const batches = await this.batchService.listIncomingBatchesForCity(seasonId, track);
     return res.status(200).json({ success: true, data: batches });
   });
+
+  public readDecisionDocument = asyncHandler(async (req: Request, res: Response) => {
+    const actor = req.actor as AuthenticatedActor;
+    const document = await this.batchService.readDecisionDocument(actor, req.params.batchId);
+    res.type('application/pdf');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(document.fileName)}`);
+    return res.status(200).send(document.content);
+  });
+
+  private parseQuery(req: Request) {
+    const parsed = SchoolForwardingBatchQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      throw ApiError.badRequest('Tham số tra cứu đợt chuyển không hợp lệ.', 'INVALID_FORWARDING_BATCH_QUERY');
+    }
+    if (parsed.data.track && parsed.data.track !== 'INDIVIDUAL' && !parsed.data.seasonId) {
+      throw ApiError.badRequest('Cần chọn mùa xét của đợt chuyển.', 'SEASON_REQUIRED');
+    }
+    return parsed.data;
+  }
 }

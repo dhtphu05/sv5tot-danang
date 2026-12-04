@@ -117,7 +117,7 @@ export interface EvidenceUploadPayload {
 export interface AuditLogRecord {
   id: string;
   timestamp: string;
-  track: 'INDIVIDUAL' | 'COLLECTIVE' | 'SYSTEM';
+  track: 'INDIVIDUAL' | 'COLLECTIVE' | 'WHITE_BIRD' | 'SYSTEM';
   applicationId?: string;
   action: string;
   actorId: string;
@@ -278,7 +278,7 @@ export interface CollectiveApplicationServiceContract {
     members: StructuredMemberRecord[],
     actor?: ServiceActor
   ): Promise<CollectiveApplication>;
-  submitDirectlyToCity(
+  submitToUnit(
     id: string,
     actor: ServiceActor
   ): Promise<{

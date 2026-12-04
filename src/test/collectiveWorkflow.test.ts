@@ -11,15 +11,17 @@
  * 5. TT03 5TOT percentage calculation with exact integer comparison (>= 20%)
  * 6. TT04 No-violations declaration and verification
  * 7. Pre-submission readiness checks
- * 8. Direct City submission idempotency, status transition to city_unassigned, and audit logging
+ * 8. Unit submission, supplementation, idempotency, and audit logging
  * 9. Evidence attachment and removal
- * 10. School bypass validation in isApplicationEligibleForCityIntake
+ * 10. City intake of existing and forwarded records
  */
 
 import {
   getAllCollectiveApplications,
   getCollectiveApplicationById,
-  submitCollectiveDirectlyToCity,
+  submitCollectiveToUnit,
+  cacheCollectiveApplication,
+  updateCollectiveRequirement,
   addCollectiveEvidence,
   removeCollectiveEvidence,
   isUserAuthorizedForCollective,
@@ -34,6 +36,7 @@ import {
   recordCommitteeDecision,
   publishCollectiveResult,
 } from '../staff/collectiveStore';
+import { isCollectiveCityEligible } from '../staff/programCityEligibility';
 import { isApplicationEligibleForCityIntake } from '../staff/schoolReviewTypes';
 import {
   saveEvidenceFile,
@@ -125,25 +128,25 @@ assert(
   'Evidence must be removed from TT01'
 );
 
-// Test 7: Direct City Submission
-console.log('Test 7: Direct City Submission without school forwarding dependency...');
-const submitRes = submitCollectiveDirectlyToCity(app.id, {
+// Test 7: Unit submission
+console.log('Test 7: Unit submission...');
+const submitRes = submitCollectiveToUnit(app.id, {
   name: 'Nguyễn Thị Mai',
   role: 'Người lập hồ sơ tập thể',
 });
-assert(submitRes.success === true, 'Submit to City must succeed');
+assert(submitRes.success === true, 'Submission to the owning unit must succeed');
 const submittedApp = getCollectiveApplicationById(app.id)!;
 assert(
-  submittedApp.status === 'city_unassigned',
-  'Status after submission must be city_unassigned'
+  submittedApp.status === 'school_review' && submittedApp.schoolReview?.status === 'pending',
+  'The submission must await unit review'
 );
 assert(
   submittedApp.submissionRevisionNumber !== undefined && submittedApp.submissionRevisionNumber >= 1,
   'Submission revision number must be at least 1'
 );
 assert(
-  submittedApp.submittedDirectlyToCityAt !== undefined,
-  'submittedDirectlyToCityAt must be set'
+  submittedApp.schoolReview?.unitId === 'unit-udn' && !isCollectiveCityEligible(submittedApp),
+  'The submitted app belongs to its reviewing unit before City intake'
 );
 
 // Test 8: Lock Enforcement Check after Submission
@@ -153,16 +156,32 @@ addCollectiveEvidence(app.id, 'TT01', testEvidence);
 const lockedApp = getCollectiveApplicationById(app.id)!;
 assert(
   !lockedApp.tt01.evidenceFiles.some((f) => f.id === 'ev-test-1'),
-  'Locked application must reject new evidence when status is city_unassigned'
+  'Locked application must reject new evidence during unit review'
 );
 
 // Test 9: Idempotent Submission Check
-console.log('Test 9: Idempotency of direct City submission...');
-const secondSubmit = submitCollectiveDirectlyToCity(app.id, {
+console.log('Test 9: Unit submission idempotency and corrections...');
+const secondSubmit = submitCollectiveToUnit(app.id, {
   name: 'Nguyễn Thị Mai',
   role: 'Người lập hồ sơ tập thể',
 });
 assert(secondSubmit.success === true, 'Second submit must return success gracefully (idempotent)');
+
+
+cacheCollectiveApplication({
+  ...submittedApp,
+  schoolReview: {
+    ...submittedApp.schoolReview!,
+    status: 'supplement_requested',
+    supplement: { criteria: ['TT01'], note: 'Bổ sung quyết định', requestedAt: new Date().toISOString() },
+  },
+});
+updateCollectiveRequirement(app.id, 'tt02', { totalMembers: 100 });
+assert(getCollectiveApplicationById(app.id)?.tt02.totalMembers === submittedApp.tt02.totalMembers, 'Only requested criteria can be modified');
+addCollectiveEvidence(app.id, 'TT01', testEvidence);
+assert(getCollectiveApplicationById(app.id)!.tt01.evidenceFiles.some((file) => file.id === testEvidence.id), 'Evidence is editable for the requested criterion');
+const resubmitted = submitCollectiveToUnit(app.id, { name: 'Nguyễn Thị Mai', role: 'Người lập hồ sơ tập thể' }).application!;
+assert(resubmitted.schoolReview?.status === 'supplement_returned' && !isCollectiveCityEligible(resubmitted), 'Supplementation returns to the unit');
 
 // Test 10: City Intake Verification (Prompt S4.8.2 Section 48)
 console.log('Test 10: City Intake Compatibility Check (isApplicationEligibleForCityIntake)...');
@@ -234,6 +253,16 @@ await testEvidenceStorage();
 
 // Test 13: Assignment to City Officer & Intake
 console.log('Test 13: City Manager Assignment of Collective Application...');
+const assignedBeforeForwarded = assignCityOfficer(
+  app.id, 'staff-off-nam', 'Trần Hoàng Nam',
+  { name: 'Lê Hoàng Yến', role: 'Cán bộ điều phối cấp Đại học Đà Nẵng' }
+);
+assert(!assignedBeforeForwarded.success, 'A collective awaiting unit review cannot be assigned in the City');
+cacheCollectiveApplication({
+  ...resubmitted,
+  status: 'city_unassigned',
+  schoolReview: { ...resubmitted.schoolReview!, status: 'forwarded', forwardingBatchId: 'test-collective-batch' },
+});
 const assignSuccess = assignCityOfficer(
   app.id,
   'staff-off-nam',

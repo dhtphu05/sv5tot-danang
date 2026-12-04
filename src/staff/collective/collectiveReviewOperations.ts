@@ -15,6 +15,7 @@ import {
   saveCollectiveApplication,
 } from "./collectiveStoreCore";
 import { CITY_REVIEW_OFFICERS } from "../fixtures/staffDataset";
+import { isCollectiveCityEligible } from "../programCityEligibility";
 
 export interface CollectiveAssignmentResult {
   success: boolean;
@@ -49,11 +50,7 @@ export function assignCityOfficer(
   }
 
   // City intake eligibility check (Prompt S4.8.3 Section 4 & 22)
-  if (
-    app.status === 'draft' ||
-    app.status === 'returned_for_correction' ||
-    app.status === 'submitted_for_unit_confirmation'
-  ) {
+  if (!isCollectiveCityEligible(app)) {
     return {
       success: false,
       message: 'Hồ sơ chưa được nộp lên cấp Thành phố, không thể phân công cán bộ.',
@@ -152,7 +149,7 @@ export function assignCityOfficer(
 }
 
 export function getCollectiveApplicationsForOfficer(officerId: string): CollectiveApplication[] {
-  return getAllCollectiveApplications().filter((a) => a.assignedOfficerId === officerId);
+  return getAllCollectiveApplications().filter((a) => isCollectiveCityEligible(a) && a.assignedOfficerId === officerId);
 }
 
 export function getCollectiveApplicationsByStatus(
@@ -166,7 +163,7 @@ export function startCityReview(
   actor: { name: string; role?: string }
 ): boolean {
   const app = getCollectiveApplicationById(appId);
-  if (!app) return false;
+  if (!app || !isCollectiveCityEligible(app)) return false;
 
   const now = new Date().toISOString();
   if (app.status === 'city_assigned' || app.status === 'city_unassigned') {
@@ -199,7 +196,7 @@ export function saveCityRequirementJudgment(
   actor: { name: string; role?: string }
 ): boolean {
   const app = getCollectiveApplicationById(appId);
-  if (!app) return false;
+  if (!app || !isCollectiveCityEligible(app)) return false;
 
   const now = new Date().toISOString();
   const prevRecord = app.cityRequirementReviews?.[reqId];
@@ -340,7 +337,7 @@ export function saveCityEvidenceJudgment(
   actor: { name: string; role?: string }
 ): boolean {
   const app = getCollectiveApplicationById(appId);
-  if (!app) return false;
+  if (!app || !isCollectiveCityEligible(app)) return false;
 
   const now = new Date().toISOString();
   const prevRecord = app.cityEvidenceReviews?.[evidenceId];
@@ -508,6 +505,9 @@ export function completeCityReview(
     return { success: false, message: 'Không tìm thấy hồ sơ tập thể.' };
   }
 
+  if (!isCollectiveCityEligible(app)) {
+    return { success: false, message: 'Hồ sơ chưa được chuyển đến Thành phố.' };
+  }
   const check = canCompleteCityReview(app);
   if (!check.canComplete) {
     return { success: false, message: check.reason || 'Chưa đủ điều kiện hoàn tất xét duyệt.' };
@@ -551,6 +551,9 @@ export function reopenCityReview(
     return { success: false, message: 'Không tìm thấy hồ sơ tập thể.' };
   }
 
+  if (!isCollectiveCityEligible(app)) {
+    return { success: false, message: 'Hồ sơ chưa được chuyển đến Thành phố.' };
+  }
   if (app.status === 'finalized' || app.status === 'published') {
     return {
       success: false,
@@ -620,7 +623,7 @@ export function isCollectiveEligibleForCommittee(app: CollectiveApplication): {
     'published',
   ];
 
-  if (!allowedStatuses.includes(app.status)) {
+  if (!isCollectiveCityEligible(app) || !allowedStatuses.includes(app.status)) {
     return {
       isEligible: false,
       reason: `Hồ sơ đang ở trạng thái "${app.status}", chưa hoàn tất thẩm định cấp Thành phố.`,

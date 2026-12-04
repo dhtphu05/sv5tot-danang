@@ -86,6 +86,45 @@ describe('Backend V2: School Forwarding Batch Domain Service Unit Tests (SRW-1)'
     });
   }
 
+  it('keeps program batches scoped to the reviewing officer’s actual unit', async () => {
+    await assert.rejects(
+      service.getBatch({ ...mockUdnActor, schoolReviewUnitId: null }, seasonId, 'COLLECTIVE'),
+      { code: 'FORBIDDEN_SCOPE' }
+    );
+  });
+
+  it('rejects attachments that only claim to be a PDF for a 9/1 batch', async () => {
+    await assert.rejects(
+      service.attachDecisionDocument(mockUdnActor, {
+        seasonId,
+        track: 'WHITE_BIRD',
+        fileId: 'existing-id',
+        fileName: 'van-ban-de-nghi.pdf',
+        fileSize: 8,
+        fileBase64: Buffer.from('not pdf!').toString('base64'),
+      }),
+      { code: 'INVALID_DOCUMENT_FORMAT' }
+    );
+  });
+
+  it('rejects duplicate dossier IDs in a program draft', async () => {
+    await assert.rejects(
+      service.saveBatchDraft(mockUdnActor, {
+        seasonId,
+        track: 'COLLECTIVE',
+        selectedApplicationIds: ['app-dut-1', 'app-dut-1'],
+      }),
+      { code: 'INVALID_SELECTED_APPLICATIONS' }
+    );
+  });
+
+  it('requires both version and idempotency key for program confirmation', async () => {
+    await assert.rejects(
+      service.confirmBatchForwarding(mockUdnActor, { seasonId, track: 'WHITE_BIRD' }),
+      { code: 'FORWARDING_VERSION_REQUIRED' }
+    );
+  });
+
   it('1. One batch per unit/season enforced: unit-udn gets one batch record for season-2025-2026', async () => {
     const draft1 = await service.saveBatchDraft(mockUdnActor, {
       seasonId,

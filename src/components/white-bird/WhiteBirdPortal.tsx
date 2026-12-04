@@ -78,6 +78,7 @@ import {
   hydrateWhiteBirdStore,
   subscribeToWhiteBirdStore,
   createWhiteBirdApplication,
+  updateWhiteBirdBasicInfo,
   updateWhiteBirdWB01,
   updateWhiteBirdWB02,
   updateWhiteBirdWB03,
@@ -87,11 +88,18 @@ import {
   updateWhiteBirdEvidenceMetadata,
   synthesizeTruyenLuaWb03Summary,
   validateWhiteBirdReadiness,
-  submitWhiteBirdApplication,
+  sendWhiteBirdApplication,
+  canEditWhiteBirdApplication,
+  persistWhiteBirdApplication,
   syncApplicationWithProfile,
 } from './whiteBirdStore';
 import { CreateWhiteBirdModal } from './CreateWhiteBirdModal';
 import { SubmitWhiteBirdModal } from './SubmitWhiteBirdModal';
+import { ProgramSchoolReviewNotice } from '../submission/ProgramSchoolReviewNotice';
+import { ProgramInstitutionSelector } from '../submission/ProgramInstitutionSelector';
+import { PROGRAM_SCHOOL_REVIEW_LABELS } from '../../entities/application/programSchoolReview';
+import { apiRequest } from '../../shared/api/httpClient';
+import { isBackendMode } from '../../shared/config/executionMode';
 
 export interface WhiteBirdPortalProps {
   currentEmail?: string;
@@ -310,6 +318,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
   };
 
   const triggerUploadForReq = (reqId: WhiteBirdRequirementId) => {
+    if (!activeApp || !canEditWhiteBirdApplication(activeApp, reqId)) return;
     setUploadTargetReqId(reqId);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -319,10 +328,11 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
 
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files || files.length === 0 || !activeApp) return;
+    if (!files || files.length === 0 || !activeApp || !canEditWhiteBirdApplication(activeApp, uploadTargetReqId)) return;
 
     setIsUploading(true);
     try {
+      if (isBackendMode()) await persistWhiteBirdApplication(activeApp);
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         const newEvidenceId = `ev-cct-${Date.now()}-${i}`;
@@ -347,7 +357,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
           size: sizeFormatted,
           reqId: uploadTargetReqId,
           applicationId: activeApp.id,
-          ownerTrack: 'COLLECTIVE',
+          ownerTrack: 'WHITE_BIRD',
         });
 
         const newItem: ApplicationEvidence = {
@@ -373,15 +383,17 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
     reqId: WhiteBirdRequirementId,
     evidenceId: string
   ) => {
-    if (
-      !activeApp ||
-      (activeApp.status !== 'draft' && activeApp.status !== 'supplement_requested')
-    ) {
-      return;
+    if (!activeApp || !canEditWhiteBirdApplication(activeApp, reqId)) return;
+    try {
+      if (isBackendMode()) {
+        await apiRequest(`/api/v2/portal/evidence/${encodeURIComponent(evidenceId)}`, { method: 'DELETE' });
+      }
+      await deleteEvidenceFile(evidenceId);
+      removeWhiteBirdEvidence(activeApp.id, reqId, evidenceId);
+      showToast('Đã xóa tệp minh chứng');
+    } catch {
+      showToast('Không thể xóa tệp minh chứng. Vui lòng thử lại.', 'warn');
     }
-    await deleteEvidenceFile(evidenceId).catch(() => {});
-    removeWhiteBirdEvidence(activeApp.id, reqId, evidenceId);
-    showToast('Đã xóa tệp minh chứng');
   };
 
   const handleOpenPreview = async (file: ApplicationEvidence) => {
@@ -423,13 +435,13 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
   const [submissionError, setSubmissionError] = useState<string | null>(null);
 
   const handleOpenSubmitModal = () => {
-    if (!activeApp) return;
+    if (!activeApp || isUploading || !canEditWhiteBirdApplication(activeApp)) return;
     setSubmissionError(null);
     setIsConfirmSubmitOpen(true);
   };
 
   const handleConfirmSubmitDossier = async () => {
-    if (!activeApp || isSubmittingDossier) return;
+    if (!activeApp || isSubmittingDossier || isUploading) return;
     if (!readiness.canSubmit) {
       setSubmissionError(
         readiness.missingReasons[0] || 'Hồ sơ chưa hoàn thiện đủ các thành phần bắt buộc theo quy định.'
@@ -439,19 +451,17 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
     setIsSubmittingDossier(true);
     setSubmissionError(null);
     try {
-      // Short delay for visual progress feedback & anti double-click
-      await new Promise((resolve) => setTimeout(resolve, 350));
-      const wasSupplement = activeApp.status === 'supplement_requested';
-      const res = submitWhiteBirdApplication(activeApp.id);
+      const wasCitySupplement = activeApp.status === 'supplement_requested';
+      const res = await sendWhiteBirdApplication(activeApp.id);
       if (!res.success) {
         setSubmissionError(res.error || 'Chưa đủ điều kiện nộp hồ sơ, vui lòng kiểm tra lại.');
         return;
       }
       setIsConfirmSubmitOpen(false);
       showToast(
-        wasSupplement
-          ? 'Đã gửi lại hồ sơ bổ sung Giải thưởng 9/1 trực tiếp lên Văn phòng Hội Sinh viên TP. Đà Nẵng!'
-          : 'Đã nộp thẳng hồ sơ Giải thưởng 9/1 về Văn phòng Hội Sinh viên Việt Nam Thành phố Đà Nẵng!'
+        wasCitySupplement
+          ? 'Đã gửi lại hồ sơ bổ sung cho Hội Sinh viên Việt Nam Thành phố Đà Nẵng.'
+          : `Đã gửi hồ sơ Giải thưởng 9/1 đến ${res.application?.schoolReviewUnitName || activeApp.schoolReviewUnitName}.`
       );
       setActiveTab('overview');
     } catch {
@@ -686,7 +696,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
                 Quy trình & Tiếp nhận hồ sơ
               </div>
               <p className="text-[11.5px] text-[#475569] leading-relaxed">
-                Hồ sơ đề nghị xét trao Giải thưởng gửi trực tuyến về Cơ quan Thường trực Giải thưởng (Văn phòng Hội Sinh viên Việt Nam Thành phố Đà Nẵng) để thẩm định và trình Hội đồng xét duyệt cấp Thành phố.
+                Nộp hồ sơ đề nghị xét trao Giải thưởng về đơn vị sơ tuyển trong thời gian nhận hồ sơ T04. Đơn vị chuyển hồ sơ được đề xuất lên Thành phố.
               </p>
             </div>
           </div>
@@ -712,7 +722,10 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
   // ---------------------------------------------------------------------------
   const categoryMeta = WHITE_BIRD_CATEGORIES[activeApp.category];
   const readiness = validateWhiteBirdReadiness(activeApp);
-  const isReadOnly = activeApp.status !== 'draft' && activeApp.status !== 'supplement_requested';
+  const canSubmitFromCurrentStage = canEditWhiteBirdApplication(activeApp);
+  const isReadOnly = isSubmittingDossier || !canEditWhiteBirdApplication(activeApp, activeReqId);
+  const receivingUnit = activeApp.status === 'supplement_requested'
+    ? 'Hội Sinh viên Việt Nam Thành phố Đà Nẵng' : activeApp.schoolReviewUnitName;
   const allEvidenceFiles = [
     ...activeApp.requirements.wb01.evidenceFiles.map((f) => ({ ...f, reqId: 'WB01' as const })),
     ...activeApp.requirements.wb02.evidenceFiles.map((f) => ({ ...f, reqId: 'WB02' as const })),
@@ -721,10 +734,15 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
 
   const statusBadge = (() => {
     switch (activeApp.status) {
+      case 'school_review':
+        return {
+          label: activeApp.schoolReview ? PROGRAM_SCHOOL_REVIEW_LABELS[activeApp.schoolReview.status] : 'Đơn vị đang sơ tuyển',
+          cls: 'bg-[#F0F9FF] text-[#0369A1] border-[#BAE6FD]',
+        };
       case 'submitted':
       case 'under_review':
         return {
-          label: 'Đã nộp thẳng về Văn phòng Hội Sinh viên TP. Đà Nẵng · Đang thẩm định',
+          label: 'Thành phố đã tiếp nhận · Đang thẩm định',
           cls: 'bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]',
         };
       case 'supplement_returned':
@@ -787,6 +805,14 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
           />
           <span>{toastMessage.text}</span>
         </div>
+      )}
+
+      {activeApp.schoolReview && (
+        <ProgramSchoolReviewNotice review={activeApp.schoolReview} unitName={activeApp.schoolReviewUnitName} />
+      )}
+      {activeApp.status === 'draft' && (
+        <ProgramInstitutionSelector institutionId={activeApp.institutionId}
+          onSelect={(institution) => updateWhiteBirdBasicInfo(activeApp.id, institution)} />
       )}
 
       {/* Supplement Request Alert Banner from City */}
@@ -1045,7 +1071,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
                       }}
                       className="text-[12px] font-bold text-[#0D78AE] hover:underline cursor-pointer"
                     >
-                      {isReadOnly ? 'Xem chi tiết →' : 'Kê khai ngay →'}
+                      {canEditWhiteBirdApplication(activeApp, card.id) ? 'Kê khai ngay →' : 'Xem chi tiết →'}
                     </button>
                   </div>
                 </div>
@@ -1089,7 +1115,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
               >
                 Mở không gian kê khai
               </Button>
-              {!isReadOnly && (
+              {canSubmitFromCurrentStage && (
                 <Button
                   type="button"
                   variant="primary"
@@ -1211,14 +1237,12 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
             {/* Submit Box on Rail */}
             <div className="bg-white rounded-[12px] border border-[#DCE7EE] p-4 space-y-3">
               <div className="text-[12.5px] font-bold text-[#172A3A]">
-                Gửi hồ sơ về Cơ quan Thường trực
+                {activeApp.status === 'draft' ? 'Nộp hồ sơ về đơn vị sơ tuyển' : 'Tiếp nhận hồ sơ'}
               </div>
               <p className="text-[11.5px] text-[#607483] leading-relaxed">
-                {activeApp.category === 'UOM_MAM'
-                  ? 'Sau khi hoàn tất 2 thành phần bắt buộc (WB01, WB02), sinh viên nộp hồ sơ trực tuyến về Văn phòng Hội Sinh viên Việt Nam Thành phố Đà Nẵng (WB03 là thành phần tùy chọn nếu có).'
-                  : 'Sau khi hoàn tất cả 3 mục WB01, WB02, WB03, sinh viên nộp hồ sơ trực tuyến về Văn phòng Hội Sinh viên Việt Nam Thành phố Đà Nẵng.'}
+                {!canSubmitFromCurrentStage ? statusBadge.label : `Gửi hồ sơ đến ${receivingUnit}.`}
               </p>
-              {!isReadOnly ? (
+              {canSubmitFromCurrentStage ? (
                 <Button
                   type="button"
                   variant="primary"
@@ -1228,7 +1252,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
                   {readiness.canSubmit ? (
                     <>
                       <Send size={15} className="mr-1.5" />
-                      <span>{`Nộp hồ sơ Giải thưởng (${readiness.readyCount}/${readiness.totalRequired})`}</span>
+                      <span>{activeApp.status === 'draft' ? 'Nộp hồ sơ Giải thưởng' : 'Gửi lại hồ sơ bổ sung'} ({readiness.readyCount}/{readiness.totalRequired})</span>
                     </>
                   ) : readiness.readyCount === 0 ? (
                     <>
@@ -4406,7 +4430,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
             </div>
             <div className="space-y-2 flex-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#0D78AE]">
-                {activeApp.status === 'draft'
+                {activeApp.status === 'draft' || activeApp.status === 'school_review'
                   ? 'Trạng thái hồ sơ · Giải thưởng “9/1”'
                   : 'Hội đồng xét duyệt Giải thưởng “9/1” · Hội Sinh viên Việt Nam TP. Đà Nẵng'}
               </span>
@@ -4419,13 +4443,9 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
               </h2>
               <p className="text-[13px] text-[#55697B] mt-1 leading-relaxed">
                 {activeApp.status === 'draft'
-                  ? (readiness.canSubmit
-                      ? (activeApp.category === 'UOM_MAM'
-                          ? 'Hồ sơ đã hoàn thành kê khai 2/2 thành phần bắt buộc (WB01, WB02) nhưng chưa được nộp. Vui lòng kiểm tra và xác nhận nộp để gửi đến Cơ quan Thường trực Giải thưởng (WB03 là thành phần tùy chọn nếu có).'
-                          : 'Hồ sơ đã hoàn thành kê khai 3/3 thành phần bắt buộc nhưng chưa được nộp. Vui lòng kiểm tra và xác nhận nộp để gửi đến Cơ quan Thường trực Giải thưởng.')
-                      : (activeApp.category === 'UOM_MAM'
-                          ? 'Hồ sơ hiện đang ở trạng thái bản nháp. Vui lòng hoàn tất 2 thành phần bắt buộc (WB01, WB02) và nhấn “Nộp hồ sơ Giải thưởng” để chuyển hồ sơ về Cơ quan Thường trực (Văn phòng Hội Sinh viên TP. Đà Nẵng). Thành phần WB03 là tài liệu minh họa tùy chọn nếu có.'
-                          : 'Hồ sơ hiện đang ở trạng thái bản nháp. Vui lòng hoàn tất đủ các thành phần WB01, WB02, WB03 và nhấn “Nộp hồ sơ Giải thưởng” để gửi về Cơ quan Thường trực (Văn phòng Hội Sinh viên TP. Đà Nẵng).'))
+                  ? `Hoàn tất ${readiness.totalRequired} thành phần bắt buộc và xác nhận nộp cho ${activeApp.schoolReviewUnitName}.`
+                  : activeApp.status === 'school_review'
+                  ? `Đơn vị sơ tuyển hồ sơ là ${activeApp.schoolReviewUnitName}.`
                   : activeApp.status === 'recognized'
                   ? `Chúc mừng! Đề cử "${activeApp.nominationTitle}" (${categoryMeta.name}) đã được Hội đồng xét duyệt cấp Thành phố quyết định trao Giải thưởng “9/1” (${
                       activeApp.decisionNumber || 'Quyết định của BCH Hội Sinh viên TP. Đà Nẵng'

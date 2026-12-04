@@ -5,6 +5,7 @@
  */
 
 import { ApplicationEvidence } from '../../demo/fixtures/studentApplication';
+import type { ProgramSchoolReview } from '../../entities/application/programSchoolReview';
 
 export type WhiteBirdEvidenceItem = ApplicationEvidence & {
   evidenceCategory?: WhiteBirdTruyenLuaEvidenceCategory;
@@ -34,6 +35,7 @@ export type WhiteBirdRequirementJudgment =
 
 export type WhiteBirdApplicationStatus =
   | 'draft'
+  | 'school_review'
   | 'submitted'
   | 'under_review'
   | 'supplement_requested'
@@ -766,6 +768,7 @@ export interface WhiteBirdRequirementsMap {
 }
 
 export interface WhiteBirdApplication {
+  schoolReview?: ProgramSchoolReview;
   id: string;
   nominationTitle: string;
   category: WhiteBirdCategory;

@@ -29,6 +29,7 @@ import {
   assignCityOfficer,
   getAllCollectiveApplications,
 } from '../../collectiveStore';
+import { isCollectiveCityEligible } from '../../programCityEligibility';
 import { StaffApplicationRecord } from '../../types';
 import { Button } from '../../../components/buttons/Button';
 
@@ -67,7 +68,7 @@ export const CollectiveAssignmentDialog: React.FC<CollectiveAssignmentDialogProp
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Derive verified workload statistics for each officer (Section 20)
-  const allCollectives = useMemo(() => getAllCollectiveApplications(), []);
+  const allCollectives = useMemo(() => getAllCollectiveApplications().filter(isCollectiveCityEligible), []);
 
   const officerWorkloadStats = useMemo(() => {
     const stats: Record<

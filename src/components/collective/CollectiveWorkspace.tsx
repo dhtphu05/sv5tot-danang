@@ -45,6 +45,7 @@ import {
 } from '../../features/evidence-upload';
 import { ApplicationTimeline } from '../../entities/application/ui/ApplicationTimeline';
 import { SubmissionSuccessDialog } from '../submission/SubmissionSuccessDialog';
+import { ProgramSchoolReviewNotice } from '../submission/ProgramSchoolReviewNotice';
 
 export interface CollectiveWorkspaceProps {
   application: CollectiveApplication;
@@ -85,6 +86,7 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
     previewBlobUrl,
     isLoadingPreview,
     isUploading,
+    isSubmitting,
     toastMessage,
     fileInputRef,
     // Form states
@@ -136,6 +138,7 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
     editingRecognitionRate,
     status,
     isReadOnly,
+    isRequirementReadOnly,
     statusBadge,
     currentReqEvidence,
     // Actions
@@ -196,9 +199,23 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
         onOpenPreSubmit={() => setIsPreSubmitOpen(true)}
       />
 
+      {currentApp.schoolReview && status === 'school_review' && (
+        <div className="max-w-7xl w-full mx-auto px-6 pt-4 shrink-0">
+          <ProgramSchoolReviewNotice review={currentApp.schoolReview} unitName={currentApp.schoolReviewUnitName} />
+        </div>
+      )}
+      {status === 'returned_for_correction' && !currentApp.schoolReview && (
+        <div className="max-w-7xl w-full mx-auto px-6 pt-4 shrink-0">
+          <div className="p-3.5 rounded-[12px] bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] text-[13px]">
+            <p className="font-bold">{currentApp.schoolReviewUnitName} yêu cầu bổ sung hồ sơ</p>
+            <p className="mt-1">{currentApp.correctionHistory?.at(-1)?.reason || 'Cập nhật hồ sơ rồi gửi lại cho đơn vị.'}</p>
+          </div>
+        </div>
+      )}
+
       {/* Active Supplement Request Banner */}
       {(status === 'city_supplement_pending' ||
-        status === 'returned_for_correction' ||
+        status === 'city_supplement_requested' ||
         (currentApp.supplementRequests || []).some((s) => s.status === 'pending')) && (
         <div className="max-w-7xl w-full mx-auto px-6 pt-4 shrink-0">
           <div className="p-3.5 rounded-[12px] bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] flex flex-wrap items-center justify-between gap-3">
@@ -214,12 +231,6 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
                     {req.requestedByOfficerName ? ` (${req.requestedByOfficerName})` : ''}
                   </div>
                 ))}
-              {(currentApp.correctionHistory?.length || 0) > 0 &&
-                !(currentApp.supplementRequests || []).some((s) => s.status === 'pending') && (
-                  <div className="text-[12px] text-[#78350F]">
-                    • {currentApp.correctionHistory[currentApp.correctionHistory.length - 1]?.reason}
-                  </div>
-                )}
             </div>
             <div className="text-[11.5px] font-semibold text-[#B45309]">
               Sau khi cập nhật kê khai/minh chứng, bấm &ldquo;Gửi hồ sơ bổ sung lên Thành phố&rdquo; ở góc phải trên cùng.
@@ -259,7 +270,7 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
             </div>
 
             {/* Edit / View Toggle */}
-            {!isReadOnly && editingReqId !== activeReqId && (
+            {!isRequirementReadOnly && editingReqId !== activeReqId && (
               <Button
                 type="button"
                 variant="secondary"
@@ -279,7 +290,7 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
               <TT01RecognitionForm
                 application={currentApp}
                 isEditing={editingReqId === 'TT01'}
-                isReadOnly={isReadOnly}
+                isReadOnly={isRequirementReadOnly}
                 onStartEdit={() => handleStartEdit('TT01')}
                 onCancelEdit={handleCancelEdit}
                 onSave={handleSaveTT01}
@@ -303,7 +314,7 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
               <TT02ParticipationForm
                 application={currentApp}
                 isEditing={editingReqId === 'TT02'}
-                isReadOnly={isReadOnly}
+                isReadOnly={isRequirementReadOnly}
                 onStartEdit={() => handleStartEdit('TT02')}
                 onCancelEdit={handleCancelEdit}
                 onSave={handleSaveTT02}
@@ -326,7 +337,7 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
               <TT03SchoolAwardForm
                 application={currentApp}
                 isEditing={editingReqId === 'TT03'}
-                isReadOnly={isReadOnly}
+                isReadOnly={isRequirementReadOnly}
                 onStartEdit={() => handleStartEdit('TT03')}
                 onCancelEdit={handleCancelEdit}
                 onSave={handleSaveTT03}
@@ -349,7 +360,7 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
               <TT04ComplianceForm
                 application={currentApp}
                 isEditing={editingReqId === 'TT04'}
-                isReadOnly={isReadOnly}
+                isReadOnly={isRequirementReadOnly}
                 onStartEdit={() => handleStartEdit('TT04')}
                 onCancelEdit={handleCancelEdit}
                 onSave={handleSaveTT04}
@@ -371,7 +382,7 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
             <CollectiveEvidenceArea
               activeReqId={activeReqId}
               evidenceFiles={currentReqEvidence}
-              isReadOnly={isReadOnly}
+              isReadOnly={isRequirementReadOnly}
               isUploading={isUploading}
               onTriggerUpload={handleTriggerUpload}
               onOpenPreview={handleOpenPreview}
@@ -434,6 +445,8 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
         onClose={() => setIsPreSubmitOpen(false)}
         application={currentApp}
         onConfirmSubmit={handleConfirmSubmit}
+        isSubmitting={isSubmitting}
+        disableSubmit={isUploading}
         onSelectRequirement={(reqId) => {
           if (reqId !== activeReqId) handleCancelEdit();
           setActiveReqId(reqId);
@@ -465,6 +478,9 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
           setIsSubmissionSuccessOpen(false);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
+        destinationName={currentApp.status === 'city_supplement_returned'
+          ? 'Hội Sinh viên Việt Nam Thành phố Đà Nẵng' : currentApp.schoolReviewUnitName}
+        seasonText={currentApp.academicYear}
         collectiveSummary={{
           collectiveName: currentApp.collectiveName,
           facultyName: currentApp.facultyName,

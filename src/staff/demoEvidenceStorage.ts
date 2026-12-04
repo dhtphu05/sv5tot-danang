@@ -145,7 +145,7 @@ export async function saveEvidenceFile(
     size?: string;
     reqId?: string;
     applicationId?: string;
-    ownerTrack?: 'INDIVIDUAL' | 'COLLECTIVE';
+    ownerTrack?: 'INDIVIDUAL' | 'COLLECTIVE' | 'WHITE_BIRD';
     onStateChange?: (state: EvidenceUploadState) => void;
     ocrContext?: {
       criterionId?: string;
@@ -242,23 +242,25 @@ export async function saveEvidenceFile(
 
     // 1. Execute 3-step Cloudflare R2 presigned upload first
     try {
-      const r2Result = await executeR2EvidenceUpload({
-        track: ownerTrack,
-        applicationId: targetAppId,
-        requirementOrCriterionId: targetReqId,
-        fileName,
-        mimeType: resolvedMime,
-        sizeBytes,
-        binary: fileOrBlob,
-        onStateChange: meta?.onStateChange,
-      });
-      record.remoteEvidenceId = r2Result.id;
-      remoteEvidenceId = r2Result.id;
-      r2ObjectKey = r2Result.objectKey;
-      r2Bucket = r2Result.bucketName;
-      uploadedToCloudR2 = Boolean(r2Result.uploadedDirectToCloudR2);
-      remoteEvidenceIdMap.set(id, r2Result.id);
-      await persistRecordLocally(record);
+      if (ownerTrack !== 'WHITE_BIRD') {
+        const r2Result = await executeR2EvidenceUpload({
+          track: ownerTrack,
+          applicationId: targetAppId,
+          requirementOrCriterionId: targetReqId,
+          fileName,
+          mimeType: resolvedMime,
+          sizeBytes,
+          binary: fileOrBlob,
+          onStateChange: meta?.onStateChange,
+        });
+        record.remoteEvidenceId = r2Result.id;
+        remoteEvidenceId = r2Result.id;
+        r2ObjectKey = r2Result.objectKey;
+        r2Bucket = r2Result.bucketName;
+        uploadedToCloudR2 = Boolean(r2Result.uploadedDirectToCloudR2);
+        remoteEvidenceIdMap.set(id, r2Result.id);
+        await persistRecordLocally(record);
+      }
     } catch (err) {
       if (meta?.onStateChange) {
         throw err;
@@ -267,17 +269,31 @@ export async function saveEvidenceFile(
     }
 
     // 2. Index in portal evidence metadata store (send only r2ObjectKey without base64Content when R2 is active)
-    if (uploadedToCloudR2 && r2ObjectKey) {
+    const evidenceMetadata = {
+      id,
+      ownerTrack,
+      applicationId: targetAppId,
+      requirementOrCriterionId: targetReqId,
+      fileName,
+      fileType,
+      fileSizeBytes: sizeBytes,
+    };
+    if (ownerTrack !== 'INDIVIDUAL') {
+      if (!uploadedToCloudR2 && sizeBytes > 25 * 1024 * 1024) {
+        throw new Error('Vui lòng dùng tệp tối đa 25 MB khi tải qua cổng hồ sơ.');
+      }
+      const content = uploadedToCloudR2 && r2ObjectKey
+        ? { r2ObjectKey, r2Bucket, remoteEvidenceId }
+        : { base64Content: uint8ToBase64(new Uint8Array(await fileOrBlob.arrayBuffer())) };
+      await apiRequest('/api/v2/portal/evidence/upload', {
+        method: 'POST',
+        body: { ...evidenceMetadata, ...content },
+      });
+    } else if (uploadedToCloudR2 && r2ObjectKey) {
       void apiRequest('/api/v2/portal/evidence/upload', {
         method: 'POST',
         body: {
-          id,
-          ownerTrack,
-          applicationId: targetAppId,
-          requirementOrCriterionId: targetReqId,
-          fileName,
-          fileType,
-          fileSizeBytes: sizeBytes,
+          ...evidenceMetadata,
           r2ObjectKey,
           r2Bucket,
           remoteEvidenceId,
@@ -291,13 +307,7 @@ export async function saveEvidenceFile(
           return apiRequest('/api/v2/portal/evidence/upload', {
             method: 'POST',
             body: {
-              id,
-              ownerTrack,
-              applicationId: targetAppId,
-              requirementOrCriterionId: targetReqId,
-              fileName,
-              fileType,
-              fileSizeBytes: sizeBytes,
+              ...evidenceMetadata,
               base64Content,
               ...(r2ObjectKey ? { r2ObjectKey } : {}),
               ...(r2Bucket ? { r2Bucket } : {}),

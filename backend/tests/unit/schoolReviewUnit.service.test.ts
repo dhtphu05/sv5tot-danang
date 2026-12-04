@@ -85,11 +85,9 @@ describe('Backend V2: School Review Unit Domain Service Unit Tests', () => {
     assert.equal(res.errorCode, 'UNIT_SUSPENDED');
   });
 
-  it('enforces that Collective track does NOT undergo School preliminary review', async () => {
-    const res = await service.resolveUnitForInstitution('inst-dut', 'COLLECTIVE');
-    assert.equal(res.resolved, false);
-    assert.equal(res.errorCode, 'COLLECTIVE_NOT_APPLICABLE');
-    assert.ok(res.errorMessage?.includes('nộp trực tiếp Cấp Thành phố Đà Nẵng'));
+  it('uses the same authoritative routing for Collective and White Bird review', async () => {
+    assert.equal((await service.resolveUnitForInstitution('inst-dut', 'COLLECTIVE')).unit?.id, 'unit-udn');
+    assert.equal((await service.resolveUnitForInstitution('inst-dtu', 'WHITE_BIRD')).unit?.id, 'unit-dtu');
   });
 
   it('enforces officer review scope and denies cross-unit access', () => {
@@ -331,7 +329,7 @@ describe('Backend V2: School Review Unit Domain Service Unit Tests', () => {
     assert.ok(auditContext.sharedAccountAttributionNotice.includes('dùng chung'));
   });
 
-  it('AUTHORITATIVE: Collective applications never enter School-level review workflow', () => {
+  it('limits collective School review to the assigned unit', () => {
     const collectiveApp = {
       id: 'col-app-dut-001',
       institutionId: 'inst-dut',
@@ -339,23 +337,20 @@ describe('Backend V2: School Review Unit Domain Service Unit Tests', () => {
       track: 'COLLECTIVE' as const,
     };
 
-    // UDN reviewer cannot review collective application
-    assert.equal(service.canReviewApplication('unit-udn', collectiveApp), false);
+    assert.equal(service.canReviewApplication('unit-udn', collectiveApp), true);
 
-    // Enforcement throws 403 Forbidden
     assert.throws(
       () => {
-        service.enforceApplicationReviewAccess('unit-udn', collectiveApp);
+        service.enforceApplicationReviewAccess('unit-dtu', collectiveApp);
       },
       (err: any) => {
         assert.equal(err.status, 403);
-        assert.ok(err.detail.includes('Hồ sơ Tập thể nộp trực tiếp Cấp Thành phố Đà Nẵng'));
+        assert.ok(err.detail.includes('Đơn vị xét sơ tuyển khác'));
         return true;
       }
     );
 
-    // Filter queue excludes collective applications
     const filtered = service.filterApplicationsForOfficer('unit-udn', [collectiveApp]);
-    assert.equal(filtered.length, 0);
+    assert.equal(filtered.length, 1);
   });
 });

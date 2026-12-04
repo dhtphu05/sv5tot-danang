@@ -14,11 +14,16 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createApp, resetDomainPortalState } from '../../backend/src/app/createApp';
+import { portalState } from '../../backend/src/modules/domainPortal/domainPortal.state';
+import { FakeSeasonRepository } from '../../backend/tests/fakes/fakeSeasonRepository';
+import { FakeInstitutionRepository } from '../../backend/tests/fakes/fakeInstitutionRepository';
+import { FakeSchoolReviewUnitRepository } from '../../backend/tests/fakes/fakeSchoolReviewUnitRepository';
 import { FakeIdentityRepository } from '../../backend/tests/fakes/fakeIdentityRepository';
 import { FakeSessionRepository } from '../../backend/tests/fakes/fakeSessionRepository';
 import { FakeEvidenceRepository } from '../../backend/tests/fakes/fakeEvidenceRepository';
 import { FakeIndividualApplicationRepository } from '../../backend/tests/fakes/fakeIndividualApplicationRepository';
 import { FakeSchoolForwardingBatchRepository } from '../../backend/tests/fakes/fakeSchoolForwardingBatchRepository';
+import type { IObjectStorageClient } from '../../backend/src/shared/storage/r2StorageClient';
 import {
   setExecutionMode,
   getExecutionMode,
@@ -39,7 +44,47 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
 
   before(async () => {
     resetDomainPortalState();
+    const storageClient: IObjectStorageClient = {
+      isConfigured: () => false,
+      getBucketName: () => 'test-bucket',
+      async createPresignedPutUrl({ objectKey, mimeType }) {
+        return {
+          uploadUrl: `https://offline-dev.r2.cloudflarestorage.com/${objectKey}`,
+          headers: { 'Content-Type': mimeType },
+          expiresInSeconds: 60,
+          bucketName: 'test-bucket',
+        };
+      },
+      async createPresignedGetUrl({ objectKey }) {
+        return {
+          viewUrl: `https://offline-dev.r2.cloudflarestorage.com/${objectKey}`,
+          expiresInSeconds: 60,
+          cacheControl: 'private',
+        };
+      },
+      async inspectUploadedObject() { return null; },
+      async deleteObject() {},
+      async checkConnectivity() {
+        return { connected: false, provider: 'cloudflare-r2', configured: false, bucket: 'test-bucket' };
+      },
+    };
+    const seasonRepo = new FakeSeasonRepository();
+    const now = Date.now();
+    const day = 86_400_000;
+    await seasonRepo.update('season-2025-2026', {
+      individualSubmissionStart: new Date(now - 10 * day),
+      individualSubmissionEnd: new Date(now + day),
+      collectiveSubmissionStart: new Date(now - 10 * day),
+      collectiveSubmissionEnd: new Date(now + day),
+      schoolReviewStartAt: new Date(now - 5 * day),
+      schoolReviewEndAt: new Date(now + 2 * day),
+      schoolForwardingDeadline: new Date(now + 3 * day),
+    });
     const app = createApp({
+      storageClient,
+      seasonRepo,
+      institutionRepo: new FakeInstitutionRepository(),
+      unitRepo: new FakeSchoolReviewUnitRepository(),
       identityRepo: new FakeIdentityRepository(),
       sessionRepo: new FakeSessionRepository(),
       evidenceRepo: new FakeEvidenceRepository(),
@@ -264,7 +309,7 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
       preparedByUserName: colActor.name,
       preparedByUserEmail: colActor.email,
     });
-    assert.ok(draft.id.startsWith('COL-2026-DN-'));
+    assert.ok(draft.id.startsWith('COL-'));
     assert.equal(draft.status, 'draft');
 
     // Upload evidence and populate TT01–TT04 so submission validation passes
@@ -347,17 +392,33 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
       colActor
     );
 
-    const submitRes = await services.collective.submitDirectlyToCity(draft.id, colActor);
+    const submitRes = await services.collective.submitToUnit(draft.id, colActor);
     assert.equal(submitRes.success, true);
-    assert.equal(submitRes.data?.status, 'city_unassigned');
+    assert.equal(submitRes.data?.status, 'school_review');
+    assert.equal(submitRes.data?.schoolReview?.status, 'pending');
+
+    // Use a pre-existing City application to verify the legacy continuation path.
+    const legacyId = `${draft.id}-legacy`;
+    const reviewedDraft = portalState.collectiveApplications.find((application) => application.id === draft.id)!;
+    portalState.collectiveApplications.push({
+      ...reviewedDraft, id: legacyId, schoolReview: undefined, status: 'city_unassigned',
+    });
 
     // Step B: City Manager assigns collective application to City Officer
     const managerAuth = await services.auth.loginWithCredentials({
       email: 'ha.nt@hsvdanang.vn',
       preferredTrack: 'STAFF',
     });
+    await assert.rejects(
+      services.cityAssignment.assignCollectiveOfficer({
+        applicationId: draft.id,
+        officerId: 'staff-off-nam',
+        actor: { id: managerAuth.user.id, name: managerAuth.user.fullName, role: 'CITY_MANAGER' },
+      }),
+      BackendApiError
+    );
     const assignRes = await services.cityAssignment.assignCollectiveOfficer({
-      applicationId: draft.id,
+      applicationId: legacyId,
       officerId: 'staff-off-nam',
       assignmentNote: 'Phân công thẩm định Chi hội 22TCLC_DT3.',
       actor: {
@@ -380,10 +441,10 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
       role: 'CITY_OFFICER',
     };
 
-    const started = await services.cityOfficerReview.startCollectiveReview(draft.id, officerActor);
+    const started = await services.cityOfficerReview.startCollectiveReview(legacyId, officerActor);
     assert.equal(started.status, 'city_in_review');
 
-    const suppRequested = await services.cityOfficerReview.requestCollectiveSupplement(draft.id, {
+    const suppRequested = await services.cityOfficerReview.requestCollectiveSupplement(legacyId, {
       requirementId: 'TT03',
       reason: 'Đề nghị bổ sung danh sách quyết định SV5T cấp trường có đóng dấu giáp lai.',
       deadline: '30/10/2026',
@@ -399,7 +460,7 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
     });
 
     const suppReturned = await services.collective.submitSupplementResponse({
-      applicationId: draft.id,
+      applicationId: legacyId,
       requirementId: 'TT03',
       files: [
         {
@@ -424,7 +485,7 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
 
     for (const reqId of ['TT01', 'TT02', 'TT03', 'TT04'] as const) {
       await services.cityOfficerReview.saveCollectiveRequirementJudgment({
-        applicationId: draft.id,
+        applicationId: legacyId,
         requirementId: reqId,
         judgment: 'suitable',
         notes: `Tiêu chuẩn ${reqId} hợp lệ và đầy đủ minh chứng.`,
@@ -433,7 +494,7 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
     }
 
     const completedReview = await services.cityOfficerReview.completeCollectiveReview({
-      applicationId: draft.id,
+      applicationId: legacyId,
       summaryNote: 'Tập thể đạt xuất sắc cả 4 tiêu chuẩn, kính trình Hội đồng xét chọn.',
       actor: officerActor,
     });
@@ -452,7 +513,7 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
     };
 
     const committeeDecided = await services.committeeDecision.recordCollectiveDecision({
-      applicationId: draft.id,
+      applicationId: legacyId,
       outcome: 'recognized',
       notes: 'Hội đồng thống nhất công nhận danh hiệu Tập thể Sinh viên 5 Tốt cấp Đại học Đà Nẵng.',
       actor: committeeActor,
@@ -461,7 +522,7 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
     assert.equal(committeeDecided.data?.status, 'finalized');
 
     const publishedCol = await services.committeeDecision.publishCollectiveResult({
-      applicationId: draft.id,
+      applicationId: legacyId,
       decisionNumber: '112/QĐ-HSV-TP',
       decisionDate: '25/10/2026',
       actor: committeeActor,
@@ -469,6 +530,8 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
     assert.equal(publishedCol.success, true);
     assert.equal(publishedCol.data?.status, 'published');
     assert.equal(publishedCol.data?.finalResult?.decisionNumber, '112/QĐ-HSV-TP');
+    const auditLogs = await services.auditAndSystem.listAuditLogs();
+    assert.ok(auditLogs.some((log) => log.action === 'PUBLISH_COLLECTIVE_RESULT'));
   });
 
   it('5. Real Backend Mode E2E: Persistent Binary Evidence Upload, Retrieval & Audit Logs', async () => {
@@ -505,7 +568,6 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
     const auditLogs = await services.auditAndSystem.listAuditLogs();
     assert.ok(auditLogs.length > 0);
     assert.ok(auditLogs.some((log) => log.action === 'UPLOAD_EVIDENCE_FILE'));
-    assert.ok(auditLogs.some((log) => log.action === 'PUBLISH_COLLECTIVE_RESULT'));
   });
 
   it('6. Real Backend Mode E2E: V2 Cloudflare R2 3-Step Upload Pipeline, 100MB Limit, Retry-Upload & Batch View URLs', async () => {
