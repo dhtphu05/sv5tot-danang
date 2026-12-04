@@ -43,7 +43,7 @@ export const SelectionCyclePanel: React.FC = () => {
               Thời hạn tiếp nhận
             </div>
             <div className="text-[15.5px] sm:text-[16.5px] font-extrabold text-[#0F2335] tabular-nums mt-0.5">
-              15/10/2025 – 20/11/2026
+              04/12/2026 – 10/12/2026
             </div>
             <div className="text-[13px] text-[#526B7E] mt-0.5">
               Nộp & rà soát tại cấp Trường / Đơn vị
