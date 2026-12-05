@@ -352,6 +352,30 @@ describe('Backend V2: Remediation R1 P0/P1 Security, Isolation & Concurrency HTT
   });
 
   describe('4. P1 City Shared Review & Concurrency Control (REM-05 & REM-07)', () => {
+    it('returns only the three sets of application counts to a City Officer', async () => {
+      const data = {
+        individual: { created: 3, draft: 2, submitted: 1 },
+        whiteBird: { created: 1, draft: 1, submitted: 0 },
+        collective: { created: 2, draft: 1, submitted: 1 },
+      };
+      fakeCityWorkflowRepo.applicationCounts = data;
+      const res = await fetch(`${baseUrl}/api/v2/city-workflow/application-counts`, {
+        headers: { Authorization: `Bearer ${cityOfficerToken}` },
+      });
+      assert.equal(res.status, 200);
+      assert.deepEqual(await res.json(), { success: true, data });
+      assert.match(res.headers.get('cache-control') ?? '', /no-store/);
+    });
+
+    it('rejects unauthenticated, school, student, and admin sessions for the City Officer counts', async () => {
+      const endpoint = `${baseUrl}/api/v2/city-workflow/application-counts`;
+      assert.equal((await fetch(endpoint)).status, 401);
+      for (const token of [schoolOfficerUDNToken, multiRoleStudentToken, adminToken]) {
+        const res = await fetch(endpoint, { headers: { Authorization: `Bearer ${token}` } });
+        assert.equal(res.status, 403);
+      }
+    });
+
     it('returns 400 ASSIGNMENT_WORKFLOW_RETIRED on obsolete /city-workflow/assign endpoint', async () => {
       const res = await fetch(`${baseUrl}/api/v2/city-workflow/assign`, {
         method: 'POST',

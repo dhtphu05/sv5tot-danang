@@ -23,7 +23,12 @@ import {
   COLLECTIVE_STATUS_LABELS,
 } from '../../staff/collectiveTypes';
 import { Button } from '../../components/buttons/Button';
-import { isCollectiveCityEligible } from '../../staff/programCityEligibility';
+import {
+  isCollectiveCityEligible,
+  isCollectiveWaitingForSchoolTransfer,
+  WAITING_FOR_SCHOOL_TRANSFER_LABEL,
+} from '../../staff/programCityEligibility';
+import { loadWaitingCollectiveApplications, mergeCollectiveCityRows, useWaitingProgramApplications } from './useWaitingProgramApplications';
 
 export interface StaffCollectiveReviewRouteProps {
   currentUser: StaffUser;
@@ -60,11 +65,15 @@ export const StaffCollectiveReviewRoute: React.FC<
   activeSeasonLabel,
 }) => {
   const isCommitteeRole = currentUser.primaryRole === 'CITY_COMMITTEE';
-  const collectiveApps = getAllCollectiveApplications().filter(isCollectiveCityEligible);
-  const currentApp =
-    collectiveApps.find((a) => a.id === selectedCollectiveId) ||
-    collectiveApps.find((a) => a.assignedOfficerId === currentUser.id) ||
-    collectiveApps[0];
+  const waitingApps = useWaitingProgramApplications(currentUser, loadWaitingCollectiveApplications);
+  const collectiveApps = mergeCollectiveCityRows(
+    getAllCollectiveApplications().filter(isCollectiveCityEligible), waitingApps
+  );
+  const selectedApp = collectiveApps.find((a) => a.id === selectedCollectiveId);
+  const currentApp = selectedApp || (!collectiveWorkspaceOpen || !selectedCollectiveId
+    ? collectiveApps.find((a) => a.assignedOfficerId === currentUser.id) || collectiveApps[0]
+    : undefined);
+  const currentAppIsWaiting = Boolean(currentApp && isCollectiveWaitingForSchoolTransfer(currentApp));
 
   // Simplified for SRW-4 Business Correction: All authorized City reviewers access the shared collective review queue
   const assignedCollectiveApps = collectiveApps;
@@ -96,7 +105,7 @@ export const StaffCollectiveReviewRoute: React.FC<
               {collectiveApps.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.collectiveName} ({a.institutionName}) —{' '}
-                  {COLLECTIVE_STATUS_LABELS[a.status] || a.status}
+                  {isCollectiveWaitingForSchoolTransfer(a) ? WAITING_FOR_SCHOOL_TRANSFER_LABEL : COLLECTIVE_STATUS_LABELS[a.status] || a.status}
                 </option>
               ))}
             </select>
@@ -127,6 +136,7 @@ export const StaffCollectiveReviewRoute: React.FC<
           />
         ) : (
           <CollectiveOfficerReviewWorkspace
+            key={`${currentApp.id}:${currentAppIsWaiting}`}
             application={currentApp}
             onBackToQueue={() => onSetCollectiveWorkspaceOpen(false)}
             currentOfficerName={currentUser.fullName}
@@ -167,11 +177,14 @@ export const StaffCollectiveReviewRoute: React.FC<
               type="button"
               variant="primary"
               size="sm"
-              onClick={() => onSetCollectiveWorkspaceOpen(true)}
+              onClick={() => {
+                onSelectCollectiveId(currentApp.id);
+                onSetCollectiveWorkspaceOpen(true);
+              }}
               className="gap-1.5"
             >
               <span>
-                {isCommitteeRole ? 'Vào bàn xét chọn Hội đồng' : 'Vào bàn thẩm định'}:{' '}
+                {currentAppIsWaiting ? 'Xem hồ sơ' : isCommitteeRole ? 'Vào bàn xét chọn Hội đồng' : 'Vào bàn thẩm định'}:{' '}
                 {currentApp.collectiveName}
               </span>
               <ArrowRight size={14} />
@@ -205,6 +218,9 @@ export const StaffCollectiveReviewRoute: React.FC<
             <option value="all">
               Tất cả trạng thái ({assignedCollectiveApps.length})
             </option>
+            {currentUser.primaryRole === 'CITY_OFFICER' && (
+              <option value="waiting_school_transfer">{WAITING_FOR_SCHOOL_TRANSFER_LABEL}</option>
+            )}
             <option value="city_unassigned">Mới tiếp nhận (Chờ phân công)</option>
             <option value="city_assigned">Chờ xét</option>
             <option value="city_in_review">Đang xét</option>
@@ -221,7 +237,8 @@ export const StaffCollectiveReviewRoute: React.FC<
         ariaLabel="Danh sách hồ sơ Tập thể Sinh viên 5 tốt"
         columns={collectiveTableColumns}
         data={assignedCollectiveApps.filter((app) => {
-          if (statusFilter !== 'all' && app.status !== statusFilter) {
+          const status = isCollectiveWaitingForSchoolTransfer(app) ? 'waiting_school_transfer' : app.status;
+          if (statusFilter !== 'all' && status !== statusFilter) {
             return false;
           }
           if (searchQuery.trim()) {

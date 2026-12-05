@@ -135,10 +135,17 @@ export class PrismaCollectiveApplicationRepository implements ICollectiveApplica
     return applications.map((app) => this.mapDetail(app));
   }
 
-  public async listCityApplicationDetails(seasonId: string): Promise<CollectiveApplicationDetailDto[]> {
+  public async listCityApplicationDetails(seasonId: string, includeWaiting = false): Promise<CollectiveApplicationDetailDto[]> {
     const prisma = await this.getPrisma();
+    const cityWhere = collectiveAtCityWhere();
     const applications: CollectiveCityDetailRecord[] = await prisma.collectiveApplication.findMany({
-      where: { ...collectiveAtCityWhere(), seasonId },
+      where: includeWaiting ? {
+        seasonId,
+        OR: [
+          cityWhere,
+          { workflowStatus: 'SCHOOL_REVIEW', schoolReview: { path: ['submittedAt'], not: '' } },
+        ],
+      } : { ...cityWhere, seasonId },
       include: collectiveCityDetailInclude,
       orderBy: [{ submittedToCityAt: { sort: 'desc', nulls: 'last' } }, { updatedAt: 'desc' }],
     });

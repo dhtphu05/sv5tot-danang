@@ -13,6 +13,9 @@
 
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { resolveSessionActor } from '../domainPortal/domainPortal.state';
+import { ApiError } from '../../shared/errors/apiError';
+import { asyncHandler } from '../../shared/http/asyncHandler';
+import { getCopilotDossierReferences, resolveCopilotDossierAccess } from './copilotDossierAccess';
 import {
   extractEvidenceWithOpenAI,
   getAllCachedOcrExtractions,
@@ -35,11 +38,11 @@ export type { OcrExtractionRequest, OcrEvidenceExtraction };
 
 async function generateLiveDossierSummary(
   appData: Record<string, any> | undefined,
-  criteriaProgress: any
+  criteriaProgress: any,
+  ocrExtractions: Record<string, OcrEvidenceExtraction>
 ) {
   const studentName = appData?.studentName || appData?.fullName || 'sinh viên';
   const liveConfig = resolveLiveOpenAiConfig();
-  const ocrExtractions = getAllCachedOcrExtractions();
 
   if (liveConfig.apiKey && typeof globalThis.fetch === 'function') {
     try {
@@ -188,12 +191,34 @@ export function createCopilotRouter(): Router {
     next();
   });
 
-  router.get('/ocr-cache', (_req: Request, res: Response): void => {
-    res.status(200).json({
-      success: true,
-      extractions: getAllCachedOcrExtractions(),
-    });
-  });
+  router.use(asyncHandler(async (req, _res, next) => {
+    if (req.method !== 'POST') return next();
+    const actor = resolveSessionActor(req);
+    if (actor.authenticated && actor.role !== 'CITY_OFFICER') return next();
+
+    const { applicationIds, evidenceIds } = getCopilotDossierReferences(req.path, req.body);
+    const { applications, evidence } = await resolveCopilotDossierAccess(applicationIds, evidenceIds);
+    if (!actor.authenticated && (applications.size || evidence.size)) throw ApiError.unauthorized();
+    if (actor.role === 'CITY_OFFICER' &&
+        [...applications.values(), ...evidence.values()].some(({ atCity }) => !atCity)) {
+      throw ApiError.forbidden('Hồ sơ đang chờ Trường chuyển giao.', 'APPLICATION_NOT_AT_CITY');
+    }
+    next();
+  }));
+
+  router.get('/ocr-cache', asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const actor = resolveSessionActor(req);
+    if (!actor.authenticated) throw ApiError.unauthorized();
+    if (!['ADMIN', 'CITY_MANAGER', 'CITY_OFFICER', 'CITY_COMMITTEE'].includes(actor.role)) {
+      throw ApiError.forbidden();
+    }
+    const cached = getAllCachedOcrExtractions();
+    const { evidence } = await resolveCopilotDossierAccess([], Object.keys(cached));
+    const extractions = Object.fromEntries(
+      Object.entries(cached).filter(([id]) => evidence.get(id)?.atCity)
+    );
+    res.set('Cache-Control', 'private, no-store').json({ success: true, extractions });
+  }));
 
   router.post('/ocr-evidence', async (req: Request, res: Response): Promise<void> => {
     try {
@@ -288,7 +313,19 @@ export function createCopilotRouter(): Router {
         applicationData?: Record<string, any>;
         criteriaProgress?: any;
       };
-      const summary = await generateLiveDossierSummary(applicationData, criteriaProgress);
+      const applicationId = applicationData?.applicationId;
+      const cached = typeof applicationId === 'string' ? getAllCachedOcrExtractions() : {};
+      const { applications, evidence } = await resolveCopilotDossierAccess(
+        typeof applicationId === 'string' ? [applicationId] : [], Object.keys(cached)
+      );
+      const dossier = applications.get(applicationId);
+      const extractions = Object.fromEntries(
+        Object.entries(cached).filter(([id]) => {
+          const owner = evidence.get(id);
+          return owner?.id === dossier?.id && owner?.atCity;
+        })
+      );
+      const summary = await generateLiveDossierSummary(applicationData, criteriaProgress, extractions);
       res.status(200).json(summary);
     } catch (err: any) {
       res.status(500).json({

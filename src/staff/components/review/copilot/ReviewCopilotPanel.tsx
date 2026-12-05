@@ -93,6 +93,7 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
     try {
       const res = await fetchCopilotScopeAnalysis(
         {
+          applicationId: applicationRecord.applicationId,
           criterionId: selectedScope.criterionId,
           criterionName: criterionToken.name,
           criterionNumber: criterionToken.number,
@@ -154,6 +155,7 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
       const res = await askCopilotContext({
         question: qText,
         context: {
+          applicationId: applicationRecord.applicationId,
           studentName: applicationRecord.student.fullName,
           schoolName: applicationRecord.institution.officialName,
           criterionName: criterionToken.name,

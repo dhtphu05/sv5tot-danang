@@ -150,6 +150,21 @@ export function isDraftStudentAppStatus(
   return false;
 }
 
+export function isIndividualPortalDossierAtCity(record?: Record<string, any>): boolean {
+  return record?.schoolReviewSummary?.isForwardedToCity === true ||
+    (record?.schoolPreliminaryStatus === 'forwarded_to_city' &&
+      ['CITY', 'COMMITTEE', 'COMPLETED'].includes(record.currentReviewStage));
+}
+
+export function canCityOfficerReadIndividualApplication(
+  application?: Record<string, any>,
+  record?: Record<string, any>
+): boolean {
+  // Staff records can contain synthesized submission dates even for drafts.
+  return isIndividualPortalDossierAtCity(record) ||
+    Boolean(application?.submittedToSchoolAt || application?.submittedAt);
+}
+
 export function syncStaffRecordFromStudentApplication(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   app: Record<string, any>,

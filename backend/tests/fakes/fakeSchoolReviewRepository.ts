@@ -24,6 +24,7 @@ import type {
   IndividualCriterionCode,
   IndividualDeclarationItemDto,
 } from '../../src/modules/individualApplications/individualApplication.types';
+import { isSubmittedIndividualDossier } from '../../src/modules/individualApplications/individualApplication.policy';
 import type { PaginatedResult } from '../../src/shared/query/pagination';
 import type { SystemRoleCode } from '../../src/modules/identity/identity.types';
 import type { FakeIndividualApplicationRepository } from './fakeIndividualApplicationRepository';
@@ -47,6 +48,7 @@ export class FakeSchoolReviewRepository implements ISchoolReviewRepository {
       if (a.schoolPreliminaryStatus === 'NOT_SUBMITTED' && a.currentReviewStage === 'STUDENT_DRAFT') {
         return false;
       }
+      if (filter.submittedOnly && !isSubmittedIndividualDossier(a)) return false;
 
       if (filter.schoolReviewUnitId && a.schoolReviewUnitId !== filter.schoolReviewUnitId) {
         return false;
@@ -341,10 +343,11 @@ export class FakeSchoolReviewRepository implements ISchoolReviewRepository {
     requestedByRole: SystemRoleCode;
   }): Promise<SupplementRequestDto> {
     const id = `supp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const stage = data.requestedByRole === 'CITY_OFFICER' ? 'CITY' : 'SCHOOL';
     const request: SupplementRequestDto = {
       id,
       track: 'INDIVIDUAL',
-      stage: 'SCHOOL',
+      stage,
       individualApplicationId: data.applicationId,
       criterionOrReqCode: data.criterionOrReqCode,
       scopeType: data.scopeType,
@@ -367,7 +370,9 @@ export class FakeSchoolReviewRepository implements ISchoolReviewRepository {
     const app = this.appRepo.applications.get(data.applicationId);
     if (app) {
       await this.appRepo.update(data.applicationId, {
-        schoolPreliminaryStatus: 'SCHOOL_SUPPLEMENT_REQUESTED',
+        ...(stage === 'CITY'
+          ? { cityWorkflowStatus: 'CITY_SUPPLEMENT_REQUESTED' }
+          : { schoolPreliminaryStatus: 'SCHOOL_SUPPLEMENT_REQUESTED' }),
         openSupplementCount: (app.openSupplementCount || 0) + 1,
       });
     }
@@ -425,10 +430,11 @@ export class FakeSchoolReviewRepository implements ISchoolReviewRepository {
         (r) => r.individualApplicationId === app.id && r.status === 'OPEN'
       ).length;
 
-      const nextStatus = openCount > 0 ? 'SCHOOL_SUPPLEMENT_REQUESTED' : 'SCHOOL_IN_REVIEW';
       await this.appRepo.update(app.id, {
         openSupplementCount: openCount,
-        schoolPreliminaryStatus: nextStatus,
+        ...(updated.stage === 'CITY'
+          ? { cityWorkflowStatus: openCount > 0 ? 'CITY_SUPPLEMENT_REQUESTED' : 'CITY_IN_REVIEW' }
+          : { schoolPreliminaryStatus: openCount > 0 ? 'SCHOOL_SUPPLEMENT_REQUESTED' : 'SCHOOL_IN_REVIEW' }),
       });
     }
 
@@ -467,12 +473,11 @@ export class FakeSchoolReviewRepository implements ISchoolReviewRepository {
       status: 'RESUBMITTED',
     });
 
-    // Update application status to SCHOOL_SUPPLEMENT_RESUBMITTED
     const app = this.appRepo.applications.get(req.individualApplicationId);
     if (app) {
-      await this.appRepo.update(app.id, {
-        schoolPreliminaryStatus: 'SCHOOL_SUPPLEMENT_RESUBMITTED',
-      });
+      await this.appRepo.update(app.id, req.stage === 'CITY'
+        ? { cityWorkflowStatus: 'CITY_SUPPLEMENT_RESUBMITTED' }
+        : { schoolPreliminaryStatus: 'SCHOOL_SUPPLEMENT_RESUBMITTED' });
     }
 
     return response;

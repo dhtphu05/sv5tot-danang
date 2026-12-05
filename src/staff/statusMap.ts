@@ -478,7 +478,7 @@ export function getRoleAwareStatusProjection(
     app.workflowStatus === 'finalized_not_recognized' ||
     isFullyReviewed;
 
-  if (!isForwardedToCity && app.currentReviewStage === 'SCHOOL') {
+  if (app.cityReviewReadOnly || (!isForwardedToCity && app.currentReviewStage === 'SCHOOL')) {
     cityLabel = 'Chờ Trường chuyển giao';
     cityMeta = {
       label: 'Chờ Trường chuyển giao',

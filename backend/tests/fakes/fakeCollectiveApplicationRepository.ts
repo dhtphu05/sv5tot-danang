@@ -41,12 +41,13 @@ export class FakeCollectiveApplicationRepository implements ICollectiveApplicati
     return (await Promise.all(scoped.map((app) => this.getApplicationDetail(app.id)))).filter((app) => app !== null);
   }
 
-  public async listCityApplicationDetails(seasonId: string): Promise<CollectiveApplicationDetailDto[]> {
+  public async listCityApplicationDetails(seasonId: string, includeWaiting = false): Promise<CollectiveApplicationDetailDto[]> {
     const scoped = [...this.applications.values()].filter((app) =>
       app.seasonId === seasonId &&
       app.workflowStatus !== 'DRAFT' &&
-      app.workflowStatus !== 'SCHOOL_REVIEW' &&
-      (!app.schoolReview || app.schoolReview.status === 'forwarded')
+      (app.workflowStatus === 'SCHOOL_REVIEW'
+        ? includeWaiting && app.schoolReview?.submittedAt
+        : !app.schoolReview || (app.schoolReview.status === 'forwarded' && app.schoolReview.forwardingBatchId))
     );
     return (await Promise.all(scoped.map((app) => this.getApplicationDetail(app.id)))).filter((app) => app !== null);
   }

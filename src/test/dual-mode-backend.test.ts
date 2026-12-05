@@ -664,6 +664,14 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
     assert.equal(studentApp.applicationId, 'APP-2026-DN-201122334');
     assert.equal(studentApp.schoolReviewUnitId, 'unit-udn');
     assert.equal(studentApp.applicantProfileSnapshot?.institutionId, 'inst-due');
+    assert.ok(services.auth.registerStudent);
+    const ownerSession = await services.auth.registerStudent({
+      fullName: studentApp.student.fullName,
+      email: 'thuha.le@due.udn.vn',
+      studentCode: studentApp.student.studentId,
+      institutionId: 'inst-due',
+      facultyName: studentApp.student.faculty,
+    });
 
     await services.individual.createStudentApplication({
       studentFullName: studentApp.student.fullName,
@@ -1055,10 +1063,10 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
 
     await apiRequest(`/api/v2/portal/individual/applications/${studentApp.applicationId}/supplement`, {
       method: 'POST',
+      actor: { token: ownerSession.token, userId: ownerSession.user.id, role: 'STUDENT' },
       body: {
         updatedApplication: studentApp,
         explanation: 'Em đã bổ sung số QĐ ạ.',
-        actor: { id: '201122334', name: 'Lê Thị Thu Hà', role: 'STUDENT' },
       },
     });
 

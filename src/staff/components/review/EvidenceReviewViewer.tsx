@@ -78,6 +78,7 @@ export interface EvidenceReviewViewerProps {
   evidenceRecord?: StaffEvidenceReviewRecord;
   evidenceRecordsMap?: Record<string, StaffEvidenceReviewRecord>;
   canMutate: boolean;
+  viewOnly?: boolean;
   onClose: () => void;
   onSelectEvidence: (file: ApplicationEvidence) => void;
   onSaveEvidenceNote: (evidenceId: string, note: string) => void;
@@ -447,6 +448,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
   evidenceRecord,
   evidenceRecordsMap = {},
   canMutate,
+  viewOnly = false,
   onClose,
   onSelectEvidence,
   onSaveEvidenceNote,
@@ -465,6 +467,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
         )
     );
   const isSchoolStage = reviewStage === 'SCHOOL' || isSchoolUser;
+  const canUseOcr = !isSchoolStage && !viewOnly;
   const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
   const [localNote, setLocalNote] = useState<string>('');
   const [noteSavedFeedback, setNoteSavedFeedback] = useState<boolean>(false);
@@ -494,7 +497,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
       setUnsuitableReasonError(null);
       setConsiderationReasonError(null);
 
-      if (!isSchoolStage) {
+      if (canUseOcr) {
         const syncOcr = getCachedEvidenceOcrSync({
           evidenceId: evidence.id,
           fileName: evidence.name,
@@ -519,10 +522,10 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
         setOcrResult(null);
       }
     }
-  }, [evidence?.id, evidenceRecord, isSchoolStage]);
+  }, [evidence?.id, evidenceRecord, canUseOcr]);
 
   const handleRescanOcr = async () => {
-    if (isSchoolStage || !evidence || isScanningOcr) return;
+    if (!canUseOcr || !evidence || isScanningOcr) return;
     setIsScanningOcr(true);
     try {
       const res = await triggerEvidenceOcr(
@@ -939,13 +942,15 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
                 )}
                 {currentEvidenceStatus === 'not_reviewed' && (
                   <span className="text-[#607483]">
-                    Minh chứng chưa được kiểm tra. Chọn hành động thẩm định bên dưới.
+                    {canMutate
+                      ? 'Minh chứng chưa được kiểm tra. Chọn hành động thẩm định bên dưới.'
+                      : 'Minh chứng chưa được kiểm tra.'}
                   </span>
                 )}
               </div>
 
               {/* 2. Level 4: Contextual AI Evidence Insights (City-Level Only) */}
-              {!isSchoolStage && (
+              {canUseOcr && (
                 <section className="space-y-2">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-1.5">

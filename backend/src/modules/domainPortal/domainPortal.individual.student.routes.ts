@@ -14,12 +14,14 @@ import {
   portalState,
   savePortalStateToDisk,
   appendPortalAuditLog,
+  requireAllowedRoles,
   resolveSessionActor,
   mergeStudentProfileObjects,
   resolveSavedStudentProfileFromPortalState,
   syncStudentProfileInPortalState,
 } from './domainPortal.state';
 import {
+  canCityOfficerReadIndividualApplication,
   collectCriterionDeclarations,
   resolveSchoolMappingForApp,
   isDraftStudentAppStatus,
@@ -67,8 +69,14 @@ export function registerIndividualStudentPortalRoutes(
   deps: IndividualStudentRouteDeps
 ): void {
   router.get('/individual/applications/:id/student-view', async (req: Request, res: Response): Promise<void> => {
-    const app = portalState.studentApplications[req.params.id];
-    if (!app) {
+    const storedApplication = portalState.studentApplications[req.params.id];
+    const actor = resolveSessionActor(req);
+    const isCityOfficer = actor.role === 'CITY_OFFICER';
+    if (isCityOfficer) res.set('Cache-Control', 'private, no-store');
+    if (!storedApplication || (isCityOfficer && !canCityOfficerReadIndividualApplication(
+      storedApplication,
+      portalState.individualStaffRecords.find((record) => record.applicationId === req.params.id)
+    ))) {
       res.status(404).json({
         success: false,
         errorCode: 'APPLICATION_NOT_FOUND',
@@ -76,6 +84,7 @@ export function registerIndividualStudentPortalRoutes(
       });
       return;
     }
+    const app = isCityOfficer ? structuredClone(storedApplication) : storedApplication;
 
     const studentCode = String(
       app.student?.studentId || app.student?.studentCode || req.params.id.replace(/^APP-\d{4}-DN-/, '')
@@ -137,7 +146,9 @@ export function registerIndividualStudentPortalRoutes(
           const activeSups = dbSups.filter((s: any) => s.status === 'OPEN');
           if (activeSups.length > 0) {
             app.status = 'supplement_required';
-            app.schoolPreliminaryStatus = 'SCHOOL_SUPPLEMENT_REQUESTED';
+            if (activeSups.some((supplement) => supplement.stage === 'SCHOOL')) {
+              app.schoolPreliminaryStatus = 'SCHOOL_SUPPLEMENT_REQUESTED';
+            }
           }
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           app.supplementRequests = dbSups.map((s: any) => {
@@ -221,7 +232,7 @@ export function registerIndividualStudentPortalRoutes(
     res.status(200).json({ success: true, data: app });
   });
 
-  router.put('/individual/applications/:id/student-view', async (req: Request, res: Response): Promise<void> => {
+  router.put('/individual/applications/:id/student-view', requireAllowedRoles('STUDENT'), async (req: Request, res: Response): Promise<void> => {
     const { id } = req.params;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const incoming = (req.body?.application || req.body || {}) as Record<string, any>;
@@ -262,14 +273,6 @@ export function registerIndividualStudentPortalRoutes(
 
     const shouldPreserveExistingCriteria =
       !isUserMutation && existingDecls > 0 && incomingDecls === 0;
-    const existingIsSubmitted =
-      Boolean(existing.status) &&
-      !isDraftStudentAppStatus(existing.status, existing.schoolPreliminaryStatus);
-    const incomingIsDraft = isDraftStudentAppStatus(
-      incoming.status,
-      incoming.schoolPreliminaryStatus
-    );
-    const shouldPreserveSubmittedStatus = existingIsSubmitted && incomingIsDraft;
 
     const studentCode = String(
       incoming.student?.studentId ||
@@ -293,23 +296,15 @@ export function registerIndividualStudentPortalRoutes(
       incoming.applicantProfileSnapshot
     );
 
-    const resolvedStatus = shouldPreserveSubmittedStatus
-      ? existing.status
-      : incomingIsDraft && !existingIsSubmitted
-      ? 'draft'
-      : incoming.status || existing.status || 'draft';
-
-    const resolvedSchoolPrelim = shouldPreserveSubmittedStatus
-      ? existing.schoolPreliminaryStatus
-      : isDraftStudentAppStatus(resolvedStatus, incoming.schoolPreliminaryStatus)
-      ? 'school_not_submitted'
-      : incoming.schoolPreliminaryStatus || existing.schoolPreliminaryStatus || 'school_not_submitted';
-
+    // Only dedicated submission and staff routes may change the dossier lifecycle.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const merged: Record<string, any> = {
       ...existing,
-      ...incoming,
       applicationId: id,
+      season: existing.season || incoming.season || 'Năm học 2025–2026',
+      level: existing.level || incoming.level || 'Cấp Thành phố Đà Nẵng',
+      eligibilityStatus: existing.eligibilityStatus || incoming.eligibilityStatus,
+      updatedAt: incoming.updatedAt ?? existing.updatedAt,
       applicantProfileSnapshot: mergedSnapshot,
       student: {
         ...(existing.student || {}),
@@ -338,21 +333,10 @@ export function registerIndividualStudentPortalRoutes(
       otherAchievements: shouldPreserveExistingCriteria
         ? existing.otherAchievements
         : incoming.otherAchievements ?? existing.otherAchievements ?? [],
-      status: resolvedStatus,
-      reviewStage: shouldPreserveSubmittedStatus
-        ? existing.reviewStage
-        : incoming.reviewStage || existing.reviewStage || 'SCHOOL',
-      schoolPreliminaryStatus: resolvedSchoolPrelim,
-      schoolRecommendation: shouldPreserveSubmittedStatus
-        ? existing.schoolRecommendation
-        : incoming.schoolRecommendation || existing.schoolRecommendation,
-      supplementRequests:
-        Array.isArray(incoming.supplementRequests) && incoming.supplementRequests.length > 0
-          ? incoming.supplementRequests
-          : existing.supplementRequests || [],
-      councilFeedback: incoming.councilFeedback ?? existing.councilFeedback,
-      decisionCode: incoming.decisionCode ?? existing.decisionCode,
-      awardedAt: incoming.awardedAt ?? existing.awardedAt,
+      status: existing.status || 'draft',
+      reviewStage: existing.reviewStage || 'SCHOOL',
+      schoolPreliminaryStatus: existing.schoolPreliminaryStatus || 'school_not_submitted',
+      supplementRequests: existing.supplementRequests || [],
     };
     const mapped = resolveSchoolMappingForApp(merged);
     if (!merged.schoolReviewUnitId) merged.schoolReviewUnitId = mapped.unitId;
@@ -376,7 +360,7 @@ export function registerIndividualStudentPortalRoutes(
     res.status(200).json({ success: true, data: merged });
   });
 
-  router.post('/individual/applications', async (req: Request, res: Response): Promise<void> => {
+  router.post('/individual/applications', requireAllowedRoles('STUDENT'), async (req: Request, res: Response): Promise<void> => {
     const {
       studentFullName,
       studentCode,
@@ -462,11 +446,13 @@ export function registerIndividualStudentPortalRoutes(
 
     const isExistingDraft = isDraftStudentAppStatus(
       existingApp?.status,
-      existingApp?.schoolPreliminaryStatus
+      existingApp?.schoolPreliminaryStatus,
+      existingApp?.submittedAt || existingApp?.submittedToSchoolAt
     );
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const created: Record<string, any> = {
+      ...existingApp,
       applicationId: appId,
       season: 'Năm học 2025–2026',
       level: 'Cấp Thành phố Đà Nẵng',
@@ -526,7 +512,7 @@ export function registerIndividualStudentPortalRoutes(
     res.status(201).json({ success: true, data: created });
   });
 
-  router.put('/individual/applications/:id/declarations', (req: Request, res: Response): void => {
+  router.put('/individual/applications/:id/declarations', requireAllowedRoles('STUDENT'), (req: Request, res: Response): void => {
     const { id } = req.params;
     const { criterionId, requirementId, declaration } = (req.body || {}) as {
       criterionId?: string;
@@ -703,7 +689,7 @@ export function registerIndividualStudentPortalRoutes(
     res.status(200).json({ success: true, data: app });
   });
 
-  router.delete('/individual/applications/:id/declarations/:declarationId', (req: Request, res: Response): void => {
+  router.delete('/individual/applications/:id/declarations/:declarationId', requireAllowedRoles('STUDENT'), (req: Request, res: Response): void => {
     const { id, declarationId } = req.params;
     const { requirementId } = (req.body || {}) as { requirementId?: string };
 
@@ -775,20 +761,32 @@ export function registerIndividualStudentPortalRoutes(
     res.status(200).json({ success: true, data: app });
   });
 
-  router.post('/individual/applications/:id/submit', async (req: Request, res: Response): Promise<void> => {
+  router.post('/individual/applications/:id/submit', requireAllowedRoles('STUDENT'), async (req: Request, res: Response): Promise<void> => {
     const { id } = req.params;
+    const existing = portalState.studentApplications[id];
+    if (existing && canCityOfficerReadIndividualApplication(
+      existing,
+      portalState.individualStaffRecords.find((record) => record.applicationId === id)
+    )) {
+      res.status(200).json({
+        success: true,
+        message: 'Hồ sơ đã được nộp.',
+        schoolReviewUnitId: existing.schoolReviewUnitId,
+        schoolReviewUnitName: existing.schoolReviewUnitName,
+        data: existing,
+      });
+      return;
+    }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const incomingApp = (req.body?.application || undefined) as Record<string, any> | undefined;
-    const baseApp =
-      portalState.studentApplications[id] ||
-      incomingApp || {
-        applicationId: id,
-        status: 'under_review',
-        reviewStage: 'SCHOOL',
-        criteria: createDefaultCriteriaList(),
-        otherAchievements: [],
-        supplementRequests: [],
-      };
+    const baseApp = existing || {
+      applicationId: id,
+      season: incomingApp?.season || 'Năm học 2025–2026',
+      level: incomingApp?.level || 'Cấp Thành phố Đà Nẵng',
+      criteria: createDefaultCriteriaList(),
+      otherAchievements: [],
+      supplementRequests: [],
+    };
     const preservedOtherAchievements =
       Array.isArray(incomingApp?.otherAchievements) && incomingApp.otherAchievements.length > 0
         ? incomingApp.otherAchievements
@@ -814,19 +812,14 @@ export function registerIndividualStudentPortalRoutes(
         ? baseApp.criteria
         : incomingApp?.criteria || baseApp.criteria;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const app: Record<string, any> = incomingApp
-      ? {
-          ...baseApp,
-          ...incomingApp,
-          criteria: preservedCriteria,
-          otherAchievements: preservedOtherAchievements,
-          applicationId: id,
-        }
-      : {
-          ...baseApp,
-          otherAchievements: preservedOtherAchievements,
-          applicationId: id,
-        };
+    const app: Record<string, any> = {
+      ...baseApp,
+      student: incomingApp?.student || baseApp.student,
+      applicantProfileSnapshot: incomingApp?.applicantProfileSnapshot || baseApp.applicantProfileSnapshot,
+      criteria: preservedCriteria,
+      otherAchievements: preservedOtherAchievements,
+      applicationId: id,
+    };
 
     const actor = resolveSessionActor(req);
     const studentCode = String(
@@ -946,7 +939,7 @@ export function registerIndividualStudentPortalRoutes(
     });
   });
 
-  router.post('/individual/applications/:id/supplement', (req: Request, res: Response): void => {
+  router.post('/individual/applications/:id/supplement', requireAllowedRoles('STUDENT'), (req: Request, res: Response): void => {
     const { id } = req.params;
     const {
       requestId,
@@ -978,9 +971,7 @@ export function registerIndividualStudentPortalRoutes(
           : Array.isArray(existingStuApp.otherAchievements)
           ? existingStuApp.otherAchievements
           : [];
-      const incomingSupps = Array.isArray(updatedApplication.supplementRequests)
-        ? updatedApplication.supplementRequests
-        : Array.isArray(existingStuApp.supplementRequests)
+      const incomingSupps = Array.isArray(existingStuApp.supplementRequests)
         ? existingStuApp.supplementRequests
         : [];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1002,7 +993,7 @@ export function registerIndividualStudentPortalRoutes(
       );
       portalState.studentApplications[id] = {
         ...existingStuApp,
-        ...updatedApplication,
+        criteria: updatedApplication.criteria || existingStuApp.criteria,
         otherAchievements: nextOtherAchievements,
         supplementRequests: normalizedStuSupps,
         applicationId: id,

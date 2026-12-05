@@ -83,6 +83,10 @@ export function createProgramSchoolReview(input: { seasonId: string; unitId: str
   };
 }
 
+export function isProgramSchoolReviewAwaitingTransfer(review?: ProgramSchoolReview | null): boolean {
+  return Boolean(typeof review?.submittedAt === 'string' && review.submittedAt.trim() && review.status !== 'forwarded');
+}
+
 export function applyProgramSchoolReviewAction(
   review: ProgramSchoolReview,
   action: ProgramSchoolReviewAction,
@@ -141,13 +145,14 @@ export function applyProgramSchoolReviewAction(
   }
 }
 
+export function isCollectiveAtCity(app: { workflowStatus: string; schoolReview?: unknown }): boolean {
+  const review = app.schoolReview as Partial<ProgramSchoolReview> | null | undefined;
+  return app.workflowStatus !== 'DRAFT' && app.workflowStatus !== 'SCHOOL_REVIEW' &&
+    (review == null || (review.status === 'forwarded' && Boolean(review.forwardingBatchId)));
+}
+
 export function assertCollectiveAtCity(app: { workflowStatus: string; schoolReview?: unknown }): void {
-  if (
-    app.workflowStatus === 'DRAFT' ||
-    app.workflowStatus === 'SCHOOL_REVIEW' ||
-    (app.schoolReview != null &&
-      (app.schoolReview as Partial<ProgramSchoolReview>).status !== 'forwarded')
-  ) {
+  if (!isCollectiveAtCity(app)) {
     throw ApiError.forbidden('Hồ sơ tập thể đang ở bước cấp đơn vị.', 'APPLICATION_NOT_AT_CITY');
   }
 }

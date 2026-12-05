@@ -1,7 +1,10 @@
 interface ProgramApplication {
   status?: string;
   schoolReview?: { status?: string; forwardingBatchId?: string };
+  cityReviewReadOnly?: boolean;
 }
+
+export const WAITING_FOR_SCHOOL_TRANSFER_LABEL = 'Chờ Trường chuyển giao';
 
 const COLLECTIVE_CITY_STATUSES = new Set([
   'unit_confirmed_and_forwarded',
@@ -29,7 +32,7 @@ const WHITE_BIRD_CITY_STATUSES = new Set([
 ]);
 
 function isAtCity(application: ProgramApplication, statuses: ReadonlySet<string>): boolean {
-  if (!application.status || !statuses.has(application.status)) return false;
+  if (application.cityReviewReadOnly || !application.status || !statuses.has(application.status)) return false;
   const review = application.schoolReview;
   return !review || (review.status === 'forwarded' && Boolean(review.forwardingBatchId));
 }
@@ -40,4 +43,15 @@ export function isCollectiveCityEligible(application: ProgramApplication): boole
 
 export function isWhiteBirdCityEligible(application: ProgramApplication): boolean {
   return isAtCity(application, WHITE_BIRD_CITY_STATUSES);
+}
+
+export function isCollectiveWaitingForSchoolTransfer(application: ProgramApplication): boolean {
+  return application.cityReviewReadOnly === true && (
+    application.status === 'school_review' || application.status === 'submitted_for_unit_confirmation' ||
+    application.status === 'returned_for_correction'
+  );
+}
+
+export function isWhiteBirdWaitingForSchoolTransfer(application: ProgramApplication): boolean {
+  return application.cityReviewReadOnly === true && application.status === 'school_review';
 }

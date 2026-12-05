@@ -100,7 +100,10 @@ export class SchoolReviewPolicy {
     existingRequests: SupplementRequestDto[]
   ): void {
     this.assertCanMutatePreliminaryJudgment(application);
+    this.assertOpenSupplementLimit(existingRequests);
+  }
 
+  public static assertOpenSupplementLimit(existingRequests: SupplementRequestDto[]): void {
     // Limit maximum active open supplement requests per application to prevent spam
     const openRequests = existingRequests.filter((r) => r.status === 'OPEN');
     if (openRequests.length >= 10) {

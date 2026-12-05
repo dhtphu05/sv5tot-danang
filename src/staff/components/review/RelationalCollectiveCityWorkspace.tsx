@@ -4,6 +4,7 @@ import { formatVietnamTimestampVi } from '@5tot/contracts';
 import { Button } from '../../../components/buttons/Button';
 import { Dialog } from '../../../components/feedback/Dialog';
 import { COLLECTIVE_STATUS_LABELS, type CollectiveRequirementId } from '../../collectiveTypes';
+import { isCollectiveCityEligible, isCollectiveWaitingForSchoolTransfer, WAITING_FOR_SCHOOL_TRANSFER_LABEL } from '../../programCityEligibility';
 import type { StaffUser } from '../../types';
 import { getProgramError, openProgramDocument, resolveProgramEvidence } from '../school/programReviewApi';
 import { getRelationalCollectiveCriteria, type ProgramReviewCriterion } from '../school/programReviewData';
@@ -48,12 +49,14 @@ export function RelationalCollectiveCityWorkspace({ application, currentUser, on
 
   const latest = detail ? projectRelationalCityCollective(detail) : null;
   const current = latest || application;
+  const canReviewAtCity = Boolean(latest && isCollectiveCityEligible(latest));
+  const waitingForSchoolTransfer = isCollectiveWaitingForSchoolTransfer(current);
   const workflowStatus = detail?.application.workflowStatus;
   const isOfficer = currentUser.primaryRole === 'CITY_OFFICER';
   const isManager = currentUser.primaryRole === 'CITY_MANAGER';
   const isCommittee = currentUser.primaryRole === 'CITY_COMMITTEE';
   const reviewable = workflowStatus === 'CITY_UNASSIGNED' || workflowStatus === 'CITY_ASSIGNED' || workflowStatus === 'CITY_IN_REVIEW' || workflowStatus === 'CITY_SUPPLEMENT_RETURNED';
-  const canJudge = isOfficer && reviewable;
+  const canJudge = canReviewAtCity && isOfficer && reviewable;
   const judgments = detail?.cityRequirementJudgments || [];
   const hasAllJudgments = ['TT01', 'TT02', 'TT03', 'TT04'].every((criterion) => judgments.some((item) => item.requirementCode === criterion && item.judgmentStatus !== 'NOT_REVIEWED'));
   const hasOpenSupplements = Boolean(detail?.application.openSupplementCount);
@@ -62,6 +65,7 @@ export function RelationalCollectiveCityWorkspace({ application, currentUser, on
   const unpublishedDecision = workflowStatus === 'FINALIZED_RECOGNIZED' || workflowStatus === 'FINALIZED_NOT_RECOGNIZED';
 
   async function run(operation: () => Promise<void>, success: string) {
+    if (!canReviewAtCity) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -90,11 +94,14 @@ export function RelationalCollectiveCityWorkspace({ application, currentUser, on
       <div className={cardClass}>
         <div className="text-[12px] font-semibold text-[#526B7C]">{current.relationalCityRecord.applicationCode} · {current.institutionName} · {current.academicYear}</div>
         <h1 className="text-[20px] font-extrabold text-[#172A3A]">{current.collectiveName}</h1>
-        <p className="text-[13px] font-semibold text-[#096892]">{current.status === 'city_unassigned' ? 'Thành phố đã tiếp nhận' : COLLECTIVE_STATUS_LABELS[current.status]}</p>
-        {current.schoolReview?.forwardedAt && <p className="text-xs text-[#526B7C]">{current.schoolReviewUnitName} chuyển hồ sơ lúc {formatVietnamTimestampVi(current.schoolReview.forwardedAt)}</p>}
-        {current.schoolReview?.forwardingBatchId && <ProgramForwardingDocumentButton batchId={current.schoolReview.forwardingBatchId} />}
+        <p className="text-[13px] font-semibold text-[#096892]">
+          {waitingForSchoolTransfer ? WAITING_FOR_SCHOOL_TRANSFER_LABEL :
+            current.status === 'city_unassigned' ? 'Thành phố đã tiếp nhận' : COLLECTIVE_STATUS_LABELS[current.status]}
+        </p>
+        {!waitingForSchoolTransfer && current.schoolReview?.forwardedAt && <p className="text-xs text-[#526B7C]">{current.schoolReviewUnitName} chuyển hồ sơ lúc {formatVietnamTimestampVi(current.schoolReview.forwardedAt)}</p>}
+        {!waitingForSchoolTransfer && current.schoolReview?.forwardingBatchId && <ProgramForwardingDocumentButton batchId={current.schoolReview.forwardingBatchId} />}
       </div>
-      {loading && <p role="status" className="text-sm text-[#526B7C]">Đang tải hồ sơ thẩm định…</p>}
+      {loading && <p role="status" className="text-sm text-[#526B7C]">Đang tải hồ sơ…</p>}
       {error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-800">
           <span>{error}</span><Button size="sm" disabled={busy} onClick={() => setRefresh((value) => value + 1)}>Tải lại hồ sơ</Button>
@@ -114,19 +121,19 @@ export function RelationalCollectiveCityWorkspace({ application, currentUser, on
               onSave={(status, reviewerNote) => void run(() => saveRelationalCityJudgment(id, criterion.id as CollectiveRequirementId, status, reviewerNote), `Đã lưu đánh giá ${criterion.id}.`).catch(() => undefined)}
             />
           ))}
-          {isOfficer && (reviewable || reviewed) && <div className={cardClass}>
+          {canReviewAtCity && isOfficer && (reviewable || reviewed) && <div className={cardClass}>
             <h2 className="text-sm font-bold text-[#172A3A]">Hoàn tất thẩm định Thành phố</h2>
             {hasOpenSupplements && <p className="text-sm text-[#526B7C]">Hồ sơ còn yêu cầu bổ sung đang mở.</p>}
             <label className="block text-xs font-semibold text-[#526B7C]">Nhận xét tổng hợp<textarea className={`${fieldClass} mt-1`} value={note} maxLength={2000} rows={2} onChange={(event) => setNote(event.target.value)} /></label>
             <Button size="sm" variant="primary" disabled={busy || !hasAllJudgments || hasOpenSupplements} onClick={() => void run(() => completeRelationalCityReview(id, detail.application.version, note.trim()), 'Đã hoàn tất thẩm định và chuyển hồ sơ đến Hội đồng.').catch(() => undefined)}>Hoàn tất và trình Hội đồng</Button>
           </div>}
-          {(awaitingCouncil || reviewed) && (isOfficer || isManager) && (
+          {canReviewAtCity && (awaitingCouncil || reviewed) && (isOfficer || isManager) && (
             <div className={cardClass}>
               {current.cityReviewSummaryNote && <p className="whitespace-pre-wrap text-sm text-[#526B7C]">{current.cityReviewSummaryNote}</p>}
               <Button size="sm" disabled={busy} onClick={() => void run(() => reopenRelationalCityReview(id, ''), 'Đã mở lại thẩm định Thành phố.').catch(() => undefined)}>Mở lại thẩm định</Button>
             </div>
           )}
-          {(isCommittee && (awaitingCouncil || unpublishedDecision) || current.finalResult) && (
+          {canReviewAtCity && (isCommittee && (awaitingCouncil || unpublishedDecision) || current.finalResult) && (
             <RelationalCommitteeActions
               key={`${id}:${current.status}`}
               application={current}

@@ -8,6 +8,7 @@ import {
   type CityIntakeFilter,
 } from '../../src/modules/cityWorkflow/cityWorkflow.repository';
 import type {
+  CityApplicationCountsDto,
   CityIntakeQueueItemDto,
   CityOfficerWorkloadDto,
   CityCriterionJudgmentDto,
@@ -23,6 +24,16 @@ export class FakeCityWorkflowRepository implements ICityWorkflowRepository {
   public collectiveJudgments = new Map<string, CollectiveCityRequirementJudgmentDto>(); // `${appId}_${code}`
   public assignments: Array<{ appId: string; officerId: string; managerId: string }> = [];
   public completedApps = new Set<string>();
+
+  public applicationCounts: CityApplicationCountsDto = {
+    individual: { created: 0, draft: 0, submitted: 0 },
+    collective: { created: 0, draft: 0, submitted: 0 },
+    whiteBird: { created: 0, draft: 0, submitted: 0 },
+  };
+
+  public async getApplicationCounts(): Promise<CityApplicationCountsDto> {
+    return this.applicationCounts;
+  }
 
   public async listIntakeQueue(filter: CityIntakeFilter): Promise<PaginatedResult<CityIntakeQueueItemDto>> {
     return {

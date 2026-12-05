@@ -30,7 +30,12 @@ import {
 } from '../../staff/components/shared/SharedOperationalTable';
 import { CollectiveApplication } from '../../staff/collectiveTypes';
 import { getAllCollectiveApplications } from '../../staff/collectiveStore';
-import { isCollectiveCityEligible } from '../../staff/programCityEligibility';
+import { isCollectiveCityEligible, isCollectiveWaitingForSchoolTransfer } from '../../staff/programCityEligibility';
+import {
+  loadWaitingCollectiveApplications,
+  mergeCollectiveCityRows,
+  useWaitingProgramApplications,
+} from './useWaitingProgramApplications';
 import { isBackendMode } from '../../shared/config/executionMode';
 import { Button } from '../../components/buttons/Button';
 import { DecisionDocumentMetadata } from '../../staff/schoolReviewTypes';
@@ -48,7 +53,8 @@ import {
   REPORT_COLUMNS_CATALOG,
   ReportColumnDefinition,
 } from '../../staff/export/exportTypes';
-import { getStaffApplicationStatusMeta } from '../../staff/statusMap';
+import { getStaffApplicationStatusMeta, resolveUserFacingStatus } from '../../staff/statusMap';
+import { isIndividualAtCityForReview } from '../../staff/individualCityEligibility';
 import { getApplicationCriteriaSummary } from '../../staff/schoolSelectors';
 
 export interface StaffNotificationsRouteViewProps {
@@ -263,6 +269,15 @@ export const StaffApplicationQueueRouteView: React.FC<
   const [criteriaMetFilter, setCriteriaMetFilter] =
     useState<CriteriaMetFilterKey>('all');
   const [isExporting, setIsExporting] = useState(false);
+  const waitingCollectives = useWaitingProgramApplications(
+    currentUser,
+    loadWaitingCollectiveApplications,
+    activeRouteId === 'applications' && applicationTypeFilter === 'collective'
+  );
+  const collectiveApplications = mergeCollectiveCityRows(
+    getAllCollectiveApplications().filter(isCollectiveCityEligible),
+    waitingCollectives
+  );
 
   const baseRouteApplications = (() => {
     if (activeRouteId === 'attention') {
@@ -294,7 +309,11 @@ export const StaffApplicationQueueRouteView: React.FC<
   })();
 
   const filteredApplications = baseRouteApplications.filter((app) => {
-    if (statusFilter !== 'all') {
+    const waiting = isOfficer && !isIndividualAtCityForReview(app);
+    if (statusFilter === 'waiting_school_transfer') {
+      if (!waiting) return false;
+    } else if (statusFilter !== 'all') {
+      if (waiting) return false;
       if (statusFilter === 'active_queue') {
         if (app.workflowStatus === 'review_completed') return false;
       } else if (statusFilter === 'assigned_not_started') {
@@ -330,11 +349,14 @@ export const StaffApplicationQueueRouteView: React.FC<
     }
     return true;
   });
+  const exportableApplications = isOfficer
+    ? filteredApplications.filter(isIndividualAtCityForReview)
+    : filteredApplications;
 
   const handleExportExcel = () => {
     setIsExporting(true);
     try {
-      const rows: FormattedReportRow[] = filteredApplications.map((app) => {
+      const rows: FormattedReportRow[] = exportableApplications.map((app) => {
         const progress = deriveApplicationCriteriaReviewProgress(app);
         const statusMeta = getStaffApplicationStatusMeta(app.workflowStatus);
         const isRec =
@@ -539,7 +561,7 @@ export const StaffApplicationQueueRouteView: React.FC<
           <Users size={14} />
           <span>Tập thể Sinh viên 5 tốt</span>
           <span className="px-1.5 py-0.2 rounded-full bg-[#0D78AE]/15 text-[#0D78AE] text-[11px] font-extrabold">
-            {getAllCollectiveApplications().filter(isCollectiveCityEligible).length}
+            {collectiveApplications.length}
           </span>
         </button>
       </div>
@@ -571,8 +593,13 @@ export const StaffApplicationQueueRouteView: React.FC<
             className="h-[36px] px-3 text-[12.5px] font-semibold text-[#172A3A] bg-[#F8FBFD] border border-[#DCE7EE] rounded-[8px] outline-none cursor-pointer"
           >
             <option value="all">
-              Tất cả trạng thái ({baseRouteApplications.length})
+              Tất cả trạng thái ({applicationTypeFilter === 'collective'
+                ? collectiveApplications.length
+                : baseRouteApplications.length})
             </option>
+            {isOfficer && activeRouteId === 'applications' && (
+              <option value="waiting_school_transfer">Chờ Trường chuyển giao</option>
+            )}
             <option value="active_queue">Đang cần xử lý (Chưa hoàn tất)</option>
             <option value="assigned_not_started">
               Chờ thẩm định · Chưa bắt đầu
@@ -622,7 +649,7 @@ export const StaffApplicationQueueRouteView: React.FC<
             variant="secondary"
             size="sm"
             onClick={handleExportExcel}
-            disabled={isExporting || filteredApplications.length === 0}
+            disabled={isExporting || exportableApplications.length === 0}
             iconLeading={<Download size={13} />}
             className="h-[36px] text-[12.5px] font-bold"
           >
@@ -637,8 +664,11 @@ export const StaffApplicationQueueRouteView: React.FC<
           ariaLabel="Danh sách hồ sơ Tập thể Sinh viên 5 tốt"
           columns={collectiveTableColumns}
           data={(() => {
-            const allCol = getAllCollectiveApplications().filter(isCollectiveCityEligible);
-            return allCol.filter((app) => {
+            return collectiveApplications.filter((app) => {
+              if (statusFilter !== 'all') {
+                const waiting = isCollectiveWaitingForSchoolTransfer(app);
+                if ((statusFilter === 'waiting_school_transfer') !== waiting) return false;
+              }
               if (
                 institutionFilter !== 'all' &&
                 app.institutionId !== institutionFilter
@@ -694,9 +724,10 @@ export const StaffApplicationQueueRouteView: React.FC<
               filteredApplications.map((app) => {
                 const progress = deriveApplicationCriteriaReviewProgress(app);
                 const critSummary = getApplicationCriteriaSummary(app);
-                const statusMeta = getStaffApplicationStatusMeta(
-                  app.workflowStatus
-                );
+                const waiting = isOfficer && !isIndividualAtCityForReview(app);
+                const statusMeta = waiting
+                  ? resolveUserFacingStatus(app, 'CITY_OFFICER')
+                  : getStaffApplicationStatusMeta(app.workflowStatus);
                 const isRecommended =
                   app.schoolPreliminaryStatus === 'recommended_forwarding' ||
                   app.schoolPreliminaryStatus === 'forwarded_to_city' ||
@@ -778,7 +809,7 @@ export const StaffApplicationQueueRouteView: React.FC<
                           onOpenApplicationReview(app.applicationId);
                         }}
                       >
-                        Thẩm định
+                        {waiting ? 'Xem hồ sơ' : 'Thẩm định'}
                       </Button>
                     </div>
                   </div>

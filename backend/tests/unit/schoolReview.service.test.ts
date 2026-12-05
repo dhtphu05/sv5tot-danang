@@ -110,6 +110,44 @@ describe('Backend V2: School Review Service Unit Tests', () => {
     assert.equal(judgment.reviewerUserId, mockOfficer.userId);
   });
 
+  it('blocks City Officer supplement writes before transfer and uses the City stage afterward', async () => {
+    const cityOfficer: AuthenticatedActor = {
+      ...mockOfficer,
+      activeRole: 'CITY_OFFICER',
+      roles: ['CITY_OFFICER'],
+    };
+    const applicationId = 'app-udn-001';
+    const payload = {
+      criterionOrReqCode: 'VOLUNTEER',
+      scopeType: 'CRITERION_OR_REQUIREMENT' as const,
+      requestReason: 'Cần bổ sung minh chứng.',
+    };
+    await assert.rejects(() => service.requestSupplement(cityOfficer, applicationId, payload), {
+      code: 'INDIVIDUAL_NOT_FORWARDED_TO_CITY',
+    });
+    await assert.rejects(() => service.resolveSupplement(cityOfficer, applicationId, 'pending', 'RESOLVED_SATISFIED'), {
+      code: 'INDIVIDUAL_NOT_FORWARDED_TO_CITY',
+    });
+    const schoolSupplement = await service.requestSupplement(mockOfficer, applicationId, payload);
+
+    await appRepo.update(applicationId, {
+      currentReviewStage: 'CITY_REVIEW',
+      schoolPreliminaryStatus: 'FORWARDED_TO_CITY',
+      cityWorkflowStatus: 'CITY_UNASSIGNED',
+      schoolForwardedAt: new Date(),
+    });
+    await assert.rejects(() => service.resolveSupplement(cityOfficer, applicationId, schoolSupplement.id, 'RESOLVED_SATISFIED'), {
+      code: 'SUPPLEMENT_NOT_FOUND',
+    });
+    const citySupplement = await service.requestSupplement(cityOfficer, applicationId, payload);
+    assert.equal(citySupplement.stage, 'CITY');
+    const updated = await appRepo.findById(applicationId);
+    assert.equal(updated?.schoolPreliminaryStatus, 'FORWARDED_TO_CITY');
+    assert.equal(updated?.cityWorkflowStatus, 'CITY_SUPPLEMENT_REQUESTED');
+    assert.equal((await service.resolveSupplement(cityOfficer, applicationId, citySupplement.id, 'RESOLVED_SATISFIED')).status,
+      'RESOLVED_SATISFIED');
+  });
+
   it('handles supplement request and student response cycle', async () => {
     const supplement = await service.requestSupplement(mockOfficer, 'app-udn-001', {
       criterionOrReqCode: 'VOLUNTEER',

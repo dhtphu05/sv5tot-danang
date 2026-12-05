@@ -70,6 +70,7 @@ export interface CollectiveApplicationDto {
   academicYear: string;
   workflowStatus: CollectiveWorkflowStatus;
   schoolReview?: ProgramSchoolReview | null;
+  cityReviewReadOnly?: true;
   totalMembers: number;
   participatingMembers: number;
   recognizedMembers: number;

@@ -35,6 +35,10 @@ import {
 } from '../../staff/committeeSelectors';
 import { getCurrentSeason } from '../../staff/adminSelectors';
 import {
+  canCityOfficerListIndividual,
+  isIndividualAtCityForReview,
+} from '../../staff/individualCityEligibility';
+import {
   Institution,
   StaffAccount,
   Season,
@@ -371,24 +375,32 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
   handleHotfixOperationalApplication,
   handleDeleteOperationalApplication,
 }) => {
+  const isCityOfficer = staffUser.primaryRole === 'CITY_OFFICER';
   const isCityScopedRole =
-    staffUser.primaryRole === 'CITY_OFFICER' ||
+    isCityOfficer ||
     staffUser.primaryRole === 'CITY_MANAGER' ||
     staffUser.primaryRole === 'CITY_COMMITTEE';
   const cityScopedApplications = React.useMemo(
-    () => staffApplications.filter(isApplicationForwardedToCityScope),
-    [staffApplications]
+    () => staffApplications.filter(
+      isCityOfficer ? isIndividualAtCityForReview : isApplicationForwardedToCityScope
+    ),
+    [staffApplications, isCityOfficer]
   );
   const effectiveStaffApplications = isCityScopedRole
     ? cityScopedApplications
     : staffApplications;
+  const officerListApplications = React.useMemo(
+    () => isCityOfficer ? staffApplications.filter(canCityOfficerListIndividual) : [],
+    [isCityOfficer, staffApplications]
+  );
+  const selectableApplications = isCityOfficer ? officerListApplications : effectiveStaffApplications;
 
   const selectedStaffRecord =
-    effectiveStaffApplications.find(
+    selectableApplications.find(
       (a) => a.applicationId === selectedStaffAppId
     ) ||
-    staffApplications.find((a) => a.applicationId === selectedStaffAppId) ||
-    effectiveStaffApplications[0] ||
+    (!isCityOfficer && staffApplications.find((a) => a.applicationId === selectedStaffAppId)) ||
+    selectableApplications[0] ||
     null;
   const effectiveStaffAppId =
     selectedStaffRecord?.applicationId || selectedStaffAppId;
@@ -573,7 +585,9 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
           <StaffBackofficeViews
             currentUser={staffUser}
             activeRouteId={staffRouteId}
-            applications={effectiveStaffApplications}
+            applications={isCityOfficer && staffRouteId === 'applications'
+              ? officerListApplications
+              : effectiveStaffApplications}
             notifications={staffNotifications}
             committeeCases={committeeCasesMap}
             activeCommitteeScenarioId={activeCommitteeScenarioId}

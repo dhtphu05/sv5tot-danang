@@ -23,6 +23,7 @@ import {
 import { CITY_REVIEW_OFFICERS } from '../../staff/fixtures/staffDataset';
 import { OperationalTableColumn } from '../../staff/components/shared/SharedOperationalTable';
 import { isApplicationEligibleForCityIntake } from '../../staff/schoolReviewTypes';
+import { isIndividualAtCityForReview } from '../../staff/individualCityEligibility';
 import {
   assignCityOfficer,
   getCollectiveReviewProgress,
@@ -32,6 +33,7 @@ import {
   COLLECTIVE_TYPE_LABELS,
 } from '../../staff/collectiveTypes';
 import { Button } from '../../components/buttons/Button';
+import { isCollectiveWaitingForSchoolTransfer, WAITING_FOR_SCHOOL_TRANSFER_LABEL } from '../../staff/programCityEligibility';
 import { deriveApplicationCriteriaReviewProgress } from '../../staff/criteriaProgress';
 import { getApplicationCriteriaSummary } from '../../staff/schoolSelectors';
 import { evaluateCriterionHolisticConditions } from '../../shared/api/copilotApi';
@@ -414,6 +416,7 @@ export function buildCollectiveTableColumns(params: {
       key: 'aiPreliminary',
       header: 'Đánh giá sơ bộ (AI / OCR)',
       renderCell: (app) => {
+        if (isCollectiveWaitingForSchoolTransfer(app)) return null;
         const countValid = (files?: Array<any>) =>
           (files || []).filter(
             (f) => f && typeof (f.name || f.fileName || f.url || f.id) === 'string' && String(f.name || f.fileName || f.url || f.id).trim().length > 0
@@ -468,6 +471,7 @@ export function buildCollectiveTableColumns(params: {
       key: 'progress',
       header: 'Tiến độ xét',
       renderCell: (app) => {
+        if (isCollectiveWaitingForSchoolTransfer(app)) return null;
         const prg = getCollectiveReviewProgress(app);
         return (
           <div>
@@ -488,7 +492,10 @@ export function buildCollectiveTableColumns(params: {
         const prg = getCollectiveReviewProgress(app);
         let label = 'Đang kê khai';
         let style = 'bg-[#EAF6FC] text-[#0D78AE] border-[#CFE3F0]';
-        if (app.status === 'city_unassigned') {
+        if (isCollectiveWaitingForSchoolTransfer(app)) {
+          label = WAITING_FOR_SCHOOL_TRANSFER_LABEL;
+          style = 'bg-[#F1F5F9] text-[#475569] border-[#E2E8F0]';
+        } else if (app.status === 'city_unassigned') {
           label = 'Thành phố tiếp nhận';
           style = 'bg-[#EDF9F1] text-[#16A34A] border-[#C6EED5]';
         } else if (app.status === 'city_assigned') {
@@ -539,7 +546,7 @@ export function buildCollectiveTableColumns(params: {
           className="gap-1.5 whitespace-nowrap"
         >
           <Users size={13} />
-          <span>Xem và xét hồ sơ</span>
+          <span>{isCollectiveWaitingForSchoolTransfer(app) ? 'Xem hồ sơ' : 'Xem và xét hồ sơ'}</span>
         </Button>
       ),
     },
@@ -548,10 +555,11 @@ export function buildCollectiveTableColumns(params: {
 
 export function buildIndividualApplicationTableColumns(params: {
   isManager: boolean;
+  isOfficer?: boolean;
   onAssignOfficer?: (applicationId: string, officerId: string) => void;
   onOpenApplicationReview: (applicationId: string) => void;
 }): OperationalTableColumn<StaffApplicationRecord>[] {
-  const { isManager, onAssignOfficer, onOpenApplicationReview } = params;
+  const { isManager, isOfficer, onAssignOfficer, onOpenApplicationReview } = params;
 
   return [
     {
@@ -726,7 +734,7 @@ export function buildIndividualApplicationTableColumns(params: {
         let actionLabel = 'Xem hồ sơ';
         let buttonVariant: 'primary' | 'secondary' = 'secondary';
 
-        if (!intakeCheck.eligible) {
+        if (isOfficer ? !isIndividualAtCityForReview(app) : !intakeCheck.eligible) {
           actionLabel = 'Xem hồ sơ (Chờ Trường)';
           buttonVariant = 'secondary';
         } else if (isHero || progress.reviewedCount === 0) {

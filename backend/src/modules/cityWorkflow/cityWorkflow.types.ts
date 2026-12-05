@@ -8,6 +8,18 @@ import type { IndividualCriterionCode } from '../individualApplications/individu
 
 export type ApplicationTrack = 'INDIVIDUAL' | 'COLLECTIVE';
 
+interface ApplicationStageCounts {
+  created: number;
+  draft: number;
+  submitted: number;
+}
+
+export interface CityApplicationCountsDto {
+  individual: ApplicationStageCounts;
+  collective: ApplicationStageCounts;
+  whiteBird: ApplicationStageCounts;
+}
+
 export interface CityIntakeQueueItemDto {
   id: string;
   applicationCode: string;

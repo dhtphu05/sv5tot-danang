@@ -105,6 +105,12 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
     if (filter.institutionId) where['institutionId'] = filter.institutionId;
     if (filter.seasonId) where['seasonId'] = filter.seasonId;
     if (filter.status) where['schoolPreliminaryStatus'] = filter.status;
+    if (filter.submittedOnly) where['AND'] = [{ OR: [
+      { submittedToSchoolAt: { not: null } },
+      { schoolForwardedAt: { not: null } },
+      { currentReviewStage: 'SCHOOL_PRELIMINARY', schoolPreliminaryStatus: { not: 'NOT_SUBMITTED' } },
+      { currentReviewStage: { in: ['CITY_REVIEW', 'COMMITTEE_FINALIZATION', 'COMPLETED'] }, schoolPreliminaryStatus: 'FORWARDED_TO_CITY' },
+    ] }];
     if (filter.search) {
       where['OR'] = [
         { fullNameSnapshot: { contains: filter.search, mode: 'insensitive' } },
@@ -410,6 +416,7 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
     requestedByRole: SystemRoleCode;
   }): Promise<SupplementRequestDto> {
     const prisma = await this.getPrisma();
+    const stage = data.requestedByRole === 'CITY_OFFICER' ? 'CITY' : 'SCHOOL';
     const targetApp = await prisma.individualApplication.findFirst({
       where: {
         OR: [{ id: data.applicationId }, { applicationCode: data.applicationId }],
@@ -421,7 +428,7 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
     const created = (await prisma.supplementRequest.create({
       data: {
         track: 'INDIVIDUAL',
-        stage: 'SCHOOL',
+        stage,
         individualApplicationId: resolvedAppId,
         criterionOrReqCode: data.criterionOrReqCode,
         scopeType: data.scopeType,
@@ -440,11 +447,13 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
       },
     })) as RawSupplementRequestRecord;
 
-    // Increment openSupplementCount and transition application to SCHOOL_SUPPLEMENT_REQUESTED
+    // Keep the School forwarding state intact when the City requests a supplement.
     await prisma.individualApplication.update({
       where: { id: resolvedAppId },
       data: {
-        schoolPreliminaryStatus: 'SCHOOL_SUPPLEMENT_REQUESTED',
+        ...(stage === 'CITY'
+          ? { cityWorkflowStatus: 'CITY_SUPPLEMENT_REQUESTED' }
+          : { schoolPreliminaryStatus: 'SCHOOL_SUPPLEMENT_REQUESTED' }),
         openSupplementCount: { increment: 1 },
       },
     });
@@ -516,12 +525,13 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
         },
       });
 
-      const nextStatus = remainingOpen > 0 ? 'SCHOOL_SUPPLEMENT_REQUESTED' : 'SCHOOL_IN_REVIEW';
       await prisma.individualApplication.update({
         where: { id: updated.individualApplicationId },
         data: {
           openSupplementCount: remainingOpen,
-          schoolPreliminaryStatus: nextStatus,
+          ...(updated.stage === 'CITY'
+            ? { cityWorkflowStatus: remainingOpen > 0 ? 'CITY_SUPPLEMENT_REQUESTED' : 'CITY_IN_REVIEW' }
+            : { schoolPreliminaryStatus: remainingOpen > 0 ? 'SCHOOL_SUPPLEMENT_REQUESTED' : 'SCHOOL_IN_REVIEW' }),
         },
       });
     }
@@ -551,16 +561,15 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
     const req = (await prisma.supplementRequest.update({
       where: { id: data.supplementRequestId },
       data: { status: 'RESUBMITTED' },
-      select: { individualApplicationId: true },
-    })) as { individualApplicationId: string | null };
+      select: { individualApplicationId: true, stage: true },
+    })) as { individualApplicationId: string | null; stage: string };
 
-    // Update application preliminary status to SCHOOL_SUPPLEMENT_RESUBMITTED
     if (req.individualApplicationId) {
       await prisma.individualApplication.update({
         where: { id: req.individualApplicationId },
-        data: {
-          schoolPreliminaryStatus: 'SCHOOL_SUPPLEMENT_RESUBMITTED',
-        },
+        data: req.stage === 'CITY'
+          ? { cityWorkflowStatus: 'CITY_SUPPLEMENT_RESUBMITTED' }
+          : { schoolPreliminaryStatus: 'SCHOOL_SUPPLEMENT_RESUBMITTED' },
       });
     }
 

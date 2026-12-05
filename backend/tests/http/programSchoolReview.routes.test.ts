@@ -17,6 +17,7 @@ describe('Program school preliminary review', () => {
   const unit = { sub: 'officer-udn', activeRole: 'SCHOOL_OFFICER', schoolReviewUnitId: 'unit-udn' };
   const otherUnit = { sub: 'officer-dtu', activeRole: 'SCHOOL_OFFICER', schoolReviewUnitId: 'unit-dtu' };
   const city = { sub: 'city-officer', activeRole: 'CITY_MANAGER' };
+  const cityOfficer = { sub: 'city-reviewer', activeRole: 'CITY_OFFICER' };
 
   before(async () => {
     const seasonRepo = new FakeSeasonRepository();
@@ -97,6 +98,8 @@ describe('Program school preliminary review', () => {
         base64Content: Buffer.from('Test document').toString('base64'),
       });
       assert.equal(uploaded.status, 201);
+      assert.equal((await call(cityOfficer, path)).status, 403);
+      assert.equal((await call(cityOfficer, `/evidence/${evidenceId}`)).status, 403);
       assert.equal((await call(otherOwner, path + '/submit', 'POST')).status, 403);
       const submitted = await call(owner, path + '/submit', 'POST');
       assert.equal(submitted.status, 200);
@@ -118,6 +121,26 @@ describe('Program school preliminary review', () => {
       const list = await call(schoolOfficer, base);
       const { data: items } = await list.json() as { data: { id: string }[] };
       assert.ok(items.some((app) => app.id === id));
+      const ordinaryCityList = await call(cityOfficer, base);
+      const { data: cityItems } = await ordinaryCityList.json() as { data: Array<{ id: string }> };
+      assert.ok(!cityItems.some((app) => app.id === id));
+      const waitingCityList = await call(cityOfficer, base + '?includeWaiting=true');
+      const readOnly = (await waitingCityList.json() as { data: Array<{ id: string; cityReviewReadOnly?: boolean }> }).data;
+      assert.equal(readOnly.find((app) => app.id === id)?.cityReviewReadOnly, true);
+      const cityDetails = await call(cityOfficer, path);
+      assert.equal(cityDetails.status, 200);
+      const { data: waiting } = await cityDetails.json() as { data: { status: string; cityReviewReadOnly?: boolean } };
+      assert.equal(waiting.status, 'school_review');
+      assert.equal(waiting.cityReviewReadOnly, true);
+      assert.equal((await call(cityOfficer, `/evidence/${evidenceId}`)).status, 200);
+      assert.equal((await call(cityOfficer, `/evidence/${evidenceId}`, 'DELETE')).status, 403);
+      assert.equal((await call(cityOfficer, path, 'PUT', {
+        status: track === 'collective' ? 'city_unassigned' : 'submitted',
+        schoolReview: { status: 'forwarded', forwardingBatchId: 'forged' },
+      })).status, 409);
+      if (track === 'collective') {
+        assert.equal((await call(cityOfficer, path + '/review/start', 'POST')).status, 409);
+      }
 
       const auditPath = `/audit-logs?applicationId=${id}`;
       const { data: ownAudit } = await (await call(schoolOfficer, auditPath)).json() as { data: unknown[] };
@@ -164,6 +187,21 @@ describe('Program school preliminary review', () => {
       const { data: recommendation } = await recommended.json() as { data: { schoolReview: { status: string } } };
       assert.equal(recommendation.schoolReview.status, 'recommended');
       assert.equal((await call(city, path)).status, 403);
+      assert.equal((await call(cityOfficer, path)).status, 200);
+
+      const records = track === 'collective' ? portalState.collectiveApplications : portalState.whiteBirdApplications;
+      const record = records.find((app) => app.id === id)!;
+      Object.assign(record, {
+        status: track === 'collective' ? 'city_unassigned' : 'submitted',
+        schoolReview: { ...record.schoolReview, status: 'forwarded', forwardingBatchId: 'confirmed-batch' },
+      });
+      const forwarded = await call(cityOfficer, path);
+      assert.equal(forwarded.status, 200);
+      const { data: forwardedDossier } = await forwarded.json() as { data: { cityReviewReadOnly?: boolean } };
+      assert.equal(forwardedDossier.cityReviewReadOnly, undefined);
+      assert.equal((await call(cityOfficer, path, 'PUT', {
+        status: track === 'collective' ? 'city_in_review' : 'under_review',
+      })).status, 200);
     });
   }
 
@@ -176,6 +214,12 @@ describe('Program school preliminary review', () => {
       academicYear: '2025–2026',
       correctionHistory: [{ reason: 'Thiếu chữ ký' }],
     });
+    const preview = await call(cityOfficer, '/collective/applications/correction-from-previous-workflow');
+    assert.equal(preview.status, 200);
+    const { data: waiting } = await preview.json() as { data: { status: string; cityReviewReadOnly?: boolean } };
+    assert.equal(waiting.status, 'returned_for_correction');
+    assert.equal(waiting.cityReviewReadOnly, true);
+    assert.equal(portalState.collectiveApplications.find((app) => app.id === 'correction-from-previous-workflow')?.schoolReview, undefined);
     const queue = await call(unit, '/collective/applications');
     assert.equal(queue.status, 200);
     const { data } = await queue.json() as { data: Array<{ id: string; status: string; schoolReview: { status: string; supplement: { note: string; criteria: string[] } } }> };
@@ -184,5 +228,29 @@ describe('Program school preliminary review', () => {
     assert.equal(converted.schoolReview.status, 'supplement_requested');
     assert.equal(converted.schoolReview.supplement.note, 'Thiếu chữ ký');
     assert.deepEqual(converted.schoolReview.supplement.criteria, ['TT01', 'TT02', 'TT03', 'TT04']);
+  });
+
+  it('lets City Officers read submitted individual portal evidence without draft or write access', async () => {
+    for (const submitted of [false, true]) {
+      const id = submitted ? 'submitted-individual-evidence' : 'draft-individual-evidence';
+      portalState.studentApplications[id] = submitted
+        ? { applicationId: id, submittedAt: new Date().toISOString() }
+        : { applicationId: id, status: 'draft' };
+      const evidence = {
+        id,
+        ownerTrack: 'INDIVIDUAL',
+        applicationId: id,
+        requirementOrCriterionId: 'ethics',
+        fileName: 'minh-chung-ca-nhan.pdf',
+        base64Content: Buffer.from('Test document').toString('base64'),
+      };
+      assert.equal((await call(owner, '/evidence/upload', 'POST', evidence)).status, 201);
+      assert.equal((await call(cityOfficer, `/evidence/${id}`)).status, submitted ? 200 : 403);
+      const audit = await call(cityOfficer, `/audit-logs?track=INDIVIDUAL&applicationId=${id}`);
+      const { data: history } = await audit.json() as { data: unknown[] };
+      assert.equal(history.length > 0, submitted);
+      assert.equal((await call(cityOfficer, `/evidence/${id}`, 'DELETE')).status, 403);
+      assert.equal((await call(cityOfficer, '/evidence/upload', 'POST', { ...evidence, id: `${id}-new` })).status, 403);
+    }
   });
 });

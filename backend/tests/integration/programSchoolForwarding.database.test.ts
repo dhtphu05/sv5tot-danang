@@ -36,6 +36,11 @@ test('program forwarding persists Portal, relational, PDF, and audit changes ato
   const afterSubmissionClose = new Date(now - 3_600_000);
   const service = new SchoolForwardingBatchService(new PrismaSchoolForwardingBatchRepository());
   const collectives = new PrismaCollectiveApplicationRepository();
+  const cityWorkflow = new PrismaCityWorkflowRepository();
+  const judgment = {
+    applicationId: relationalCollectiveId, judgmentStatus: 'SUITABLE' as const,
+    reviewerUserId: actor.userId, reviewerNameSnapshot: actor.fullName,
+  };
   const recommended: ProgramSchoolReview = {
     seasonId, unitId, status: 'recommended', version: 5, submittedAt: new Date(now - 86_400_000).toISOString(),
     criteria: Object.fromEntries(['TT01', 'TT02', 'TT03', 'TT04'].map((code) => [code, { status: 'met' }])),
@@ -88,6 +93,24 @@ test('program forwarding persists Portal, relational, PDF, and audit changes ato
     } });
     await db.schoolForwardingBatch.create({ data: { seasonId, schoolReviewUnitId: unitId, selectedApplicationIds: [] } });
     assert.deepEqual(await collectives.listCityApplicationDetails(seasonId), []);
+    assert.deepEqual(
+      (await collectives.listCityApplicationDetails(seasonId, true)).map(({ application }) => application.id),
+      [relationalCollectiveId],
+    );
+    await assert.rejects(cityWorkflow.saveCityCollectiveJudgment({ ...judgment, requirementCode: 'TT01' }), {
+      code: 'APPLICATION_NOT_AT_CITY',
+    });
+    await db.collectiveApplication.update({
+      where: { id: relationalCollectiveId },
+      data: { workflowStatus: 'CITY_UNASSIGNED', schoolReview: { ...recommended, status: 'forwarded' } },
+    });
+    assert.deepEqual(await collectives.listCityApplicationDetails(seasonId), []);
+    await assert.rejects(cityWorkflow.saveCityCollectiveJudgment({ ...judgment, requirementCode: 'TT01' }), {
+      code: 'APPLICATION_NOT_AT_CITY',
+    });
+    await db.collectiveApplication.update({
+      where: { id: relationalCollectiveId }, data: { workflowStatus: 'SCHOOL_REVIEW', schoolReview: recommended },
+    });
     await setPortalReview('collective_application', portalCollectiveId, recommended);
     await setPortalReview('white_bird_application', awardId, {
       ...recommended, criteria: { WB01: { status: 'met' }, WB02: { status: 'met' } },
@@ -139,11 +162,6 @@ test('program forwarding persists Portal, relational, PDF, and audit changes ato
     assert.equal(relational?.forwardingBatchId, collective.id);
     const cityQueue = await collectives.listCityApplicationDetails(seasonId);
     assert.deepEqual(cityQueue.map((detail) => detail.application.id), [relationalCollectiveId]);
-    const cityWorkflow = new PrismaCityWorkflowRepository();
-    const judgment = {
-      applicationId: relationalCollectiveId, judgmentStatus: 'SUITABLE' as const,
-      reviewerUserId: actor.userId, reviewerNameSnapshot: actor.fullName,
-    };
     for (const requirementCode of ['TT01', 'TT02', 'TT03', 'TT04'] as const) {
       await cityWorkflow.saveCityCollectiveJudgment({ ...judgment, requirementCode });
     }

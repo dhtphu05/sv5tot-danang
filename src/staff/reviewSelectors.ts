@@ -21,6 +21,7 @@ import {
 } from '../demo/fixtures/studentApplication';
 import { StaffApplicationRecord, StaffUser } from './types';
 import { can } from './permissions';
+import { isIndividualAtCityForReview } from './individualCityEligibility';
 import {
   normalizeLegacySchoolReviewUnitId,
   resolveSchoolReviewUnit,
@@ -70,6 +71,7 @@ export function canOfficerReviewApplication(
   reason?:
     | 'not_found'
     | 'not_assigned_to_officer'
+      | 'not_forwarded_yet'
     | 'reassigned_away'
     | 'cross_unit_forbidden'
     | 'already_forwarded';
@@ -155,6 +157,16 @@ export function canOfficerReviewApplication(
     };
   }
 
+  if (user.primaryRole === 'CITY_OFFICER' && !isIndividualAtCityForReview(appRecord)) {
+    return {
+      allowed: appRecord.cityReviewReadOnly === true,
+      canMutate: false,
+      isReadOnly: true,
+      reason: 'not_forwarded_yet',
+      message: 'Chờ Trường chuyển giao. Hồ sơ đang ở chế độ chỉ xem.',
+    };
+  }
+
   const isAlreadyFinalizedOrCompleted =
     appRecord.workflowStatus === 'review_completed' ||
     appRecord.workflowStatus === 'needs_committee_review' ||
@@ -173,17 +185,18 @@ export function canOfficerReviewApplication(
 
   // If City Reviewer is viewing an application that has not been forwarded by School yet (Directive #8)
   const isSchoolStagePending =
-    appRecord.currentReviewStage === 'SCHOOL' ||
+    user.primaryRole !== 'CITY_OFFICER' &&
+    (appRecord.currentReviewStage === 'SCHOOL' ||
     (appRecord.schoolPreliminaryStatus &&
       appRecord.schoolPreliminaryStatus !== 'forwarded_to_city' &&
-      !appRecord.schoolReviewSummary?.isForwardedToCity);
+      !appRecord.schoolReviewSummary?.isForwardedToCity));
 
   if (isSchoolStagePending) {
     return {
       allowed: true,
       canMutate: false,
       isReadOnly: true,
-      reason: 'not_forwarded_yet' as any,
+      reason: 'not_forwarded_yet',
       message:
         'Hồ sơ đang ở cấp Trường (chưa chuyển giao lên cấp Thành phố Đà Nẵng). Cán bộ cấp Thành phố Đà Nẵng chỉ xem chế độ tra cứu.',
     };

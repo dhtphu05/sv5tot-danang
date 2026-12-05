@@ -120,6 +120,7 @@ export interface SchoolApplicationQueueItemDto {
 }
 
 export interface SchoolQueueFilter {
+  submittedOnly?: boolean;
   seasonId?: string;
   schoolReviewUnitId?: string;
   institutionId?: string;

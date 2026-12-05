@@ -79,6 +79,7 @@ export function useOfficerReviewMutations({
   showToast,
 }: UseOfficerReviewMutationsProps) {
   const handleStartReview = useCallback(() => {
+    if (!effectiveCanMutate) return;
     onMutateWorkspaceState((prevWs, prevStudentApp) =>
       buildStartReviewMutation(
         prevWs,
@@ -92,7 +93,7 @@ export function useOfficerReviewMutations({
         ? 'Đã bắt đầu phiên xét sơ tuyển. Các thao tác đánh giá chuyên môn cấp Trường đã sẵn sàng.'
         : 'Đã bắt đầu phiên xét hồ sơ. Các thao tác đánh giá chuyên môn đã sẵn sàng.'
     );
-  }, [currentUser, isSchoolStage, onMutateWorkspaceState, showToast]);
+  }, [currentUser, effectiveCanMutate, isSchoolStage, onMutateWorkspaceState, showToast]);
 
   const handleUpdateScopeStatus = useCallback(
     (scope: SelectedReviewScope, nextStatus: StaffItemReviewStatus) => {

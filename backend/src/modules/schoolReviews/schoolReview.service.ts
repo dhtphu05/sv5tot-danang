@@ -29,6 +29,7 @@ import type {
   IndividualApplicationDto,
   IndividualCriterionCode,
 } from '../individualApplications/individualApplication.types';
+import { assertIndividualDossierAtCity, isSubmittedIndividualDossier } from '../individualApplications/individualApplication.policy';
 import { SchoolReviewPolicy, INDIVIDUAL_CRITERIA_CODES } from './schoolReview.policy';
 import { ApiError } from '../../shared/errors/apiError';
 import type { PaginatedResult } from '../../shared/query/pagination';
@@ -51,6 +52,7 @@ export class SchoolReviewService {
     const effectiveFilter: SchoolQueueFilter = {
       ...filter,
       schoolReviewUnitId: effectiveUnitId,
+      submittedOnly: actor.activeRole === 'CITY_OFFICER',
     };
     return this.schoolReviewRepo.listSchoolApplications(effectiveFilter);
   }
@@ -68,7 +70,7 @@ export class SchoolReviewService {
     applicationId: string
   ): Promise<SchoolApplicationDetailDto> {
     const detail = await this.schoolReviewRepo.getApplicationWithReviewDetails(applicationId);
-    if (!detail) {
+    if (!detail || (actor.activeRole === 'CITY_OFFICER' && !isSubmittedIndividualDossier(detail))) {
       throw ApiError.notFound('Không tìm thấy hồ sơ xét chọn.', 'APPLICATION_NOT_FOUND');
     }
 
@@ -83,6 +85,9 @@ export class SchoolReviewService {
     judgmentStatus: ReviewJudgmentStatus,
     reviewerNote?: string
   ): Promise<SchoolCriterionJudgmentDto> {
+    if (actor.activeRole === 'CITY_OFFICER') {
+      throw ApiError.forbidden('Cán bộ Thành phố không thể ghi kết quả sơ tuyển của Trường.');
+    }
     const detail = await this.schoolReviewRepo.getApplicationWithReviewDetails(applicationId);
     if (!detail) {
       throw ApiError.notFound('Không tìm thấy hồ sơ xét chọn.', 'APPLICATION_NOT_FOUND');
@@ -139,8 +144,13 @@ export class SchoolReviewService {
     }
 
     SchoolReviewPolicy.assertOfficerReviewUnitScope(actor, detail as any);
-    const existingSupplements = await this.schoolReviewRepo.listSupplementRequests(applicationId, 'SCHOOL');
-    SchoolReviewPolicy.assertCanRequestSupplement(detail as any, existingSupplements);
+    const stage = this.getSupplementWriteStage(actor, detail);
+    const existingSupplements = await this.schoolReviewRepo.listSupplementRequests(applicationId, stage);
+    if (stage === 'CITY') {
+      SchoolReviewPolicy.assertOpenSupplementLimit(existingSupplements);
+    } else {
+      SchoolReviewPolicy.assertCanRequestSupplement(detail as any, existingSupplements);
+    }
 
     const supplement = await this.schoolReviewRepo.createSupplementRequest({
       applicationId,
@@ -162,7 +172,7 @@ export class SchoolReviewService {
       seasonId: detail.seasonId,
       institutionId: detail.institutionId,
       schoolReviewUnitId: detail.schoolReviewUnitId,
-      action: 'REQUEST_SCHOOL_SUPPLEMENT',
+      action: stage === 'CITY' ? 'REQUEST_CITY_SUPPLEMENT' : 'REQUEST_SCHOOL_SUPPLEMENT',
       metadata: {
         supplementRequestId: supplement.id,
         criterionOrReqCode: data.criterionOrReqCode,
@@ -176,7 +186,7 @@ export class SchoolReviewService {
         supplementRequestId: supplement.id,
         applicationId,
         recipientUserId: detail.applicantUserId,
-        stage: 'SCHOOL',
+        stage,
         criterionOrReqCode: data.criterionOrReqCode,
         requestReason: data.requestReason,
       },
@@ -244,7 +254,7 @@ export class SchoolReviewService {
 
       if (studentApp) {
         studentApp.status = 'supplement_required';
-        studentApp.schoolPreliminaryStatus = 'SCHOOL_SUPPLEMENT_REQUESTED';
+        if (stage === 'SCHOOL') studentApp.schoolPreliminaryStatus = 'SCHOOL_SUPPLEMENT_REQUESTED';
         if (!Array.isArray(studentApp.supplementRequests)) {
           studentApp.supplementRequests = [];
         }
@@ -266,11 +276,11 @@ export class SchoolReviewService {
       );
       if (staffRec) {
         staffRec.workflowStatus = 'supplement_requested';
-        staffRec.schoolPreliminaryStatus = 'supplement_requested';
+        if (stage === 'SCHOOL') staffRec.schoolPreliminaryStatus = 'supplement_requested';
         if (!staffRec.workspaceState) {
           staffRec.workspaceState = {
             applicationId,
-            reviewStage: 'SCHOOL',
+            reviewStage: stage,
             hasStartedReview: true,
             scopeRecords: {},
             evidenceRecords: {},
@@ -351,7 +361,7 @@ export class SchoolReviewService {
     applicationId: string
   ): Promise<SupplementRequestDto[]> {
     const detail = await this.schoolReviewRepo.getApplicationWithReviewDetails(applicationId);
-    if (!detail) {
+    if (!detail || (actor.activeRole === 'CITY_OFFICER' && !isSubmittedIndividualDossier(detail))) {
       throw ApiError.notFound('Không tìm thấy hồ sơ xét chọn.', 'APPLICATION_NOT_FOUND');
     }
 
@@ -360,7 +370,25 @@ export class SchoolReviewService {
       SchoolReviewPolicy.assertOfficerReviewUnitScope(actor, detail as any);
     }
 
-    return this.schoolReviewRepo.listSupplementRequests(applicationId, 'SCHOOL');
+    const stage = actor.activeRole === 'CITY_OFFICER' && detail.currentReviewStage !== 'SCHOOL_PRELIMINARY'
+      ? 'CITY'
+      : 'SCHOOL';
+    return this.schoolReviewRepo.listSupplementRequests(applicationId, stage);
+  }
+
+  private getSupplementWriteStage(
+    actor: AuthenticatedActor,
+    detail: SchoolApplicationDetailDto
+  ): 'SCHOOL' | 'CITY' {
+    if (actor.activeRole === 'CITY_OFFICER') {
+      assertIndividualDossierAtCity(detail);
+      if (detail.currentReviewStage !== 'CITY_REVIEW') {
+        throw ApiError.conflict('Hồ sơ không còn trong giai đoạn thẩm định cấp Thành phố.', 'INVALID_WORKFLOW_STATE');
+      }
+      return 'CITY';
+    }
+    SchoolReviewPolicy.assertCanMutatePreliminaryJudgment(detail as any);
+    return 'SCHOOL';
   }
 
   public async resolveSupplement(
@@ -376,11 +404,11 @@ export class SchoolReviewService {
     }
 
     SchoolReviewPolicy.assertOfficerReviewUnitScope(actor, detail as any);
-    SchoolReviewPolicy.assertCanMutatePreliminaryJudgment(detail as any);
+    const stage = this.getSupplementWriteStage(actor, detail);
 
     let existing = await this.schoolReviewRepo.getSupplementRequestById(supplementId);
     if (!existing) {
-      const allSups = await this.schoolReviewRepo.listSupplementRequests(detail.id);
+      const allSups = await this.schoolReviewRepo.listSupplementRequests(detail.id, stage);
       const cleanTarget = supplementId.includes('__')
         ? supplementId.split('__').slice(1).join('__')
         : supplementId;
@@ -394,7 +422,7 @@ export class SchoolReviewService {
         }) || null;
     }
     if (
-      !existing ||
+      !existing || existing.stage !== stage ||
       (existing.individualApplicationId !== detail.id &&
        existing.individualApplicationId !== (detail as any).applicationCode)
     ) {
@@ -414,7 +442,7 @@ export class SchoolReviewService {
       seasonId: detail.seasonId,
       institutionId: detail.institutionId,
       schoolReviewUnitId: detail.schoolReviewUnitId,
-      action: 'RESOLVE_SCHOOL_SUPPLEMENT',
+      action: stage === 'CITY' ? 'RESOLVE_CITY_SUPPLEMENT' : 'RESOLVE_SCHOOL_SUPPLEMENT',
       metadata: { supplementId, status, note },
     });
 
@@ -440,7 +468,7 @@ export class SchoolReviewService {
         );
         if (!hasOpen) {
           studentApp.status = 'under_review';
-          studentApp.schoolPreliminaryStatus = 'under_review';
+          if (stage === 'SCHOOL') studentApp.schoolPreliminaryStatus = 'under_review';
         }
       }
       const staffRec = portalState.individualStaffRecords.find(
@@ -499,7 +527,7 @@ export class SchoolReviewService {
       seasonId: detail.seasonId,
       institutionId: detail.institutionId,
       schoolReviewUnitId: detail.schoolReviewUnitId,
-      action: 'RESPOND_SCHOOL_SUPPLEMENT',
+      action: supplement.stage === 'CITY' ? 'RESPOND_CITY_SUPPLEMENT' : 'RESPOND_SCHOOL_SUPPLEMENT',
       metadata: { supplementId, explanationLength: data.explanationNote.length },
     });
 

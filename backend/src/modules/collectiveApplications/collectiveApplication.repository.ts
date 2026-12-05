@@ -21,7 +21,13 @@ export function collectiveAtCityWhere(status?: CollectiveWorkflowStatus): Prisma
     AND: [{
       OR: [
         { schoolReview: { equals: Prisma.AnyNull } },
-        { schoolReview: { path: ['status'], equals: 'forwarded' } },
+        {
+          AND: [
+            { schoolReview: { path: ['status'], equals: 'forwarded' } },
+            { schoolReview: { path: ['forwardingBatchId'], not: Prisma.AnyNull } },
+            { schoolReview: { path: ['forwardingBatchId'], not: '' } },
+          ],
+        },
       ],
     }],
   };
@@ -54,7 +60,7 @@ export interface ICollectiveApplicationRepository {
 
   listSchoolApplicationDetails(unitId: string, seasonId: string): Promise<CollectiveApplicationDetailDto[]>;
 
-  listCityApplicationDetails(seasonId: string): Promise<CollectiveApplicationDetailDto[]>;
+  listCityApplicationDetails(seasonId: string, includeWaiting?: boolean): Promise<CollectiveApplicationDetailDto[]>;
 
   findActiveCollectiveUnit(id: string): Promise<{
     institutionId: string;

@@ -248,6 +248,7 @@ export interface StaffApplicationRecord {
   latestOperationalNote: string;
   /** S1/S2 Two-Level Review Architecture & Scope */
   currentReviewStage?: ReviewStage;
+  cityReviewReadOnly?: boolean;
   schoolReviewUnitId?: SchoolReviewUnitId;
   schoolReviewUnitName?: string;
   schoolPreliminaryStatus?: SchoolPreliminaryStatus;

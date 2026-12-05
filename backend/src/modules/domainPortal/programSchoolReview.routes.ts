@@ -14,7 +14,7 @@ import {
 import { appendPortalAuditLog } from './domainPortal.state';
 import {
   assertProgramOwner, canEditProgramDeclarations, canReadProgram, cityStatuses, findPortalProgramApplication,
-  isProgramCityActor, isProgramCityEligible, listPortalProgramApplications, persistPortalProgramApplication,
+  isLegacySchoolApplication, isProgramAwaitingCityTransfer, isProgramCityActor, isProgramCityEligible, listPortalProgramApplications, persistPortalProgramApplication,
   portalProgramHandler, requirePortalProgramApplication, requireProgramActor,
   type PortalActor, type PortalProgramApplication, type PortalProgramTrack,
 } from './programSchoolReview.store';
@@ -24,10 +24,12 @@ const WB = ['WB01', 'WB02', 'WB03'];
 const commonApplicantFields = ['institutionId', 'institutionName', 'academicYear', 'facultyName', 'contactPhone'];
 const collectiveApplicantFields = ['collectiveId', 'collectiveName', 'collectiveType', 'representative'];
 const whiteBirdApplicantFields = ['nominationTitle', 'category', 'nomineeType', 'nomineeName', 'studentId', 'className'];
-const legacySchoolStatuses = new Set(['returned_for_correction', 'submitted_for_unit_confirmation']);
 
-function isLegacySchoolApplication(app: PortalProgramApplication): boolean {
-  return !app.schoolReview && legacySchoolStatuses.has(app.status);
+function projectProgramForRead(track: PortalProgramTrack, actor: PortalActor, app: PortalProgramApplication) {
+  if (actor.role === 'CITY_OFFICER' && isProgramAwaitingCityTransfer(track, app)) {
+    return { ...app, cityReviewReadOnly: true };
+  }
+  return app;
 }
 
 async function upgradeLegacySchoolApplication(
@@ -169,7 +171,9 @@ export function registerProgramSchoolReviewRoutes(
         candidates = await Promise.all(candidates.map((app) => canUpgrade(app)
           ? upgradeLegacySchoolApplication(app, actor, seasons, unitService) : app));
       }
-      const apps = candidates.filter((app) => canReadProgram(track, actor, app));
+      const apps = candidates.filter((app) => canReadProgram(track, actor, app, req.query.includeWaiting === 'true'))
+        .map((app) => projectProgramForRead(track, actor, app));
+      if (apps.some((app) => app.cityReviewReadOnly)) res.set('Cache-Control', 'private, no-store');
       res.json({ success: true, count: apps.length, data: apps });
     }));
     router.get(`${base}/:id`, portalProgramHandler(async (req, res) => {
@@ -179,8 +183,10 @@ export function registerProgramSchoolReviewRoutes(
           (actor.role === 'SCHOOL_OFFICER' || canReadProgram(track, actor, app))) {
         app = await upgradeLegacySchoolApplication(app, actor, await seasonService.getSeasons(), unitService);
       }
-      if (!canReadProgram(track, actor, app)) throw ApiError.forbidden();
-      res.json({ success: true, data: app });
+      if (!canReadProgram(track, actor, app, true)) throw ApiError.forbidden();
+      const detail = projectProgramForRead(track, actor, app);
+      if (detail.cityReviewReadOnly) res.set('Cache-Control', 'private, no-store');
+      res.json({ success: true, data: detail });
     }));
     router.put(`${base}/:id`, portalProgramHandler(async (req, res) => {
       const actor = requireProgramActor(req);
@@ -198,8 +204,9 @@ export function registerProgramSchoolReviewRoutes(
         if (incoming.status && !cityStatuses[track].has(incoming.status)) {
           throw ApiError.conflict('Trạng thái hồ sơ Thành phố không hợp lệ.');
         }
+        const { cityReviewReadOnly: _cityReviewReadOnly, ...cityFields } = incoming;
         next = {
-          ...app, ...incoming, id, updatedAt: now,
+          ...app, ...cityFields, id, updatedAt: now,
           schoolReview: app.schoolReview, preparedByUserId: app.preparedByUserId,
           preparedByUserEmail: app.preparedByUserEmail, preparedByUserName: app.preparedByUserName,
           institutionId: app.institutionId, institutionName: app.institutionName,

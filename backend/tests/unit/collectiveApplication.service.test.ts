@@ -208,5 +208,23 @@ describe('Backend V2: Collective Application Domain Service Unit Tests', () => {
     const dossiers = await service.listCityApplications(manager, draft.seasonId);
     assert.deepEqual(dossiers.map(({ application }) => application.id).sort(), ['forwarded', 'legacy']);
     await assert.rejects(() => service.listCityApplications(preparerActor, draft.seasonId), { status: 403 });
+
+    const officer: AuthenticatedActor = { ...manager, activeRole: 'CITY_OFFICER', roles: ['CITY_OFFICER'] };
+    assert.deepEqual(
+      (await service.listCityApplications(officer, draft.seasonId)).map(({ application }) => application.id).sort(),
+      ['forwarded', 'legacy'],
+    );
+    const withWaiting = await service.listCityApplications(officer, draft.seasonId, true);
+    assert.deepEqual(withWaiting.map(({ application }) => application.id).sort(), ['awaiting-batch', 'forwarded', 'legacy']);
+    assert.equal((await service.getApplicationDetail(officer, 'awaiting-batch')).application.cityReviewReadOnly, true);
+    assert.equal((await service.getApplicationDetail(officer, 'forwarded')).application.cityReviewReadOnly, undefined);
+    assert.deepEqual(
+      (await service.listCityApplications(manager, draft.seasonId, true)).map(({ application }) => application.id).sort(),
+      ['forwarded', 'legacy'],
+    );
+    await assert.rejects(() => service.getApplicationDetail(officer, draft.id), { code: 'APPLICATION_NOT_AT_CITY' });
+    await assert.rejects(() => service.getApplicationDetail(manager, 'awaiting-batch'), { code: 'APPLICATION_NOT_AT_CITY' });
+    await service.assertEvidenceAccess(officer, 'awaiting-batch');
+    await assert.rejects(() => service.assertEvidenceAccess(officer, 'awaiting-batch', true), { status: 403 });
   });
 });

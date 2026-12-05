@@ -31,6 +31,7 @@ import {
 import { extractEvidenceWithOpenAI } from '../copilot/openaiOcr.service';
 import { ApiError } from '../../shared/errors/apiError';
 import { getUdnMemberInstitution, normalizeInstitutionId } from '../institutions/udnMemberInstitutions';
+import { canCityOfficerReadIndividualApplication } from './domainPortal.individual.sync';
 import {
   assertProgramOwner,
   canEditProgramDeclarations,
@@ -73,10 +74,32 @@ async function assertProgramEvidenceAccess(req: Request, record: StoredEvidenceR
   const program = await resolveProgramEvidenceApplication(record.applicationId, record.ownerTrack);
   if (!program) {
     if (record.ownerTrack !== 'INDIVIDUAL') throw ApiError.notFound('hồ sơ chứa minh chứng');
-    return;
+    if (resolveSessionActor(req).role !== 'CITY_OFFICER') return;
+    if (write) throw ApiError.forbidden();
+
+    const id = record.applicationId;
+    const dossier = portalState.studentApplications[id];
+    const staffRecord = portalState.individualStaffRecords.find((item) => item.applicationId === id);
+    if (canCityOfficerReadIndividualApplication(dossier, staffRecord)) return;
+
+    if (isNeonDbSyncEnabled()) {
+      const { dbManager } = await import('../../shared/database/prismaClient');
+      const prisma = await dbManager.getClient();
+      const submitted = await prisma.individualApplication.findFirst({
+        where: {
+          AND: [
+            { OR: [{ id }, { applicationCode: id }] },
+            { OR: [{ submittedToSchoolAt: { not: null } }, { schoolForwardedAt: { not: null } }] },
+          ],
+        },
+        select: { id: true },
+      });
+      if (submitted) return;
+    }
+    throw ApiError.forbidden();
   }
   const actor = requireProgramActor(req);
-  if (!canReadProgram(program.track, actor, program.app)) throw ApiError.forbidden();
+  if (!canReadProgram(program.track, actor, program.app, !write)) throw ApiError.forbidden();
   if (write) {
     assertProgramOwner(actor, program.app);
     if (!canEditProgramDeclarations(program.app, record.requirementOrCriterionId)) {
@@ -731,6 +754,8 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       }
     } else if (ownerTrack !== 'INDIVIDUAL') {
       throw ApiError.notFound('hồ sơ chứa minh chứng');
+    } else if (resolveSessionActor(req).role === 'CITY_OFFICER') {
+      throw ApiError.forbidden();
     }
 
     const ext = (fileName.split('.').pop() || fileType || 'pdf')
@@ -995,6 +1020,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     }
 
     await assertProgramEvidenceAccess(req, record);
+    res.set('Cache-Control', 'private, no-store');
     const fetchDest = String(req.headers['sec-fetch-dest'] || '').toLowerCase();
     const isDirectMediaNavigation =
       req.query.raw === '1' ||
@@ -1076,6 +1102,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     const applicationId = req.query.applicationId as string | undefined;
     const track = req.query.track as string | undefined;
     const actor = resolveSessionActor(req);
+    if (actor.role === 'CITY_OFFICER') res.set('Cache-Control', 'private, no-store');
     const entries = portalState.auditLogs.filter((entry) => {
       if (applicationId && entry.applicationId !== applicationId) return false;
       if (track && entry.track !== track) return false;
@@ -1093,10 +1120,21 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         }
       }
     }
-    const filtered = entries.filter((entry) =>
-      (entry.track !== 'COLLECTIVE' && entry.track !== 'WHITE_BIRD') ||
-      Boolean(entry.applicationId && visibleProgramIds.has(entry.applicationId))
-    );
+    const individualStaffById = actor.role === 'CITY_OFFICER'
+      ? new Map(portalState.individualStaffRecords.map((record) => [record.applicationId, record]))
+      : null;
+    const filtered = entries.filter((entry) => {
+      if (entry.track === 'COLLECTIVE' || entry.track === 'WHITE_BIRD') {
+        return Boolean(entry.applicationId && visibleProgramIds.has(entry.applicationId));
+      }
+      if (entry.track === 'INDIVIDUAL' && individualStaffById) {
+        const id = entry.applicationId;
+        return Boolean(id && canCityOfficerReadIndividualApplication(
+          portalState.studentApplications[id], individualStaffById.get(id)
+        ));
+      }
+      return true;
+    });
 
     res.status(200).json({
       success: true,

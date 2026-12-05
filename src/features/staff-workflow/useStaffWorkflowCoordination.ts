@@ -44,6 +44,7 @@ import {
   buildDefaultCommitteeCase,
 } from '../../staff/fixtures/committeeFixtures';
 import { isApplicationForwardedToCityScope } from '../../staff/committeeSelectors';
+import { isIndividualAtCityForReview } from '../../staff/individualCityEligibility';
 import { SchoolForwardingRecommendation } from '../../staff/schoolReviewTypes';
 import {
   getAllCollectiveApplications,
@@ -901,7 +902,7 @@ export function useStaffWorkflowCoordination({
         } else if (
           (record.currentReviewStage === 'CITY' ||
             record.currentReviewStage === 'COMPLETED' ||
-            staffUser.primaryRole === 'CITY_OFFICER') &&
+            (staffUser.primaryRole === 'CITY_OFFICER' && isIndividualAtCityForReview(record))) &&
           existingWs.reviewStage === 'SCHOOL'
         ) {
           setOfficerWorkspaceMap((prev) => {
@@ -969,6 +970,10 @@ export function useStaffWorkflowCoordination({
       const targetRecord =
         staffApplications.find((a) => a.applicationId === selectedStaffAppId) ||
         staffApplications[0];
+      if (
+        staffUser.primaryRole === 'CITY_OFFICER' &&
+        (!targetRecord || !isIndividualAtCityForReview(targetRecord))
+      ) return;
       const appId = targetRecord?.applicationId || selectedStaffAppId;
       const fallbackBundle = targetRecord
         ? buildFallbackBundleForStaffRecord(targetRecord)

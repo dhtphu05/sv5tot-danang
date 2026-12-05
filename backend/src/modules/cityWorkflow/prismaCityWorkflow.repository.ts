@@ -28,9 +28,11 @@ import type {
 } from './cityWorkflow.types';
 import type { ReviewJudgmentStatus } from '../schoolReviews/schoolReview.types';
 import type { IndividualCriterionCode } from '../individualApplications/individualApplication.types';
+import { assertIndividualDossierAtCity } from '../individualApplications/individualApplication.policy';
 import { collectiveAtCityWhere } from '../collectiveApplications/collectiveApplication.repository';
 import type { CollectiveApplicationDto, CollectiveWorkflowStatus } from '../collectiveApplications/collectiveApplication.types';
 import { assertCollectiveAtCity, collectiveReviewCriteria } from '../schoolReviews/programSchoolReview.policy';
+import { readCityApplicationCounts } from './prismaCityApplicationCounts';
 
 const editableCollectiveReviewStages: readonly CollectiveWorkflowStatus[] = [
   'CITY_UNASSIGNED',
@@ -54,6 +56,17 @@ export class PrismaCityWorkflowRepository implements ICityWorkflowRepository {
       );
     }
     return dbManager.getClient();
+  }
+
+  public async getApplicationCounts() {
+    return readCityApplicationCounts(await this.getPrisma());
+  }
+
+  private async requireIndividualAtCity(prisma: PrismaTransactionScope, id: string) {
+    const application = await prisma.individualApplication.findUnique({ where: { id } });
+    if (!application) throw ApiError.notFound('Hồ sơ cá nhân', 'APPLICATION_NOT_FOUND');
+    assertIndividualDossierAtCity(application);
+    return application;
   }
 
   private async requireCollectiveAtCity(prisma: PrismaTransactionScope, id: string): Promise<CollectiveCityState> {
@@ -243,10 +256,7 @@ export class PrismaCityWorkflowRepository implements ICityWorkflowRepository {
   }): Promise<void> {
     const prisma = await this.getPrisma();
 
-    const current = await prisma.individualApplication.findUnique({
-      where: { id: data.applicationId },
-    });
-    if (!current) throw ApiError.notFound('Không tìm thấy hồ sơ cá nhân.');
+    const current = await this.requireIndividualAtCity(prisma, data.applicationId);
 
     await prisma.$transaction([
       prisma.individualApplication.update({
@@ -323,6 +333,7 @@ export class PrismaCityWorkflowRepository implements ICityWorkflowRepository {
     flaggedEvidenceLinkIds?: string[];
   }): Promise<CityCriterionJudgmentDto> {
     const prisma = await this.getPrisma();
+    await this.requireIndividualAtCity(prisma, data.applicationId);
 
     const upserted = await prisma.cityCriterionReviewJudgment.upsert({
       where: {
@@ -436,12 +447,7 @@ export class PrismaCityWorkflowRepository implements ICityWorkflowRepository {
     expectedVersion?: number
   ): Promise<void> {
     const prisma = await this.getPrisma();
-    const current = await prisma.individualApplication.findUnique({
-      where: { id: applicationId },
-    });
-    if (!current) {
-      throw ApiError.notFound('Không tìm thấy hồ sơ cá nhân.', 'APPLICATION_NOT_FOUND');
-    }
+    const current = await this.requireIndividualAtCity(prisma, applicationId);
 
     if (
       current.cityWorkflowStatus === 'COMMITTEE_PENDING' ||
@@ -534,10 +540,7 @@ export class PrismaCityWorkflowRepository implements ICityWorkflowRepository {
 
   public async reopenIndividualReview(applicationId: string, officerUserId: string, reason?: string): Promise<void> {
     const prisma = await this.getPrisma();
-    const current = await prisma.individualApplication.findUnique({
-      where: { id: applicationId },
-    });
-    if (!current) throw ApiError.notFound('Không tìm thấy hồ sơ cá nhân.');
+    const current = await this.requireIndividualAtCity(prisma, applicationId);
     if (current.currentReviewStage === 'COMPLETED' || current.cityWorkflowStatus === 'PUBLISHED') {
       throw ApiError.conflict('Không thể mở lại thẩm định hồ sơ đã được công bố quyết định công nhận.', 'ALREADY_PUBLISHED');
     }
@@ -575,6 +578,7 @@ export class PrismaCityWorkflowRepository implements ICityWorkflowRepository {
 
   public async getIndividualJudgments(applicationId: string): Promise<CityCriterionJudgmentDto[]> {
     const prisma = await this.getPrisma();
+    await this.requireIndividualAtCity(prisma, applicationId);
     const list = await prisma.cityCriterionReviewJudgment.findMany({
       where: { individualApplicationId: applicationId },
     });

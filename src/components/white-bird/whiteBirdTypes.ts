@@ -769,6 +769,7 @@ export interface WhiteBirdRequirementsMap {
 
 export interface WhiteBirdApplication {
   schoolReview?: ProgramSchoolReview;
+  cityReviewReadOnly?: boolean;
   id: string;
   nominationTitle: string;
   category: WhiteBirdCategory;

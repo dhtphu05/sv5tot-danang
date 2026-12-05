@@ -80,6 +80,7 @@ import {
   StaffApplicationQueueRouteView,
 } from '../../../widgets/staff-backoffice/StaffQueueAndUtilityViews';
 import { isBackendMode } from '../../../shared/config/executionMode';
+import { isIndividualAtCityForReview } from '../../individualCityEligibility';
 import {
   subscribeCopilotOcrUpdates,
   triggerEvidenceOcr,
@@ -360,6 +361,7 @@ export const StaffBackofficeViews: React.FC<StaffBackofficeViewsProps> = ({
     let cancelled = false;
     const tasks: Promise<any>[] = [];
     for (const app of applications) {
+      if (currentUser.primaryRole === 'CITY_OFFICER' && !isIndividualAtCityForReview(app)) continue;
       const studentApp = (app as any).studentApplication;
       if (!studentApp?.criteria) continue;
       for (const crit of studentApp.criteria) {
@@ -400,7 +402,7 @@ export const StaffBackofficeViews: React.FC<StaffBackofficeViewsProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [applications]);
+  }, [applications, currentUser.primaryRole]);
 
   const isOfficer = currentUser.primaryRole === 'CITY_OFFICER';
   const isManager = currentUser.primaryRole === 'CITY_MANAGER';
@@ -610,10 +612,11 @@ export const StaffBackofficeViews: React.FC<StaffBackofficeViewsProps> = ({
     void ocrTick;
     return buildIndividualApplicationTableColumns({
       isManager,
+      isOfficer,
       onAssignOfficer,
       onOpenApplicationReview,
     });
-  }, [isManager, onAssignOfficer, onOpenApplicationReview, ocrTick]);
+  }, [isManager, isOfficer, onAssignOfficer, onOpenApplicationReview, ocrTick]);
 
   const activeSeasonLabel = currentSeason
     ? `Năm học ${currentSeason.schoolYear}`

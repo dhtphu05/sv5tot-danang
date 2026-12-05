@@ -10,6 +10,7 @@
 import type { IEvidenceRepository } from './evidence.repository';
 import type { IIndividualApplicationRepository } from '../individualApplications/individualApplication.repository';
 import type { IndividualApplicationDto } from '../individualApplications/individualApplication.types';
+import { isSubmittedIndividualDossier } from '../individualApplications/individualApplication.policy';
 import type { AuthenticatedActor } from '../authorization/authorization.types';
 import type { CollectiveApplicationService } from '../collectiveApplications/collectiveApplication.service';
 import type {
@@ -30,6 +31,12 @@ import {
   verifyEvidenceMagicBytes,
 } from '../../shared/storage/r2StorageClient';
 
+function assertIndividualEvidenceOwnerRole(actor: AuthenticatedActor): void {
+  if (actor.activeRole === 'CITY_OFFICER') {
+    throw ApiError.forbidden('Cán bộ Thành phố chỉ xem minh chứng do sinh viên kê khai.');
+  }
+}
+
 export class EvidenceService {
   constructor(
     private readonly repo: IEvidenceRepository,
@@ -44,6 +51,8 @@ export class EvidenceService {
   ): Promise<UploadIntentResponse> {
     if (input.track === 'COLLECTIVE') {
       await this.assertCollectiveEvidenceAccess(actor, input.applicationId, true);
+    } else {
+      assertIndividualEvidenceOwnerRole(actor);
     }
     if (input.sizeBytes <= 0 || input.sizeBytes > MAX_EVIDENCE_SIZE_BYTES) {
       throw ApiError.payloadTooLarge(
@@ -113,6 +122,8 @@ export class EvidenceService {
     }
     if (obj.track === 'COLLECTIVE') {
       await this.assertCollectiveEvidenceAccess(actor, obj.collectiveAppId, true);
+    } else {
+      assertIndividualEvidenceOwnerRole(actor);
     }
 
     if (obj.isFinalized) {
@@ -160,6 +171,7 @@ export class EvidenceService {
     if (obj.ownerUserId !== actor.userId && actor.activeRole !== 'ADMIN') {
       throw ApiError.forbidden('Chỉ người tải lên minh chứng mới có quyền hoàn tất đối tượng này.');
     }
+    if (obj.track === 'INDIVIDUAL') assertIndividualEvidenceOwnerRole(actor);
 
     if (obj.scanStatus === 'QUARANTINED') {
       throw ApiError.badRequest(
@@ -366,6 +378,7 @@ export class EvidenceService {
     evidenceObjectId: string,
     declarationItemId: string
   ): Promise<ApplicationEvidenceLinkDto> {
+    assertIndividualEvidenceOwnerRole(actor);
     const obj = await this.repo.findById(evidenceObjectId);
     if (!obj) throw ApiError.notFound('Không tìm thấy đối tượng minh chứng.');
     if (obj.ownerUserId !== actor.userId && actor.activeRole !== 'ADMIN') {
@@ -413,6 +426,8 @@ export class EvidenceService {
     }
     if (link.collectiveAppId) {
       await this.assertCollectiveEvidenceAccess(actor, link.collectiveAppId, true);
+    } else {
+      assertIndividualEvidenceOwnerRole(actor);
     }
     await this.repo.unlink(linkId);
   }
@@ -443,10 +458,17 @@ export class EvidenceService {
       // Fallback to portalState.individualStaffRecords only when using production Prisma repository
       if (this.applicationRepo!.constructor.name === 'PrismaIndividualApplicationRepository') {
         const { portalState } = await import('../domainPortal/domainPortal.state');
+        const { isIndividualPortalDossierAtCity, canCityOfficerReadIndividualApplication } =
+          await import('../domainPortal/domainPortal.individual.sync');
         const portalRec = (portalState?.individualStaffRecords || []).find(
           (r: any) => r.applicationId === appId || r.id === appId
         );
         if (portalRec) {
+          const atCity = isIndividualPortalDossierAtCity(portalRec);
+          const submitted = canCityOfficerReadIndividualApplication(
+            portalState.studentApplications[portalRec.applicationId],
+            portalRec
+          );
           return {
             id: portalRec.applicationId,
             applicationCode: portalRec.applicationId,
@@ -459,15 +481,8 @@ export class EvidenceService {
             academicYear: '2025-2026',
             studentCodeSnapshot: portalRec.student?.studentCode || '',
             fullNameSnapshot: portalRec.student?.fullName || '',
-            currentReviewStage:
-              portalRec.currentReviewStage === 'CITY' ||
-              portalRec.schoolPreliminaryStatus === 'forwarded_to_city'
-                ? 'CITY_REVIEW'
-                : 'SCHOOL_PRELIMINARY',
-            schoolPreliminaryStatus:
-              portalRec.schoolPreliminaryStatus === 'forwarded_to_city'
-                ? 'FORWARDED_TO_CITY'
-                : 'PENDING_SCHOOL_REVIEW',
+            currentReviewStage: atCity ? 'CITY_REVIEW' : submitted ? 'SCHOOL_PRELIMINARY' : 'STUDENT_DRAFT',
+            schoolPreliminaryStatus: atCity ? 'FORWARDED_TO_CITY' : submitted ? 'PENDING_SCHOOL_REVIEW' : 'NOT_SUBMITTED',
             cityWorkflowStatus: 'CITY_UNASSIGNED',
             openSupplementCount: 0,
             version: 1,
@@ -500,6 +515,19 @@ export class EvidenceService {
     }
     // 1. Technical ADMIN has audit and maintenance access
     if (actor.activeRole === 'ADMIN') {
+      return;
+    }
+
+    if (actor.activeRole === 'CITY_OFFICER') {
+      const app = obj.individualAppId
+        ? await this.lookupIndividualAppCached(obj.individualAppId, appCache)
+        : null;
+      if (!app || !isSubmittedIndividualDossier(app)) {
+        throw ApiError.forbidden(
+          'Cán bộ Thành phố chỉ xem minh chứng gắn với hồ sơ đã nộp.',
+          'FORBIDDEN_EVIDENCE_ACCESS'
+        );
+      }
       return;
     }
 
@@ -551,8 +579,8 @@ export class EvidenceService {
       return;
     }
 
-    // 4. City Roles: CITY_OFFICER, CITY_MANAGER, CITY_COMMITTEE
-    if (actor.activeRole === 'CITY_OFFICER' || actor.activeRole === 'CITY_MANAGER' || actor.activeRole === 'CITY_COMMITTEE') {
+    // 4. City management and committee
+    if (actor.activeRole === 'CITY_MANAGER' || actor.activeRole === 'CITY_COMMITTEE') {
       if (obj.track === 'INDIVIDUAL' && obj.individualAppId && this.applicationRepo) {
         const app = await this.lookupIndividualAppCached(obj.individualAppId, appCache);
         if (app && (app.currentReviewStage === 'STUDENT_DRAFT' || app.schoolPreliminaryStatus === 'PENDING_SCHOOL_REVIEW')) {

@@ -1,6 +1,6 @@
 import type { Request, RequestHandler, Response } from 'express';
 import { ApiError } from '../../shared/errors/apiError';
-import type { ProgramSchoolReview } from '../schoolReviews/programSchoolReview.policy';
+import { isProgramSchoolReviewAwaitingTransfer, type ProgramSchoolReview } from '../schoolReviews/programSchoolReview.policy';
 import {
   compareAndSetPortalProgramRecord,
   isNeonDbSyncEnabled,
@@ -15,6 +15,7 @@ export type PortalActor = ReturnType<typeof resolveSessionActor>;
 
 const cityRoles = new Set(['ADMIN', 'CITY_MANAGER', 'CITY_OFFICER', 'CITY_COMMITTEE']);
 const preparerRoles = new Set(['STUDENT', 'COLLECTIVE_PREPARER']);
+const legacySchoolStatuses = new Set(['returned_for_correction', 'submitted_for_unit_confirmation']);
 export const cityStatuses: Record<PortalProgramTrack, Set<string>> = {
   collective: new Set([
     'unit_confirmed_and_forwarded', 'city_unassigned', 'city_assigned', 'city_in_review',
@@ -57,11 +58,27 @@ export function isProgramCityEligible(track: PortalProgramTrack, app: PortalProg
     (!app.schoolReview || (app.schoolReview.status === 'forwarded' && Boolean(app.schoolReview.forwardingBatchId)));
 }
 
-export function canReadProgram(track: PortalProgramTrack, actor: PortalActor, app: PortalProgramApplication): boolean {
+export function isLegacySchoolApplication(app: PortalProgramApplication): boolean {
+  return !app.schoolReview && legacySchoolStatuses.has(app.status);
+}
+
+export function isProgramAwaitingCityTransfer(track: PortalProgramTrack, app: PortalProgramApplication): boolean {
+  return (app.status === 'school_review' && isProgramSchoolReviewAwaitingTransfer(app.schoolReview)) ||
+    (track === 'collective' && isLegacySchoolApplication(app));
+}
+
+export function canReadProgram(
+  track: PortalProgramTrack,
+  actor: PortalActor,
+  app: PortalProgramApplication,
+  includeWaiting = false
+): boolean {
   if (actor.role === 'SCHOOL_OFFICER') {
     return Boolean(actor.unitId && app.schoolReview?.unitId === actor.unitId);
   }
-  return isProgramOwner(actor, app) || (cityRoles.has(actor.role) && isProgramCityEligible(track, app));
+  return isProgramOwner(actor, app) ||
+    (cityRoles.has(actor.role) && isProgramCityEligible(track, app)) ||
+    (includeWaiting && actor.role === 'CITY_OFFICER' && isProgramAwaitingCityTransfer(track, app));
 }
 
 export function isProgramCityActor(actor: PortalActor): boolean {

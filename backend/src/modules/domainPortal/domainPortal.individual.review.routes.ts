@@ -21,8 +21,10 @@ import {
   isNonUdnInstitutionRecord,
 } from './domainPortal.state';
 import {
+  canCityOfficerReadIndividualApplication,
   collectCriterionDeclarations,
   ensureAllSubmittedApplicationsHaveStaffRecords,
+  isIndividualPortalDossierAtCity,
 } from './domainPortal.individual.sync';
 
 const LEGACY_UDN_UNIT_IDS = new Set([
@@ -35,6 +37,17 @@ const LEGACY_UDN_UNIT_IDS = new Set([
   'unit-vnuk',
   'unit-udck',
   'unit-smp',
+]);
+
+const SCHOOL_WORKSPACE_STATUSES = new Set([
+  'unassigned', 'assigned_not_started', 'under_review',
+  'supplement_requested', 'supplement_returned', 'needs_recheck', 'review_completed',
+]);
+
+const SCHOOL_PRELIMINARY_SAVE_STATUSES = new Set([
+  'pending_intake', 'school_pending', 'under_review', 'in_review', 'school_reviewing',
+  'supplement_requested', 'school_supplement', 'supplement_returned', 'preliminary_completed',
+  'recommended_forwarding', 'eligible_for_city', 'not_recommended', 'not_eligible_at_school', 'school_rejected',
 ]);
 
 function normalizeUnitId(unitId?: string | null): string | undefined {
@@ -78,7 +91,8 @@ function assertSchoolOfficerUnitAndMutable(
       });
       return false;
     }
-    if (record.schoolPreliminaryStatus === 'forwarded_to_city' || record.currentReviewStage === 'CITY') {
+    if (isIndividualPortalDossierAtCity(record) ||
+      record.schoolPreliminaryStatus === 'forwarded_to_city' || record.currentReviewStage === 'CITY') {
       res.status(409).json({
         success: false,
         errorCode: 'ALREADY_FORWARDED_TO_CITY',
@@ -90,10 +104,17 @@ function assertSchoolOfficerUnitAndMutable(
   return true;
 }
 
+function cityOfficerReadOnlyFields(role: string, record: Record<string, any>) {
+  return role === 'CITY_OFFICER' && !isIndividualPortalDossierAtCity(record)
+    ? { cityReviewReadOnly: true }
+    : {};
+}
+
 export function registerIndividualReviewPortalRoutes(router: Router): void {
   router.get('/individual/applications', (req: Request, res: Response): void => {
     ensureAllSubmittedApplicationsHaveStaffRecords();
     const actor = resolveSessionActor(req);
+    if (actor.role === 'CITY_OFFICER') res.set('Cache-Control', 'private, no-store');
     const enforceUnitId =
       actor.authenticated && actor.role === 'SCHOOL_OFFICER'
         ? normalizeUnitId(actor.unitId)
@@ -102,12 +123,15 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       .filter(
         (r) =>
           (!enforceUnitId || resolveCanonicalRecordUnitId(r) === enforceUnitId) &&
+          (actor.role !== 'CITY_OFFICER' ||
+            canCityOfficerReadIndividualApplication(portalState.studentApplications[r.applicationId], r)) &&
           (isTestRuntime() ||
             (!isLegacyMockOrTestAppId(r?.applicationId) &&
               !isNonUdnInstitutionRecord(r)))
       )
       .map((r) => ({
         ...r,
+        ...cityOfficerReadOnlyFields(actor.role, r),
         schoolReviewUnitId: resolveCanonicalRecordUnitId(r) || r.schoolReviewUnitId,
         studentApplication: portalState.studentApplications[r.applicationId] || undefined,
       }));
@@ -120,10 +144,14 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
 
   router.get('/individual/applications/:id', (req: Request, res: Response): void => {
     ensureAllSubmittedApplicationsHaveStaffRecords();
+    const actor = resolveSessionActor(req);
+    if (actor.role === 'CITY_OFFICER') res.set('Cache-Control', 'private, no-store');
     const record = portalState.individualStaffRecords.find(
       (r) => r.applicationId === req.params.id
     );
-    if (!record) {
+    const studentApplication = portalState.studentApplications[req.params.id];
+    if (!record || (actor.role === 'CITY_OFFICER' &&
+      !canCityOfficerReadIndividualApplication(studentApplication, record))) {
       res.status(404).json({
         success: false,
         errorCode: 'APPLICATION_NOT_FOUND',
@@ -131,7 +159,6 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       });
       return;
     }
-    const actor = resolveSessionActor(req);
     const actorUnitId = normalizeUnitId(actor.unitId);
     const recordUnitId = resolveCanonicalRecordUnitId(record);
     if (
@@ -152,8 +179,9 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       success: true,
       data: {
         ...record,
+        ...cityOfficerReadOnlyFields(actor.role, record),
         schoolReviewUnitId: recordUnitId || record.schoolReviewUnitId,
-        studentApplication: portalState.studentApplications[record.applicationId] || undefined,
+        studentApplication,
       },
     });
   });
@@ -161,6 +189,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
   router.get('/school-review/applications', (req: Request, res: Response): void => {
     ensureAllSubmittedApplicationsHaveStaffRecords();
     const actor = resolveSessionActor(req);
+    if (actor.role === 'CITY_OFFICER') res.set('Cache-Control', 'private, no-store');
     const unitId = normalizeUnitId(
       actor.authenticated && actor.role === 'SCHOOL_OFFICER' && actor.unitId
         ? actor.unitId
@@ -175,12 +204,14 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
     )
       .filter(
         (r) =>
-          isTestRuntime() ||
-          (!isLegacyMockOrTestAppId(r?.applicationId) &&
-            !isNonUdnInstitutionRecord(r))
+          (actor.role !== 'CITY_OFFICER' ||
+            canCityOfficerReadIndividualApplication(portalState.studentApplications[r.applicationId], r)) &&
+          (isTestRuntime() ||
+            (!isLegacyMockOrTestAppId(r?.applicationId) && !isNonUdnInstitutionRecord(r)))
       )
       .map((r) => ({
         ...r,
+        ...cityOfficerReadOnlyFields(actor.role, r),
         schoolReviewUnitId: resolveCanonicalRecordUnitId(r) || r.schoolReviewUnitId,
         studentApplication: portalState.studentApplications[r.applicationId] || undefined,
       }));
@@ -238,9 +269,12 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
 
   router.get('/individual/applications/:id/review-workspace', (req: Request, res: Response): void => {
     const { id } = req.params;
+    const { role } = resolveSessionActor(req);
+    if (role === 'CITY_OFFICER') res.set('Cache-Control', 'private, no-store');
     const record = portalState.individualStaffRecords.find((r) => r.applicationId === id);
     const studentApplication = portalState.studentApplications[id];
-    if (!record && !studentApplication) {
+    if ((!record && !studentApplication) ||
+      (role === 'CITY_OFFICER' && !canCityOfficerReadIndividualApplication(studentApplication, record))) {
       res.status(404).json({ success: false, error: `Không tìm thấy hồ sơ ${id}` });
       return;
     }
@@ -251,7 +285,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         workspace: record?.workspaceState || null,
         workspaceState: record?.workspaceState || null,
         studentApplication: studentApplication || null,
-        record: record || null,
+        record: record ? { ...record, ...cityOfficerReadOnlyFields(role, record) } : null,
       },
     });
   });
@@ -264,7 +298,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       const {
         workspaceState: rawWorkspaceState,
         workspace,
-        workflowStatus,
+        workflowStatus: requestedWorkflowStatus,
         schoolPreliminaryStatus,
         assignmentStatus,
         latestOperationalNote,
@@ -272,16 +306,36 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         studentApplication,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } = (req.body || {}) as Record<string, any>;
-      const workspaceState = rawWorkspaceState || workspace;
-
       const idx = portalState.individualStaffRecords.findIndex((r) => r.applicationId === id);
       if (idx === -1) {
         res.status(404).json({ success: false, error: `Không tìm thấy hồ sơ ${id}` });
         return;
       }
-      if (!assertSchoolOfficerUnitAndMutable(req, res, portalState.individualStaffRecords[idx])) {
+      const current = portalState.individualStaffRecords[idx];
+      if (!assertSchoolOfficerUnitAndMutable(req, res, current)) {
         return;
       }
+      const actor = resolveSessionActor(req);
+      const isAtCity = isIndividualPortalDossierAtCity(current);
+      if ((actor.role === 'CITY_OFFICER' || actor.role === 'CITY_MANAGER') &&
+        !isAtCity) {
+        res.status(403).json({
+          success: false,
+          errorCode: 'INDIVIDUAL_NOT_FORWARDED_TO_CITY',
+          error: 'Hồ sơ đang chờ Trường chuyển giao.',
+        });
+        return;
+      }
+      const incomingWorkspace = rawWorkspaceState || workspace;
+      const workspaceState = incomingWorkspace && !isAtCity
+        ? { ...incomingWorkspace, reviewStage: 'SCHOOL' }
+        : incomingWorkspace;
+      const workflowStatus = isAtCity || SCHOOL_WORKSPACE_STATUSES.has(requestedWorkflowStatus)
+        ? requestedWorkflowStatus
+        : undefined;
+      const nextSchoolStatus = !isAtCity && SCHOOL_PRELIMINARY_SAVE_STATUSES.has(schoolPreliminaryStatus)
+        ? schoolPreliminaryStatus
+        : undefined;
 
       if (studentApplication && typeof studentApplication === 'object') {
         const existingStuApp = portalState.studentApplications[id] || {};
@@ -312,15 +366,14 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
             : studentApplication.criteria || existingStuApp.criteria;
         portalState.studentApplications[id] = {
           ...existingStuApp,
-          ...studentApplication,
           criteria: preservedCriteria,
           otherAchievements: preservedOtherAchievements,
+          supplementRequests: Array.isArray(studentApplication.supplementRequests)
+            ? studentApplication.supplementRequests
+            : existingStuApp.supplementRequests,
           applicationId: id,
         };
       }
-
-      const current = portalState.individualStaffRecords[idx];
-      const actor = resolveSessionActor(req);
 
       const completedMap = workspaceState?.criterionCompletedMap || {};
       const conclusionsMap = workspaceState?.criterionConclusions || {};
@@ -417,7 +470,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       });
 
       const resolvedSchoolStatus =
-        schoolPreliminaryStatus ||
+        nextSchoolStatus ||
         (actor.role === 'SCHOOL_OFFICER'
           ? workflowStatus === 'review_completed'
             ? 'preliminary_completed'
@@ -454,6 +507,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         otherAchievementsEvidenceCount;
 
       const isCityReviewCompleted =
+        isAtCity &&
         actor.role !== 'SCHOOL_OFFICER' &&
         ((workflowStatus || current.workflowStatus) === 'review_completed' ||
           completedCount === 5);

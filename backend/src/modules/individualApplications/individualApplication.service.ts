@@ -32,6 +32,7 @@ import type { IEmailService } from '../../shared/email/email.types';
 import { logger } from '../../shared/logging/logger';
 import type { AuthenticatedActor } from '../authorization/authorization.types';
 import { ApiError } from '../../shared/errors/apiError';
+import { isSubmittedIndividualDossier } from './individualApplication.policy';
 import type { IndividualAdvisoryEvaluationResult, DeclarationItemInput } from '../criteria/criteria.types';
 
 export class IndividualApplicationService {
@@ -623,6 +624,8 @@ export class IndividualApplicationService {
       if (!actor.schoolReviewUnitId || actor.schoolReviewUnitId !== app.schoolReviewUnitId) {
         throw ApiError.forbidden('Hồ sơ này không thuộc Đơn vị xét sơ tuyển của bạn.');
       }
+    } else if (actor.activeRole === 'CITY_OFFICER' && !isSubmittedIndividualDossier(app)) {
+      throw ApiError.notFound('Hồ sơ ứng viên', 'APPLICATION_NOT_FOUND');
     }
   }
 

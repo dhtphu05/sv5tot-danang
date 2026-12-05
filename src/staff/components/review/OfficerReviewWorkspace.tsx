@@ -12,6 +12,7 @@
  */
 
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import { isIndividualAtCityForReview } from '../../individualCityEligibility';
 import { CRITERIA, CRITERIA_LIST, CriterionDefinition } from '../../../tokens';
 import {
   CRITERIA_DEFINITIONS,
@@ -147,6 +148,9 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
   const effectiveStage: ReviewStage =
     reviewStage || (isSchoolUser ? 'SCHOOL' : 'CITY');
   const isSchoolStage = effectiveStage === 'SCHOOL' || isSchoolUser;
+  const awaitingCityTransfer = currentUser.primaryRole === 'CITY_OFFICER' &&
+    Boolean(applicationRecord && !isIndividualAtCityForReview(applicationRecord));
+  const showCityAi = !isSchoolStage && !awaitingCityTransfer;
 
   const effectiveStudentApp = useMemo(() => {
     if (!studentApp) return studentApp;
@@ -233,7 +237,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!effectiveStudentApp?.criteria) return;
+    if (awaitingCityTransfer || !effectiveStudentApp?.criteria) return;
     let cancelled = false;
     const tasks: Promise<any>[] = [];
     for (const crit of effectiveStudentApp.criteria) {
@@ -267,7 +271,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [workspaceState.applicationId, effectiveStudentApp]);
+  }, [awaitingCityTransfer, workspaceState.applicationId, effectiveStudentApp]);
 
   const applicationAiVerdict = useMemo(() => {
     return evaluateApplicationPreliminaryVerdict({
@@ -350,9 +354,9 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
           !isCityPublished)
   );
 
-  const effectiveCanMutate = accessCheck.canMutate || canReopenCompletedReview;
+  const effectiveCanMutate = !awaitingCityTransfer && (accessCheck.canMutate || canReopenCompletedReview);
   const effectiveIsReadOnly = Boolean(
-    accessCheck.isReadOnly && !canReopenCompletedReview
+    awaitingCityTransfer || (accessCheck.isReadOnly && !canReopenCompletedReview)
   );
 
   const dossierReview = useMemo(
@@ -569,7 +573,11 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
 
   return (
     <div className="flex-1 min-w-0 bg-[#F4F7FA] p-4 lg:p-5 xl:p-6 max-w-[1720px] 2xl:max-w-[1840px] w-full mx-auto space-y-3.5">
-      <OfficerReviewTopBanners
+      {awaitingCityTransfer ? (
+        <div role="status" className="rounded-[6px] border border-[#DCE7EE] bg-white px-4 py-3 text-[13px] text-[#334E68]">
+          <strong>Chờ Trường chuyển giao</strong> · Hồ sơ đang ở chế độ chỉ xem.
+        </div>
+      ) : <OfficerReviewTopBanners
         isSimulatedStaleState={false}
         onReloadStaleState={() => {}}
         isSchoolStage={isSchoolStage}
@@ -577,7 +585,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         onOpenSchoolHistory={() => setIsSchoolHistoryOpen(true)}
         hasStartedReview={workspaceState.hasStartedReview}
         onStartReview={handleStartReview}
-      />
+      />}
 
       {/* COMPACT APPLICATION HEADER */}
       <ReviewApplicationHeader
@@ -593,8 +601,8 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         onOpenHistory={() => setIsHistoryDrawerOpen(true)}
         onOpenCompleteDialog={() => setIsCompleteDialogOpen(true)}
         historyCount={workspaceState.historyEvents.length}
-        onOpenAiSummary={isSchoolStage ? undefined : () => setIsAiSummaryOpen(true)}
-        onOpenAgentActivity={isSchoolStage ? undefined : () => setIsAgentRailOpen(true)}
+        onOpenAiSummary={showCityAi ? () => setIsAiSummaryOpen(true) : undefined}
+        onOpenAgentActivity={showCityAi ? () => setIsAgentRailOpen(true) : undefined}
         isRightInspectorOpenOnCompact={isCompactInspectorOpen}
         onToggleRightInspectorOnCompact={() =>
           setIsCompactInspectorOpen((prev) => !prev)
@@ -682,7 +690,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
 
         {/* Quick Actions: Quiet AI (City Stage Only) & Complete Review */}
         <div className="flex items-center gap-2 ml-auto shrink-0">
-          {!isSchoolStage && (
+          {showCityAi && (
             <button
               type="button"
               onClick={() => {
@@ -819,7 +827,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap self-end sm:self-auto">
-          {!isSchoolStage &&
+          {showCityAi &&
             dossierReview.passedCriteriaCount === 5 &&
             applicationAiVerdict.consistentCriteriaCount < 5 && (
               <span
@@ -862,7 +870,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
       </div>
 
       {/* PRELIMINARY OCR & CRITERIA EVALUATION BAR (City-Level Officers Only) */}
-      {!isSchoolStage && (
+      {showCityAi && (
         <OfficerReviewAiQuietSection
           verdict={applicationAiVerdict}
           completedCriteriaCount={dossierReview.concludedCriteriaCount}
@@ -1097,7 +1105,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
                 criterionNumber={critDef?.number || 1}
                 assessment={assessment}
                 aiPreliminaryAssessment={
-                  isSchoolStage
+                  !showCityAi
                     ? undefined
                     : applicationAiVerdict.criteriaAssessments[
                         critId as CriterionDefinition['id']
@@ -1164,7 +1172,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
             });
           }}
           hasStartedReview={workspaceState.hasStartedReview}
-          onStartReview={handleStartReview}
+          onStartReview={awaitingCityTransfer ? undefined : handleStartReview}
           reviewStage={effectiveStage}
         />
       )}
@@ -1187,6 +1195,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
           }
           evidenceRecordsMap={workspaceState.evidenceRecords}
           canMutate={effectiveCanMutate}
+          viewOnly={awaitingCityTransfer}
           onClose={() =>
             setEvidenceViewerState((prev) => ({
               ...prev,
@@ -1207,7 +1216,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         />
       )}
 
-      {supplementModalState.isOpen && (() => {
+      {effectiveCanMutate && supplementModalState.isOpen && (() => {
         const modalCritDef = CRITERIA_DEFINITIONS[supplementModalState.scope.criterionId];
         let modalReqTitle = selectedRequirementDef.title;
         if (modalCritDef) {
@@ -1273,11 +1282,11 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         onCloseAppInfoModal={() => setIsAppInfoModalOpen(false)}
         isHistoryDrawerOpen={isHistoryDrawerOpen}
         onCloseHistoryDrawer={() => setIsHistoryDrawerOpen(false)}
-        isCompleteDialogOpen={isCompleteDialogOpen}
+        isCompleteDialogOpen={effectiveCanMutate && isCompleteDialogOpen}
         onCloseCompleteDialog={() => setIsCompleteDialogOpen(false)}
-        isAiSummaryOpen={!isSchoolStage && isAiSummaryOpen}
+        isAiSummaryOpen={showCityAi && isAiSummaryOpen}
         onCloseAiSummary={() => setIsAiSummaryOpen(false)}
-        isAgentRailOpen={!isSchoolStage && isAgentRailOpen}
+        isAgentRailOpen={showCityAi && isAgentRailOpen}
         onCloseAgentRail={() => setIsAgentRailOpen(false)}
         isDemoTourOpen={false}
         onCloseDemoTour={() => {}}
@@ -1291,7 +1300,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         onSelectCriterionFromAiSummary={handleSelectCriterion}
       />
 
-      {!isSchoolStage && (
+      {showCityAi && (
         <VirtualAiReviewReport
           isOpen={isVirtualAiReportOpen}
           onClose={() => setIsVirtualAiReportOpen(false)}

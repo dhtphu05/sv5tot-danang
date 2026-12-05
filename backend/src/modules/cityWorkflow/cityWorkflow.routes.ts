@@ -18,6 +18,7 @@ export function createCityWorkflowRouter(
   router.use(auth);
 
   // City Manager Intake & Workload Queues
+  router.get('/application-counts', requireRole('CITY_OFFICER'), controller.getApplicationCounts);
   router.get('/intake-queue', requireRole('CITY_MANAGER', 'ADMIN', 'CITY_OFFICER'), controller.getIntakeQueue);
   router.get('/workload', requireRole('CITY_MANAGER', 'ADMIN'), controller.getOfficerWorkload);
   router.post('/assign', requireRole('CITY_MANAGER', 'ADMIN'), controller.assignOfficer);

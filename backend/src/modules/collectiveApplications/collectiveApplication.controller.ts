@@ -37,6 +37,7 @@ export class CollectiveApplicationController {
     if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
     const { id } = req.params;
     const detail = await this.service.getApplicationDetail(req.actor, id);
+    if (detail.application.cityReviewReadOnly) res.set('Cache-Control', 'private, no-store');
     res.status(200).json({
       success: true,
       data: detail,
@@ -192,7 +193,8 @@ export class CollectiveApplicationController {
   public listCityApplications: RequestHandler = asyncHandler(async (req, res) => {
     if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
     const seasonId = typeof req.query.seasonId === 'string' ? req.query.seasonId : undefined;
-    const data = await this.service.listCityApplications(req.actor, seasonId);
+    const data = await this.service.listCityApplications(req.actor, seasonId, req.query.includeWaiting === 'true');
+    if (data.some(({ application }) => application.cityReviewReadOnly)) res.set('Cache-Control', 'private, no-store');
     res.status(200).json({ success: true, data });
   });
 

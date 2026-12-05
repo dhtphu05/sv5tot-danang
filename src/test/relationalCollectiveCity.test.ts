@@ -9,6 +9,7 @@ import {
   saveRelationalCityJudgment,
   type RelationalCityDetail,
 } from '../staff/components/review/relationalCollectiveCity';
+import { mergeCollectiveCityRows } from '../widgets/staff-backoffice/useWaitingProgramApplications';
 
 const detail: RelationalCityDetail = {
   application: {
@@ -50,6 +51,46 @@ test('projects a published non-recognition and the latest City judgment separate
   assert.equal(result.committeeOutcome, 'not_recognized');
   assert.equal(result.finalResult?.decisionNumber, '12/QĐ');
   assert.deepEqual(result.schoolReview?.criteria, {});
+});
+
+test('a forwarded Collective supersedes a pending Portal copy keyed by its application code', () => {
+  const forwarded = projectRelationalCityCollective(detail)!;
+  const { relationalCityRecord, ...portalCopy } = forwarded;
+  const pending = { ...portalCopy, id: relationalCityRecord.applicationCode, status: 'school_review' as const, cityReviewReadOnly: true };
+  const unrelated = { ...pending, id: 'another-collective' };
+  assert.deepEqual(mergeCollectiveCityRows([forwarded], [pending, unrelated]), [forwarded, unrelated]);
+});
+
+test('pending relational dossiers keep their school submission and load without judgment queries', async (context) => {
+  const pending: RelationalCityDetail = {
+    ...detail,
+    application: {
+      ...detail.application,
+      cityReviewReadOnly: true,
+      workflowStatus: 'SCHOOL_REVIEW',
+      schoolReview: {
+        ...detail.application.schoolReview!, status: 'recommended', forwardingBatchId: undefined, forwardedAt: undefined,
+      },
+    },
+  };
+  const calls: string[] = [];
+  context.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    const url = String(input);
+    calls.push(url);
+    const data = url.endsWith('/city-review?includeWaiting=true') ? [pending] : pending;
+    return new Response(JSON.stringify({ success: true, data }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+
+  const [app] = await loadRelationalCityCollectives(undefined, { includeWaiting: true });
+  assert.equal(app.status, 'school_review');
+  assert.equal(app.cityReviewReadOnly, true);
+  assert.equal(app.submittedAt, '2026-11-03T04:00:00.000Z');
+  assert.equal(app.tt01.evidenceFiles[0].id, 'file-id');
+  await loadRelationalCityDetail(app.id);
+  assert.deepEqual(calls, [
+    '/api/v2/collective-applications/city-review?includeWaiting=true',
+    '/api/v2/collective-applications/relational-collective-id',
+  ]);
 });
 
 test('City intake and workspace use the relational routes with the collective track and expected version', async (context) => {

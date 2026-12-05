@@ -26,6 +26,9 @@ import {
 } from 'lucide-react';
 import { StaffRouteId, StaffUser } from '../../staff/types';
 import { ProgramForwardingDocumentButton } from '../../staff/components/review/ProgramForwardingDocumentButton';
+import { getProgramError, openProgramDocument, resolveProgramEvidence } from '../../staff/components/school/programReviewApi';
+import { isWhiteBirdCityEligible, isWhiteBirdWaitingForSchoolTransfer, WAITING_FOR_SCHOOL_TRANSFER_LABEL } from '../../staff/programCityEligibility';
+import { loadWaitingWhiteBirdApplications, useWaitingProgramApplications } from './useWaitingProgramApplications';
 import { ApplicationEvidence } from '../../demo/fixtures/studentApplication';
 import {
   getEvidenceBlobUrl,
@@ -94,16 +97,20 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     });
   }, []);
 
+  const waitingApps = useWaitingProgramApplications(currentUser, loadWaitingWhiteBirdApplications);
   const submittedApps = useMemo(() => {
     void storeTick;
-    return getSubmittedWhiteBirdApplicationsForUdn();
-  }, [storeTick]);
+    const intake = getSubmittedWhiteBirdApplicationsForUdn();
+    const intakeIds = new Set(intake.map((app) => app.id));
+    return [...intake, ...waitingApps.filter((app) => !intakeIds.has(app.id))];
+  }, [storeTick, waitingApps]);
 
   const filteredApps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return submittedApps.filter((app) => {
       if (categoryFilter !== 'ALL' && app.category !== categoryFilter) return false;
-      if (statusFilter !== 'ALL' && app.status !== statusFilter) return false;
+      const status = isWhiteBirdWaitingForSchoolTransfer(app) ? 'waiting_for_transfer' : app.status;
+      if (statusFilter !== 'ALL' && status !== statusFilter) return false;
       if (q) {
         const hay = [
           app.id,
@@ -125,6 +132,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     if (submittedApps.length === 0) return null;
     return submittedApps.find((a) => a.id === selectedAppId) || filteredApps[0] || submittedApps[0];
   }, [submittedApps, filteredApps, selectedAppId]);
+  const canReviewAtCity = Boolean(activeApp && isWhiteBirdCityEligible(activeApp));
 
   useEffect(() => {
     if (activeApp) {
@@ -135,6 +143,11 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   }, [activeApp?.id]);
 
   const handleOpenPreview = async (file: ApplicationEvidence) => {
+    if (!canReviewAtCity) {
+      await openProgramDocument(() => resolveProgramEvidence({ source: 'portal' }, file.id))
+        .catch((cause: unknown) => showToast(getProgramError(cause)));
+      return;
+    }
     setPreviewFile(file);
     setIsLoadingPreview(true);
     try {
@@ -162,11 +175,15 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   };
 
   const handleDownloadFile = async (file: ApplicationEvidence) => {
+    if (!canReviewAtCity) return;
     await downloadEvidenceFile(file.id, file.name);
   };
 
-  const formatStatusBadge = (status: WhiteBirdApplication['status']) => {
-    switch (status) {
+  const formatStatusBadge = (app: WhiteBirdApplication) => {
+    if (isWhiteBirdWaitingForSchoolTransfer(app)) {
+      return { label: WAITING_FOR_SCHOOL_TRANSFER_LABEL, cls: 'bg-[#F1F5F9] text-[#475569] border-[#E2E8F0]' };
+    }
+    switch (app.status) {
       case 'submitted':
         return {
           label: 'Thành phố mới tiếp nhận',
@@ -214,7 +231,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     reqId: WhiteBirdRequirementId,
     judgment: WhiteBirdRequirementJudgment
   ) => {
-    if (!activeApp) return;
+    if (!activeApp || !canReviewAtCity) return;
     const note =
       reqId === 'WB01'
         ? activeApp.wb01ReviewerNote || ''
@@ -232,7 +249,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   };
 
   const handleRequestSupplement = () => {
-    if (!activeApp) return;
+    if (!activeApp || !canReviewAtCity) return;
     if (!supplementNoteInput.trim()) {
       showToast('Vui lòng nhập nội dung yêu cầu sinh viên bổ sung hồ sơ.');
       return;
@@ -246,7 +263,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   };
 
   const handleForwardToCommittee = () => {
-    if (!activeApp) return;
+    if (!activeApp || !canReviewAtCity) return;
     completeWhiteBirdOfficerReviewForCommittee(
       activeApp.id,
       councilNoteInput,
@@ -256,7 +273,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   };
 
   const handleCommitteeDecision = (outcome: 'recognized' | 'not_recognized') => {
-    if (!activeApp) return;
+    if (!activeApp || !canReviewAtCity) return;
     recordWhiteBirdCommitteeDecision(
       activeApp.id,
       outcome,
@@ -276,7 +293,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   // ---------------------------------------------------------------------------
   if (workspaceOpen && activeApp) {
     const catMeta = WHITE_BIRD_CATEGORIES[activeApp.category];
-    const badge = formatStatusBadge(activeApp.status);
+    const badge = formatStatusBadge(activeApp);
 
     return (
       <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-5">
@@ -327,12 +344,12 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
         {/* Nominee Header Card */}
         <div className="bg-white rounded-[14px] border border-[#DCE7EE] p-5 space-y-2">
           <div className="text-[11.5px] font-bold text-[#0D78AE] uppercase tracking-wider">
-            Thẩm định cấp Thành phố · Mã hồ sơ: {activeApp.id}
+            {canReviewAtCity ? 'Thẩm định cấp Thành phố' : 'Tra cứu hồ sơ'} · Mã hồ sơ: {activeApp.id}
           </div>
           <h1 className="text-[19px] font-extrabold text-[#172A3A]">
             {activeApp.nominationTitle}
           </h1>
-          {activeApp.schoolReview?.forwardingBatchId && (
+          {canReviewAtCity && activeApp.schoolReview?.forwardingBatchId && (
             <ProgramForwardingDocumentButton batchId={activeApp.schoolReview.forwardingBatchId} />
           )}
           <div className="flex flex-wrap items-center gap-4 text-[12.5px] text-[#475569] pt-1">
@@ -552,7 +569,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
             >
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EDF3F8] pb-3">
                 <h2 className="text-[15px] font-bold text-[#172A3A]">{sec.title}</h2>
-                {currentUser.primaryRole === 'CITY_COMMITTEE' ? (
+                {canReviewAtCity && (currentUser.primaryRole === 'CITY_COMMITTEE' ? (
                   <span
                     className={`px-3 py-1 rounded-lg text-[12px] font-bold border inline-flex items-center gap-1 ${
                       sec.judgment === 'approved'
@@ -608,7 +625,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
                       <XCircle size={13} /> Không đạt
                     </button>
                   </div>
-                )}
+                ))}
               </div>
 
               {sec.content}
@@ -645,13 +662,13 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
                           >
                             <Eye size={12} /> Xem
                           </button>
-                          <button
+                          {canReviewAtCity && <button
                             type="button"
                             onClick={() => handleDownloadFile(file)}
                             className="px-2.5 py-1 rounded bg-white border border-[#DCE7EE] text-[11.5px] font-semibold text-[#475569] hover:bg-[#F1F5F9] inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Download size={12} /> Tải
-                          </button>
+                          </button>}
                         </div>
                       </div>
                     ))}
@@ -663,7 +680,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
         </div>
 
         {/* Action Panel: Supplement Request + Forward to Committee + Committee Final Decision */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {canReviewAtCity && <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Box 1: Request Supplement or Forward to Committee (City Officer / Manager) */}
           <div className="bg-white rounded-[14px] border border-[#DCE7EE] p-5 space-y-3">
             <h3 className="text-[14.5px] font-bold text-[#172A3A] flex items-center gap-2">
@@ -768,15 +785,15 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
               </div>
             )}
           </div>
-        </div>
+        </div>}
 
-        <CollectiveDocumentPreviewModal
+        {canReviewAtCity && <CollectiveDocumentPreviewModal
           previewFile={previewFile}
           previewBlobUrl={previewBlobUrl}
           isLoadingPreview={isLoadingPreview}
           onClose={handleClosePreview}
           onDownload={handleDownloadFile}
-        />
+        />}
       </div>
     );
   }
@@ -845,6 +862,9 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
             className="h-[36px] px-3 text-[12.5px] font-semibold text-[#172A3A] bg-[#F8FBFD] border border-[#DCE7EE] rounded-[8px]"
           >
             <option value="ALL">Tất cả trạng thái ({submittedApps.length})</option>
+            {currentUser.primaryRole === 'CITY_OFFICER' && (
+              <option value="waiting_for_transfer">{WAITING_FOR_SCHOOL_TRANSFER_LABEL}</option>
+            )}
             <option value="submitted">Thành phố mới tiếp nhận</option>
             <option value="under_review">Đang thẩm định</option>
             <option value="supplement_requested">Đã yêu cầu bổ sung</option>
@@ -862,10 +882,13 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
           <div className="p-10 text-center space-y-2">
             <Award size={28} className="text-[#94A3B8] mx-auto" />
             <div className="text-[14.5px] font-bold text-[#172A3A]">
-              Chưa có hồ sơ Giải thưởng “9/1” nào được nộp lên cấp Thành phố Đà Nẵng
+              {currentUser.primaryRole === 'CITY_OFFICER'
+                ? 'Chưa có hồ sơ Giải thưởng “9/1” phù hợp'
+                : 'Chưa có hồ sơ Giải thưởng “9/1” nào được nộp lên cấp Thành phố Đà Nẵng'}
             </div>
             <p className="text-[12.5px] text-[#607483] max-w-[540px] mx-auto">
-              Hồ sơ sẽ hiển thị tại đây sau khi đơn vị hoàn tất sơ tuyển và chuyển danh sách đề nghị.
+              {currentUser.primaryRole === 'CITY_OFFICER' ? 'Hồ sơ đã nộp chờ trường chuyển có thể tra cứu tại đây.' :
+                'Hồ sơ sẽ hiển thị tại đây sau khi đơn vị hoàn tất sơ tuyển và chuyển danh sách đề nghị.'}
             </p>
           </div>
         ) : (
@@ -884,7 +907,8 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
               <tbody className="divide-y divide-[#EDF3F8] text-[13px]">
                 {filteredApps.map((app) => {
                   const cat = WHITE_BIRD_CATEGORIES[app.category];
-                  const badge = formatStatusBadge(app.status);
+                  const badge = formatStatusBadge(app);
+                  const waiting = isWhiteBirdWaitingForSchoolTransfer(app);
                   return (
                     <tr key={app.id} className="hover:bg-[#F8FBFD]">
                       <td className="py-3.5 px-4">
@@ -916,14 +940,14 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
                       <td className="py-3.5 px-4 text-right">
                         <Button
                           type="button"
-                          variant="primary"
+                          variant={waiting ? 'secondary' : 'primary'}
                           size="sm"
                           onClick={() => {
                             setSelectedAppId(app.id);
                             setWorkspaceOpen(true);
                           }}
                         >
-                          Thẩm định / Xét duyệt
+                          {waiting ? 'Xem hồ sơ' : 'Thẩm định / Xét duyệt'}
                         </Button>
                       </td>
                     </tr>

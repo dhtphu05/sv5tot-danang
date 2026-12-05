@@ -64,6 +64,12 @@ import { CollectiveCompleteReviewDialog } from './collective/CollectiveCompleteR
 import { CollectiveAuditHistoryModal } from './collective/CollectiveAuditHistoryModal';
 import { ApplicationEvidence } from '../../../demo/fixtures/studentApplication';
 import { ProgramForwardingDocumentButton } from './ProgramForwardingDocumentButton';
+import { getProgramError, openProgramDocument, resolveProgramEvidence } from '../school/programReviewApi';
+import {
+  isCollectiveCityEligible,
+  isCollectiveWaitingForSchoolTransfer,
+  WAITING_FOR_SCHOOL_TRANSFER_LABEL,
+} from '../../programCityEligibility';
 
 export interface CollectiveOfficerReviewWorkspaceProps {
   application: CollectiveApplication;
@@ -134,8 +140,10 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
     isManager ||
     currentUserRole.includes('Cán bộ') ||
     currentUserRole.includes('Quản lý');
+  const cityEligible = isCollectiveCityEligible(app);
+  const waitingForSchoolTransfer = isCollectiveWaitingForSchoolTransfer(app);
   const isReadOnly =
-    !isAuthorizedCityReviewer ||
+    !isAuthorizedCityReviewer || !cityEligible ||
     app.status === 'city_review_completed' ||
     app.status === 'finalized' ||
     app.status === 'published';
@@ -194,6 +202,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
 
   // Handler: Start Review if unstarted
   const handleStartReview = () => {
+    if (isReadOnly) return;
     startCityReview(app.id, { name: currentOfficerName, role: currentUserRole });
     refreshApp();
     showToast('Đã bắt đầu thẩm định hồ sơ.');
@@ -201,8 +210,10 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
 
   // Handler: Save Requirement Review Judgment (Section 35, 37)
   const handleSaveRequirementJudgment = (overrideJudgment?: CityRequirementJudgment) => {
-    if (isReadOnly && app.status === 'city_review_completed') {
-      showToast('Hồ sơ đã hoàn tất thẩm định. Vui lòng mở lại hồ sơ nếu muốn điều chỉnh.');
+    if (isReadOnly) {
+      if (app.status === 'city_review_completed') {
+        showToast('Hồ sơ đã hoàn tất thẩm định. Vui lòng mở lại hồ sơ nếu muốn điều chỉnh.');
+      }
       return;
     }
     const judgmentToSave = overrideJudgment || reqJudgmentDraft;
@@ -269,6 +280,11 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
 
   // Handler: Open Evidence Inspector Modal (Viewing != Reviewing!)
   const handleOpenEvidenceInspector = (file: ApplicationEvidence) => {
+    if (waitingForSchoolTransfer) {
+      void openProgramDocument(() => resolveProgramEvidence({ source: 'portal' }, file.id))
+        .catch((cause: unknown) => showToast(getProgramError(cause)));
+      return;
+    }
     setActiveEvidenceModalFile(file);
     const existingEvReview = cityEvidenceReviews?.[file.id];
     if (existingEvReview && existingEvReview.status && existingEvReview.status !== 'not_reviewed') {
@@ -282,7 +298,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
 
   // Handler: Save Evidence Review Judgment (Section 34)
   const handleSaveEvidenceJudgment = () => {
-    if (!activeEvidenceModalFile) return;
+    if (isReadOnly || !activeEvidenceModalFile) return;
     saveCityEvidenceJudgment(
       app.id,
       activeReqId,
@@ -298,6 +314,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
 
   // Handler: Complete Review (Section 45, 46, 47)
   const handleConfirmCompleteReview = () => {
+    if (isReadOnly) return;
     const res = completeCityReview(app.id, completeSummaryNote, {
       name: currentOfficerName,
       role: currentUserRole,
@@ -313,6 +330,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
 
   // Handler: Reopen Review (Section 48)
   const handleConfirmReopen = () => {
+    if (!cityEligible || !isAuthorizedCityReviewer) return;
     const res = reopenCityReview(app.id, reopenReason, {
       name: currentOfficerName,
       role: currentUserRole,
@@ -449,13 +467,19 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
                 <span>Năm học: <strong>{app.academicYear}</strong></span>
                 <span>·</span>
                 <span>Người lập: <strong>{app.preparedByUserName}</strong> ({app.preparedByUserEmail})</span>
-                <span>·</span>
-                <span>Cán bộ phụ trách: <strong>{app.assignedOfficerName || currentOfficerName}</strong></span>
+                {!waitingForSchoolTransfer && <>
+                  <span>·</span>
+                  <span>Cán bộ phụ trách: <strong>{app.assignedOfficerName || currentOfficerName}</strong></span>
+                </>}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap">
+          {waitingForSchoolTransfer ? (
+            <span className="rounded-[6px] border border-[#E2E8F0] bg-[#F1F5F9] px-3 py-1 text-[12px] font-bold text-[#475569]">
+              {WAITING_FOR_SCHOOL_TRANSFER_LABEL}
+            </span>
+          ) : <div className="flex items-center gap-2.5 flex-wrap">
             {/* Progress Badge */}
             <div className="px-3 py-1.5 rounded-[8px] bg-[#F8FBFD] border border-[#DCE7EE] text-[12px] flex items-center gap-2">
               <span className="text-[#607483]">Tiến độ xét:</span>
@@ -511,7 +535,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
                 variant="primary"
                 size="sm"
                 onClick={() => setIsCompleteModalOpen(true)}
-                disabled={!isAuthorizedCityReviewer || !completionCheck.canComplete}
+                disabled={isReadOnly || !completionCheck.canComplete}
                 title={completionCheck.reason}
                 className="gap-1.5 shadow-sm"
               >
@@ -519,7 +543,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
                 <span>Hoàn tất xét hồ sơ tập thể</span>
               </Button>
             )}
-          </div>
+          </div>}
         </div>
       </header>
 
@@ -601,14 +625,15 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
           <div className="mt-auto p-4 bg-white border border-[#DCE7EE] rounded-[12px] text-[12px] space-y-1.5 shadow-2xs">
             <div className="font-bold text-[#172A3A] flex items-center gap-1.5">
               <Building2 size={14} className="text-[#0D78AE]" />
-              <span>Thẩm định cấp Thành phố Đà Nẵng</span>
+              <span>{waitingForSchoolTransfer ? 'Tra cứu hồ sơ' : 'Thẩm định cấp Thành phố Đà Nẵng'}</span>
             </div>
             <div className="text-[#607483] leading-relaxed text-[11.5px]">
-              {app.schoolReview?.forwardingBatchId
+              {waitingForSchoolTransfer ? 'Có thể xem hồ sơ và minh chứng. Thẩm định bắt đầu sau khi Trường chuyển giao.' :
+                app.schoolReview?.forwardingBatchId
                 ? `Đơn vị ${app.schoolReviewUnitName} đã chuyển hồ sơ sau sơ tuyển. Cán bộ Thành phố thẩm định độc lập cả 04 tiêu chuẩn.`
                 : 'Cán bộ Thành phố thẩm định độc lập cả 04 tiêu chuẩn của hồ sơ đã tiếp nhận.'}
             </div>
-            {app.schoolReview?.forwardingBatchId && (
+            {!waitingForSchoolTransfer && app.schoolReview?.forwardingBatchId && (
               <ProgramForwardingDocumentButton batchId={app.schoolReview.forwardingBatchId} />
             )}
           </div>
@@ -665,9 +690,9 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
                   <FileText size={16} className="text-[#0D78AE]" />
                   <span>Tài liệu &amp; Minh chứng đính kèm ({currentRequirementFiles.length})</span>
                 </div>
-                <span className="text-[11.5px] text-[#607483]">
+                {!waitingForSchoolTransfer && <span className="text-[11.5px] text-[#607483]">
                   Bắt buộc xem &amp; thẩm định từng tệp minh chứng
-                </span>
+                </span>}
               </div>
 
               {currentRequirementFiles.length > 0 ? (
@@ -767,7 +792,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
         </div>
 
         {/* AREA 3 (RIGHT PANEL): City Review Inspector (Section 12, 34, 35, 36 & LEAN-UX.2) */}
-        <div className="w-76 xl:w-80 shrink-0 bg-white rounded-[16px] border border-[#DCE7EE] shadow-2xs flex flex-col overflow-hidden">
+        {!waitingForSchoolTransfer && <div className="w-76 xl:w-80 shrink-0 bg-white rounded-[16px] border border-[#DCE7EE] shadow-2xs flex flex-col overflow-hidden">
           <div className="px-4 py-3 border-b border-[#DCE7EE] bg-[#F8FBFD] flex items-center justify-between">
             <div className="font-bold text-[13.5px] text-[#172A3A] flex items-center gap-1.5">
               <ShieldAlert size={15} className="text-[#0D78AE]" />
@@ -1019,7 +1044,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
               </div>
             )}
           </div>
-        </div>
+        </div>}
       </div>
 
       <CollectiveEvidenceReviewModal

@@ -157,6 +157,7 @@ export function getCommitteeDecisionOutcomeMeta(
 export function isApplicationForwardedToCityScope(
   app: StaffApplicationRecord
 ): boolean {
+  if (app.cityReviewReadOnly) return false;
   if (
     app.currentReviewStage === 'CITY' ||
     (app.currentReviewStage as string) === 'COMMITTEE' ||

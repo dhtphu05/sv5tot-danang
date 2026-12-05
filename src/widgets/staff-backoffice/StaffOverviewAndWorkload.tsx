@@ -16,6 +16,8 @@ import {
   SharedOperationalTable,
 } from '../../staff/components/shared/SharedOperationalTable';
 import { Button } from '../../components/buttons/Button';
+import { isBackendMode } from '../../shared/config/executionMode';
+import { CityApplicationCounts } from './CityApplicationCounts';
 import { deriveOfficerWorkloadSummaries } from './staffTableColumns';
 
 export interface StaffWorkloadViewProps {
@@ -266,6 +268,8 @@ export const StaffOverviewDashboard: React.FC<StaffOverviewDashboardProps> = ({
           </button>
         </div>
       </div>
+
+      {currentUser.primaryRole === 'CITY_OFFICER' && isBackendMode() && <CityApplicationCounts />}
 
       {/* Shared City Applications Queue Section */}
       <section className="space-y-3">

@@ -27,10 +27,22 @@ import {
   assertProgramSchoolReviewOpen,
   collectiveReviewCriteria,
   createProgramSchoolReview,
+  isProgramSchoolReviewAwaitingTransfer,
   type ProgramSchoolReviewAction,
 } from '../schoolReviews/programSchoolReview.policy';
 import { ApiError } from '../../shared/errors/apiError';
 import type { PaginatedResult } from '../../shared/query/pagination';
+
+function isCollectiveAwaitingCityTransfer(app: CollectiveApplicationDto): boolean {
+  return app.workflowStatus === 'SCHOOL_REVIEW' && isProgramSchoolReviewAwaitingTransfer(app.schoolReview);
+}
+
+function projectCollectiveForCityRead(actor: AuthenticatedActor, detail: CollectiveApplicationDetailDto): CollectiveApplicationDetailDto {
+  if (actor.activeRole === 'CITY_OFFICER' && isCollectiveAwaitingCityTransfer(detail.application)) {
+    return { ...detail, application: { ...detail.application, cityReviewReadOnly: true } };
+  }
+  return detail;
+}
 
 export class CollectiveApplicationService {
   constructor(
@@ -102,7 +114,7 @@ export class CollectiveApplicationService {
     }
 
     this.assertAccessScope(actor, detail.application);
-    return detail;
+    return projectCollectiveForCityRead(actor, detail);
   }
 
   public async updateTotalMembers(
@@ -326,14 +338,22 @@ export class CollectiveApplicationService {
     return this.repo.listSchoolApplicationDetails(actor.schoolReviewUnitId, season.id);
   }
 
-  public async listCityApplications(actor: AuthenticatedActor, seasonId?: string): Promise<CollectiveApplicationDetailDto[]> {
+  public async listCityApplications(
+    actor: AuthenticatedActor,
+    seasonId?: string,
+    includeWaiting = false
+  ): Promise<CollectiveApplicationDetailDto[]> {
     if (!['CITY_MANAGER', 'CITY_OFFICER', 'CITY_COMMITTEE', 'ADMIN'].includes(actor.activeRole)) {
       throw ApiError.forbidden('Cần tài khoản cấp Thành phố để xem danh sách hồ sơ tập thể đã tiếp nhận.');
     }
     const season = seasonId
       ? await this.seasonService.getSeasonById(seasonId)
       : await this.seasonService.getActiveSeason();
-    return this.repo.listCityApplicationDetails(season.id);
+    const showWaiting = includeWaiting && actor.activeRole === 'CITY_OFFICER';
+    const details = await this.repo.listCityApplicationDetails(season.id, showWaiting);
+    return details.filter(({ application }) =>
+      application.workflowStatus !== 'SCHOOL_REVIEW' || (showWaiting && isCollectiveAwaitingCityTransfer(application))
+    ).map((detail) => projectCollectiveForCityRead(actor, detail));
   }
 
   public async assertEvidenceAccess(actor: AuthenticatedActor, id: string, editable = false): Promise<void> {
@@ -505,6 +525,7 @@ export class CollectiveApplicationService {
     ) {
       return;
     }
+    if (actor.activeRole === 'CITY_OFFICER' && isCollectiveAwaitingCityTransfer(app)) return;
     if (actor.activeRole === 'CITY_MANAGER' || actor.activeRole === 'CITY_COMMITTEE' || actor.activeRole === 'CITY_OFFICER') {
       assertCollectiveAtCity(app);
       return;

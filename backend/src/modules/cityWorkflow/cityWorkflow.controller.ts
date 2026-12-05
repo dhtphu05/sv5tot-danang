@@ -19,6 +19,12 @@ import { asyncHandler } from '../../shared/http/asyncHandler';
 export class CityWorkflowController {
   constructor(private readonly service: CityWorkflowService) {}
 
+  public getApplicationCounts: RequestHandler = asyncHandler(async (req, res): Promise<void> => {
+    if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
+    const data = await this.service.getApplicationCounts();
+    res.set('Cache-Control', 'private, no-store').status(200).json({ success: true, data });
+  });
+
   public getIntakeQueue: RequestHandler = asyncHandler(async (req: Request, res: Response): Promise<void> => {
     if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
     const query = cityIntakeQuerySchema.parse(req.query);

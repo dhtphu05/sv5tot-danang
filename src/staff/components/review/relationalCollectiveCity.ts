@@ -1,5 +1,6 @@
 import { apiRequest } from '../../../shared/api/httpClient';
 import type { ProgramSchoolReview } from '../../../entities/application/programSchoolReview';
+import { isCollectiveCityEligible } from '../../programCityEligibility';
 import type {
   ApplicationEvidence, CityRequirementJudgment, CityRequirementReviewRecord, CollectiveApplication,
   CollectiveRequirementId, CollectiveType, CollectiveWorkflowStatus,
@@ -65,6 +66,7 @@ export interface RelationalCityDetail {
     schoolReviewUnitId: string;
     schoolReviewUnitName?: string | null;
     schoolReview?: ProgramSchoolReview | null;
+    cityReviewReadOnly?: boolean;
     workflowStatus: keyof typeof states | 'DRAFT' | 'SCHOOL_REVIEW';
     assignedCityOfficerId?: string | null;
     assignedCityOfficerName?: string | null;
@@ -105,11 +107,12 @@ function criterionProjection(records: RelationalCityJudgment[], requirementId: C
 
 export function projectRelationalCityCollective(detail: RelationalCityDetail): RelationalCityCollective | null {
   const { application, requirements, cityRequirementJudgments = [], finalResult } = detail;
-  if (application.workflowStatus === 'DRAFT' || application.workflowStatus === 'SCHOOL_REVIEW' || (
-    application.schoolReview && (application.schoolReview.status !== 'forwarded' || !application.schoolReview.forwardingBatchId)
-  )) return null;
-  const status = states[application.workflowStatus];
-  if (!status) return null;
+  if (application.workflowStatus === 'DRAFT') return null;
+  const waiting = application.workflowStatus === 'SCHOOL_REVIEW' && application.cityReviewReadOnly === true;
+  const status = application.workflowStatus === 'SCHOOL_REVIEW' ? 'school_review' : states[application.workflowStatus];
+  if (!waiting && !isCollectiveCityEligible({
+    status, schoolReview: application.schoolReview ?? undefined, cityReviewReadOnly: application.cityReviewReadOnly,
+  })) return null;
 
   const byCode = new Map(requirements.map((row) => [row.requirementCode, row]));
   const tt01 = byCode.get('TT01');
@@ -124,9 +127,11 @@ export function projectRelationalCityCollective(detail: RelationalCityDetail): R
     application.workflowStatus === 'FINALIZED_NOT_RECOGNIZED' ? 'NOT_RECOGNIZED' : undefined
   );
   const outcome = result === 'RECOGNIZED' ? 'recognized' : result === 'NOT_RECOGNIZED' ? 'not_recognized' : undefined;
-  const submittedAt = application.submittedToCityAt || application.schoolReview?.forwardedAt || undefined;
+  const submittedAt = waiting ? application.schoolReview?.submittedAt :
+    application.submittedToCityAt || application.schoolReview?.forwardedAt || undefined;
   return {
     id: application.id,
+    cityReviewReadOnly: waiting || undefined,
     applicationType: 'COLLECTIVE',
     relationalCityRecord: { version: application.version, seasonId: application.seasonId, applicationCode: application.applicationCode },
     collectiveId: application.collectiveUnitId,
@@ -193,8 +198,13 @@ export function projectRelationalCityCollective(detail: RelationalCityDetail): R
   };
 }
 
-export async function loadRelationalCityCollectives(seasonId?: string): Promise<RelationalCityCollective[]> {
-  const suffix = seasonId ? `?${new URLSearchParams({ seasonId })}` : '';
+export async function loadRelationalCityCollectives(
+  seasonId?: string, options?: { includeWaiting?: boolean }
+): Promise<RelationalCityCollective[]> {
+  const params = new URLSearchParams();
+  if (seasonId) params.set('seasonId', seasonId);
+  if (options?.includeWaiting) params.set('includeWaiting', 'true');
+  const suffix = params.size ? `?${params}` : '';
   const { data } = await apiRequest<ResponseData<RelationalCityDetail[]>>(`${collectivePath}/city-review${suffix}`);
   return data.flatMap((detail) => {
     const app = projectRelationalCityCollective(detail);
@@ -204,12 +214,13 @@ export async function loadRelationalCityCollectives(seasonId?: string): Promise<
 
 export async function loadRelationalCityDetail(id: string): Promise<RelationalCityDetail> {
   const encoded = encodeURIComponent(id);
-  const [detail, judgments, result] = await Promise.all([
-    apiRequest<ResponseData<RelationalCityDetail>>(`${collectivePath}/${encoded}`),
+  const { data } = await apiRequest<ResponseData<RelationalCityDetail>>(`${collectivePath}/${encoded}`);
+  if (data.application.cityReviewReadOnly) return data;
+  const [judgments, result] = await Promise.all([
     apiRequest<ResponseData<{ judgments: RelationalCityJudgment[] }>>(`${workflowPath}/${encoded}/collective-judgments`),
     apiRequest<ResponseData<{ result: RelationalFinalResult | null }>>(`${committeePath}/${encoded}/result?track=COLLECTIVE`),
   ]);
-  return { ...detail.data, cityRequirementJudgments: judgments.data.judgments, finalResult: result.data.result };
+  return { ...data, cityRequirementJudgments: judgments.data.judgments, finalResult: result.data.result };
 }
 
 export async function saveRelationalCityJudgment(id: string, criterion: CollectiveRequirementId, judgmentStatus: RelationalCityJudgmentStatus, reviewerNote: string): Promise<void> {

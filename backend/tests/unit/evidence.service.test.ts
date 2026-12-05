@@ -193,7 +193,55 @@ describe('Backend V2: Evidence Domain Service Unit Tests', () => {
     );
   });
 
-  it('shows collective evidence to the assigned School unit and only after forwarding to City staff', async (t) => {
+  it('allows City Officers to view submitted individual evidence but not drafts or uploads before transfer', async () => {
+    const { FakeIndividualApplicationRepository } = await import('../fakes/fakeIndividualApplicationRepository');
+    const appRepo = new FakeIndividualApplicationRepository();
+    const scopedService = new EvidenceService(fakeRepo, appRepo);
+    const app = await appRepo.create({
+      applicationCode: '25-IND-DUT-CITY-READ',
+      seasonId: 'season-2025-2026',
+      applicantUserId: studentActor.userId,
+      institutionId: 'inst-dut',
+      schoolReviewUnitId: 'unit-udn',
+      facultyName: 'Công nghệ Thông tin',
+      className: '21TCLC_DT1',
+      academicYear: '2025-2026',
+      studentCodeSnapshot: '102210001',
+      fullNameSnapshot: studentActor.fullName,
+      declaredCriteriaCount: 0,
+      totalEvidenceCount: 0,
+      currentReviewStage: 'STUDENT_DRAFT',
+      schoolPreliminaryStatus: 'NOT_SUBMITTED',
+      cityWorkflowStatus: 'NOT_AT_CITY',
+      openSupplementCount: 0,
+      version: 1,
+    });
+    const officer: AuthenticatedActor = {
+      ...otherStudentActor, activeRole: 'CITY_OFFICER', roles: ['CITY_OFFICER'],
+    };
+    const upload = {
+      track: 'INDIVIDUAL' as const, applicationId: app.id,
+      fileName: 'so-tuyen.pdf', mimeType: 'application/pdf', sizeBytes: 1024,
+    };
+    const intent = await scopedService.requestUploadIntent(studentActor, upload);
+    await scopedService.finalizeUpload(studentActor, {
+      evidenceObjectId: intent.evidenceObjectId,
+      sha256Checksum: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      actualSizeBytes: 1024,
+    });
+    await assert.rejects(() => scopedService.generateViewUrl(officer, intent.evidenceObjectId), { status: 403 });
+    appRepo.applications.set(app.id, {
+      ...app, currentReviewStage: 'SCHOOL_PRELIMINARY', schoolPreliminaryStatus: 'PENDING_SCHOOL_REVIEW',
+      submittedToSchoolAt: new Date(),
+    });
+    assert.ok((await scopedService.generateViewUrl(officer, intent.evidenceObjectId)).viewUrl);
+    await assert.rejects(() => scopedService.requestUploadIntent(officer, upload), { status: 403 });
+    await assert.rejects(() => scopedService.generateViewUrl(
+      { ...officer, activeRole: 'CITY_MANAGER', roles: ['CITY_MANAGER'] }, intent.evidenceObjectId
+    ), { status: 403 });
+  });
+
+  it('shows collective evidence to the assigned School unit and to City Officers after submission', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-20T00:00:00Z') });
     const { FakeCollectiveApplicationRepository } = await import('../fakes/fakeCollectiveApplicationRepository');
     const { FakeSeasonRepository } = await import('../fakes/fakeSeasonRepository');
@@ -230,6 +278,7 @@ describe('Backend V2: Evidence Domain Service Unit Tests', () => {
       actualSizeBytes: 1024,
     });
     await assert.rejects(() => evidenceService.generateViewUrl(school, intent.evidenceObjectId), { status: 403 });
+    await assert.rejects(() => evidenceService.generateViewUrl(city, intent.evidenceObjectId), { status: 403 });
 
     const submitted = await collectiveService.submitToSchool(preparer, draft.id);
     assert.ok((await evidenceService.generateViewUrl(school, intent.evidenceObjectId)).viewUrl);
@@ -237,10 +286,8 @@ describe('Backend V2: Evidence Domain Service Unit Tests', () => {
       () => evidenceService.generateViewUrl({ ...school, schoolReviewUnitId: 'unit-dtu' }, intent.evidenceObjectId),
       { status: 403 }
     );
-    await assert.rejects(
-      () => evidenceService.generateViewUrl(city, intent.evidenceObjectId),
-      { code: 'APPLICATION_NOT_AT_CITY' }
-    );
+    assert.ok((await evidenceService.generateViewUrl(city, intent.evidenceObjectId)).viewUrl);
+    await assert.rejects(() => evidenceService.requestUploadIntent(city, upload), { status: 403 });
     await assert.rejects(() => evidenceService.requestUploadIntent(preparer, upload), { status: 400 });
 
     await collectiveRepo.updateApplication(draft.id, {

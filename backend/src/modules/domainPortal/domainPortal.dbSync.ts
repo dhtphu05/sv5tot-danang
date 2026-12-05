@@ -1382,7 +1382,9 @@ export async function ensurePortalStateHydratedFromNeonDb(forceRefresh = false):
               const hasActive = mappedSupplementRequests.some((s: any) => s.status === 'active');
               if (hasActive) {
                 existingApp.status = 'supplement_required';
-                existingApp.schoolPreliminaryStatus = 'SCHOOL_SUPPLEMENT_REQUESTED';
+                if (relApp.supplementRequests?.some((request: any) => request.stage === 'SCHOOL' && request.status === 'OPEN')) {
+                  existingApp.schoolPreliminaryStatus = 'SCHOOL_SUPPLEMENT_REQUESTED';
+                }
               }
             }
             continue;

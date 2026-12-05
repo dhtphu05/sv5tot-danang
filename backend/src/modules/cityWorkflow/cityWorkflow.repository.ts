@@ -6,6 +6,7 @@ import type { PaginatedResult } from '../../shared/query/pagination';
 import { ApiError } from '../../shared/errors/apiError';
 import { collectiveReviewCriteria } from '../schoolReviews/programSchoolReview.policy';
 import type {
+  CityApplicationCountsDto,
   CityIntakeQueueItemDto,
   CityOfficerWorkloadDto,
   CityCriterionJudgmentDto,
@@ -37,6 +38,8 @@ export interface CityIntakeFilter {
 }
 
 export interface ICityWorkflowRepository {
+  getApplicationCounts(): Promise<CityApplicationCountsDto>;
+
   listIntakeQueue(filter: CityIntakeFilter): Promise<PaginatedResult<CityIntakeQueueItemDto>>;
 
   getOfficerWorkload(seasonId?: string): Promise<CityOfficerWorkloadDto[]>;

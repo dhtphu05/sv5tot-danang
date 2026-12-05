@@ -27,6 +27,10 @@ import type { PaginatedResult } from '../../shared/query/pagination';
 export class CityWorkflowService {
   constructor(private readonly repo: ICityWorkflowRepository) {}
 
+  public getApplicationCounts() {
+    return this.repo.getApplicationCounts();
+  }
+
   public async getIntakeQueue(
     actor: AuthenticatedActor,
     filter: CityIntakeFilter

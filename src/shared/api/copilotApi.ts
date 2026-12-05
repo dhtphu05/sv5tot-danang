@@ -4,7 +4,12 @@
  * Đơn vị tổ chức / vận hành nghiệp vụ: Hội Sinh viên Việt Nam Thành phố Đà Nẵng
  */
 
-import { getApiBaseUrl } from './httpClient';
+import { getApiActorContext, getApiBaseUrl } from './httpClient';
+
+function copilotAuthHeaders(): Record<string, string> {
+  const token = getApiActorContext()?.token;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
 
 export interface CopilotEvidenceItem {
   id: string;
@@ -45,6 +50,7 @@ export interface OcrEvidenceExtractionResult {
 }
 
 export interface CopilotScopeAnalysisRequest {
+  applicationId?: string;
   criterionId: string;
   criterionName: string;
   criterionNumber: number;
@@ -89,6 +95,7 @@ export interface CopilotScopeAnalysisResponse {
 export interface CopilotAskRequest {
   question: string;
   context?: {
+    applicationId?: string;
     studentName?: string;
     schoolName?: string;
     criterionName?: string;
@@ -197,10 +204,14 @@ export function getExactEvidenceOcrResult(evidenceId: string): OcrEvidenceExtrac
 }
 
 export async function hydrateCopilotOcrCacheFromServer(): Promise<void> {
-  if (serverCacheHydrated) return;
+  const actor = getApiActorContext();
+  if (serverCacheHydrated || !actor?.token ||
+      !['CITY_OFFICER', 'CITY_MANAGER', 'CITY_COMMITTEE', 'ADMIN'].includes(actor.role || '')) return;
   serverCacheHydrated = true;
   try {
-    const response = await fetch(`${getApiBaseUrl()}/api/v2/copilot/ocr-cache`);
+    const response = await fetch(`${getApiBaseUrl()}/api/v2/copilot/ocr-cache`, {
+      headers: copilotAuthHeaders(),
+    });
     if (!response.ok) return;
     const data = await response.json();
     const extractions = data?.extractions as Record<string, OcrEvidenceExtractionResult> | undefined;
@@ -308,6 +319,7 @@ export async function triggerEvidenceOcr(
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          ...copilotAuthHeaders(),
         },
         body: JSON.stringify({
           ...payload,
@@ -1198,7 +1210,7 @@ export async function fetchCopilotScopeAnalysis(
   payload: CopilotScopeAnalysisRequest,
   forceRefresh = false
 ): Promise<CopilotScopeAnalysisResponse> {
-  const cacheKey = `${payload.criterionId}:${payload.requirementId}:${payload.declarationId || 'none'}:${payload.evidenceList.map(e => e.id).join(',')}`;
+  const cacheKey = `${payload.applicationId || 'none'}:${payload.criterionId}:${payload.requirementId}:${payload.declarationId || 'none'}:${payload.evidenceList.map(e => e.id).join(',')}`;
   
   if (!forceRefresh && analysisCache.has(cacheKey)) {
     return analysisCache.get(cacheKey)!;
@@ -1208,6 +1220,7 @@ export async function fetchCopilotScopeAnalysis(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      ...copilotAuthHeaders(),
     },
     body: JSON.stringify({
       ...payload,
@@ -1236,6 +1249,7 @@ export async function askCopilotContext(payload: CopilotAskRequest): Promise<Cop
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      ...copilotAuthHeaders(),
     },
     body: JSON.stringify(payload),
   });
@@ -1256,6 +1270,7 @@ export async function fetchCopilotDossierSummary(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      ...copilotAuthHeaders(),
     },
     body: JSON.stringify({ applicationData, criteriaProgress }),
   });
