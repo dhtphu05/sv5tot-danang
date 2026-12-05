@@ -506,8 +506,8 @@
     },
     {
       "path": "src/components/application/StudentApplicationWorkspace.tsx",
-      "sizeBytes": 39299,
-      "sha256": "6d88f23da787d063236d6d091b87ca8fa8cf7db7b9b4d2f57bdefb4e37bece58"
+      "sizeBytes": 38252,
+      "sha256": "981f0f6a10069b3b7746ff83056f57f5043959409052773abb49b89e888fda5b"
     },
     {
       "path": "src/components/application/modal/InlineEvidenceSection.tsx",
@@ -1196,8 +1196,8 @@
     },
     {
       "path": "src/demo/fixtures/criteriaDefinitions.ts",
-      "sizeBytes": 41871,
-      "sha256": "08bda94fdda4780579f5a362bcf9a7625be58137ff8a671728dae010a073cabf"
+      "sizeBytes": 41922,
+      "sha256": "d089addd252bff9e490eb6e781594d05cce018a2833064813a3c99167b795ba7"
     },
     {
       "path": "src/demo/fixtures/facultyRegistry.ts",
@@ -1211,8 +1211,8 @@
     },
     {
       "path": "src/demo/fixtures/initialStudentApplication.ts",
-      "sizeBytes": 39406,
-      "sha256": "b8a7a10400de313eef06e44520b4bd877b38043e04d9211ecad443a1f7ec6712"
+      "sizeBytes": 39508,
+      "sha256": "be24644c94d5fded19f355cf7f28f407d33a233bf2525e855a4bdf7a5e721f43"
     },
     {
       "path": "src/demo/fixtures/institutionRegistry.ts",
@@ -1242,7 +1242,7 @@
     {
       "path": "src/demo/fixtures/studentApplication.ts",
       "sizeBytes": 18780,
-      "sha256": "842935d0345031e4564757b192f4c5fab060c7819c4154cc4c3ff8a4ae4cc2d8"
+      "sha256": "7fa422ce2ddae62e8453a38538872d19615f6d81e7cfa65d7d90f166a1271553"
     },
     {
       "path": "src/demo/fixtures/studentProfileFixtures.ts",
@@ -1281,8 +1281,8 @@
     },
     {
       "path": "src/entities/application/studentApplicationMutators.ts",
-      "sizeBytes": 35781,
-      "sha256": "e4bf9df42a4d6b96de0814f609264970c3a36917cb636f7ae4ff84bfb5937389"
+      "sizeBytes": 35931,
+      "sha256": "bf2f0171b33edd158a8ca46d7debf74c7f852196300cbc540255da5df6fa15f5"
     },
     {
       "path": "src/entities/application/studentApplicationTypes.ts",
@@ -2331,8 +2331,8 @@
     },
     {
       "path": "src/staff/fixtures/officer/heroApplication.ts",
-      "sizeBytes": 27453,
-      "sha256": "3e850ff7a7cbfaf3b395468c8dbfd6f715708785b227d5700ec6751e9a5eb739"
+      "sizeBytes": 27543,
+      "sha256": "c11a9bf73d9806ad1abf9d163ae455273b4bc0872ecae4dc4f1085bf222afa4e"
     },
     {
       "path": "src/staff/fixtures/officer/scenarioBundles.ts",
@@ -2446,13 +2446,13 @@
     },
     {
       "path": "src/test/dual-mode-backend.test.ts",
-      "sizeBytes": 41508,
-      "sha256": "acab964831ca079f3b12d34ec5904b8c847fa262a23198b3fb275475f6531d2b"
+      "sizeBytes": 44431,
+      "sha256": "4e7748f9f564fba3bb65a04f99797924a440eb5200fe77446a732b2e9f2e264f"
     },
     {
       "path": "src/test/lean1DeclarationSimplification.test.ts",
-      "sizeBytes": 35408,
-      "sha256": "b69df5a24a604f6a468fd816dbe74938fbe563fd085ca3782e43add63e71e63c"
+      "sizeBytes": 38519,
+      "sha256": "bb631da09b593b27ae8b04840ea11d0eace6469f107604f0c9614aca0d101cd7"
     },
     {
       "path": "src/test/lean2DirectInlineReview.test.ts",

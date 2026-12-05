@@ -6,8 +6,11 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
   INITIAL_STUDENT_APPLICATION,
+  buildCriteriaFromDefinitions,
   StudentApplicationData,
   ApplicationDeclaration,
   ApplicationEvidence,
@@ -28,6 +31,8 @@ import {
   applyAppendEvidenceFilesMutation,
 } from '../entities/application/studentApplicationMutators';
 import { validateDeclarationValue } from '../components/application/AddEditDeclarationModal';
+import { RequirementGroupHeader } from '../components/application/RequirementGroupHeader';
+import { getDeclarationsForRequirement } from '../staff/reviewSelectors';
 import { CRITERIA_LIST } from '../tokens';
 
 describe('5TOT ĐHĐN — LEAN-1 Student Declaration Simplification Suite (D01–D24)', () => {
@@ -306,6 +311,57 @@ describe('5TOT ĐHĐN — LEAN-1 Student Declaration Simplification Suite (D01�
 
     assert.equal(sportReq?.declarations.length, initialSportCount + 1, 'Voluntary alternative added successfully');
     assert.equal(sportReq?.declarations.some((d) => d.id === 'decl-sport-voluntary-1'), true);
+  });
+
+  test('TC3.1 preserves multiple declarations and counts as one physical fitness form', () => {
+    const reqId = 'physical-khoe';
+    const app = getCleanApp();
+    const physical = app.criteria.find((criterion) => criterion.id === 'physical')!;
+    const group = physical.groups!.find((item) => item.id === 'physical-forms')!;
+    const legacy = group.requirements.find((req) => req.id === reqId)!;
+    legacy.declarationMultiplicity = 'SINGLE';
+    legacy.declarationMode = 'single';
+    legacy.allowMultipleDeclarations = false;
+    const original = legacy.declarations[0];
+    group.requirements.find((req) => req.id === 'physical-sport')!.declarations = [];
+
+    const migrated = { ...app, criteria: buildCriteriaFromDefinitions(app.criteria) };
+    const saved = applySaveDeclarationMutation(
+      migrated,
+      reqId,
+      { value: 'Chứng nhận Sinh viên khỏe bổ sung' },
+      [],
+      undefined,
+      false
+    );
+    const savedDeclarations = getDeclarationsForRequirement(saved, 'physical', reqId);
+    assert.equal(savedDeclarations.length, 2);
+    assert.equal(savedDeclarations[0].id, original.id);
+    const added = savedDeclarations[1];
+    assert.notEqual(added.id, original.id);
+
+    const newEvidence = { ...original.evidenceFiles[0], id: 'ev-physical-second', name: 'chung-nhan-thu-hai.pdf' };
+    const attached = applyAppendEvidenceFilesMutation(saved, reqId, added.id, [newEvidence]);
+    const reloaded = { ...attached, criteria: buildCriteriaFromDefinitions(JSON.parse(JSON.stringify(attached.criteria))) };
+    const reloadedDeclarations = getDeclarationsForRequirement(reloaded, 'physical', reqId);
+    assert.deepEqual(reloadedDeclarations.map((decl) => decl.evidenceFiles.map((file) => file.id)), [
+      original.evidenceFiles.map((file) => file.id),
+      [newEvidence.id],
+    ]);
+
+    const reloadedPhysical = reloaded.criteria.find((criterion) => criterion.id === 'physical')!;
+    const currentGroup = reloadedPhysical.groups!.find((item) => item.id === 'physical-forms')!;
+    assert.match(reloadedPhysical.shortSummary, /^1\/2 hình thức/);
+    assert.match(renderToStaticMarkup(createElement(RequirementGroupHeader, { group: currentGroup })), /Đã hoàn thiện 1\/2 hình thức/);
+
+    const edited = applyUpdateDeclarationInlineMutation(reloaded, reqId, added.id, { value: 'Chứng nhận đã sửa' });
+    const [unchanged, changed] = getDeclarationsForRequirement(edited, 'physical', reqId);
+    assert.deepEqual(unchanged, reloadedDeclarations[0]);
+    assert.equal(changed.value, 'Chứng nhận đã sửa');
+    assert.equal(changed.evidenceFiles[0]?.id, newEvidence.id);
+
+    const deleted = applyDeleteDeclarationMutation(edited, reqId, added.id);
+    assert.deepEqual(getDeclarationsForRequirement(deleted, 'physical', reqId), [unchanged]);
   });
 
   // ---------------------------------------------------------------------------

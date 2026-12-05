@@ -37,6 +37,31 @@ export interface IndividualStudentRouteDeps {
   emailService?: IEmailService;
 }
 
+function updateDeclarationSummary(criterion: Record<string, any>): void {
+  const declarations = collectCriterionDeclarations(criterion);
+  const evidenceCount = declarations.reduce((sum, item) => sum + (item.evidenceFiles?.length || 0), 0);
+  criterion.statusLabel = declarations.length > 0 ? 'Đã kê khai' : 'Chưa kê khai';
+  if (criterion.id === 'physical') {
+    const requirements = [
+      ...(Array.isArray(criterion.requirements) ? criterion.requirements : []),
+      ...(Array.isArray(criterion.groups)
+        ? criterion.groups.flatMap((group) => Array.isArray(group?.requirements) ? group.requirements : [])
+        : []),
+    ];
+    const declared = new Set(
+      requirements
+        .filter((item) => Array.isArray(item?.declarations) && item.declarations.length > 0)
+        .map((item) => item.id)
+    );
+    const formCount =
+      Number(declared.has('physical-khoe') || declared.has('TC3.1')) +
+      Number(declared.has('physical-sport') || declared.has('TC3.2'));
+    criterion.shortSummary = `${formCount}/2 hình thức đã kê khai · ${evidenceCount} minh chứng`;
+    return;
+  }
+  criterion.shortSummary = `${declarations.length} nội dung đã kê khai · ${evidenceCount} minh chứng`;
+}
+
 export function registerIndividualStudentPortalRoutes(
   router: Router,
   deps: IndividualStudentRouteDeps
@@ -652,17 +677,7 @@ export function registerIndividualStudentPortalRoutes(
           }
         }
 
-        const allDecls = collectCriterionDeclarations(crit);
-        const totalCritEvidence = allDecls.reduce(
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (sum: number, d: Record<string, any>) => sum + (d.evidenceFiles?.length || 0),
-          0
-        );
-        crit.statusLabel = 'Đã kê khai';
-        crit.shortSummary =
-          criterionId === 'physical'
-            ? `${allDecls.length}/2 hình thức đã kê khai · ${totalCritEvidence} minh chứng`
-            : `${allDecls.length} nội dung đã kê khai · ${totalCritEvidence} minh chứng`;
+        updateDeclarationSummary(crit);
       }
     }
 
@@ -739,17 +754,7 @@ export function registerIndividualStudentPortalRoutes(
             }
           }
         }
-        const allDecls = collectCriterionDeclarations(crit);
-        const totalCritEvidence = allDecls.reduce(
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (sum: number, d: Record<string, any>) => sum + (d.evidenceFiles?.length || 0),
-          0
-        );
-        crit.statusLabel = allDecls.length > 0 ? 'Đã kê khai' : 'Chưa kê khai';
-        crit.shortSummary =
-          crit.id === 'physical'
-            ? `${allDecls.length}/2 hình thức đã kê khai · ${totalCritEvidence} minh chứng`
-            : `${allDecls.length} nội dung đã kê khai · ${totalCritEvidence} minh chứng`;
+        updateDeclarationSummary(crit);
       }
     }
 

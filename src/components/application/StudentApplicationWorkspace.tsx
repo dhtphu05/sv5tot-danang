@@ -430,6 +430,26 @@ export const StudentApplicationWorkspace: React.FC<
     showToast,
   });
 
+  const handleDeleteDeclaration = (reqId: string, declId: string) => {
+    if (isBackendMode() && application.applicationId) {
+      resolveDomainServices()
+        .individual.deleteDeclaration?.({
+          applicationId: application.applicationId,
+          requirementId: reqId,
+          declarationId: declId,
+          actor: {
+            id: application.student?.studentId || 'student',
+            name: application.student?.fullName || 'Sinh viên',
+            email: application.student?.email,
+            role: 'STUDENT',
+          },
+        })
+        .catch(() => {});
+    }
+    setApplicationWithMutation((prev) => applyDeleteDeclarationMutation(prev, reqId, declId));
+    showToast('Đã xóa kê khai');
+  };
+
   const [isScrolledCompact, setIsScrolledCompact] = useState(false);
   const [viewState, setViewState] = useState<
     'normal' | 'loading' | 'empty' | 'error'
@@ -879,28 +899,7 @@ export const StudentApplicationWorkspace: React.FC<
                   return nextApp;
                 });
               }}
-              onDeleteDeclaration={(reqId, declId) => {
-                hasLocalMutationRef.current = true;
-                setApplication((prev) => {
-                  if (isBackendMode() && prev.applicationId) {
-                    resolveDomainServices()
-                      .individual.deleteDeclaration?.({
-                        applicationId: prev.applicationId,
-                        requirementId: reqId,
-                        declarationId: declId,
-                        actor: {
-                          id: prev.student?.studentId || 'student',
-                          name: prev.student?.fullName || 'Sinh viên',
-                          email: prev.student?.email,
-                          role: 'STUDENT',
-                        },
-                      })
-                      .catch(() => {});
-                  }
-                  return applyDeleteDeclarationMutation(prev, reqId, declId);
-                });
-                showToast('Đã xóa kê khai');
-              }}
+              onDeleteDeclaration={handleDeleteDeclaration}
               onOpenRegulation={handleOpenRegulation}
               onInspectEvidence={handleInspectEvidence}
               onAddEvidence={handleAddEvidence}
@@ -987,28 +986,7 @@ export const StudentApplicationWorkspace: React.FC<
             existingDeclId
           );
         }}
-        onDeleteDeclaration={(reqId, declId) => {
-          hasLocalMutationRef.current = true;
-          setApplication((prev) => {
-            if (isBackendMode() && prev.applicationId) {
-              resolveDomainServices()
-                .individual.deleteDeclaration?.({
-                  applicationId: prev.applicationId,
-                  requirementId: reqId,
-                  declarationId: declId,
-                  actor: {
-                    id: prev.student?.studentId || 'student',
-                    name: prev.student?.fullName || 'Sinh viên',
-                    email: prev.student?.email,
-                    role: 'STUDENT',
-                  },
-                })
-                .catch(() => {});
-            }
-            return applyDeleteDeclarationMutation(prev, reqId, declId);
-          });
-          showToast('Đã xóa kê khai');
-        }}
+        onDeleteDeclaration={handleDeleteDeclaration}
         addEvidenceModalState={addEvidenceModalState}
         onCloseAddEvidenceModal={() =>
           setAddEvidenceModalState((prev) => ({ ...prev, isOpen: false }))

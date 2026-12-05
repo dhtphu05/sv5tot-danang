@@ -653,7 +653,7 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
     const { buildCleanStudentApplication } = await import('../demo/fixtures/studentApplication');
 
     // 1. Student logs in & creates clean application for Trường Đại học Kinh tế - ĐHĐN (inst-due -> unit-udn)
-    const studentApp = buildCleanStudentApplication({
+    let studentApp = buildCleanStudentApplication({
       fullName: 'Lê Thị Thu Hà',
       studentId: '201122334',
       university: 'Trường Đại học Kinh tế - Đại học Đà Nẵng',
@@ -751,13 +751,6 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
         },
       ],
     });
-    addDeclToGroupReq('physical', 'physical-khoe', {
-      id: 'decl-due-khoe',
-      requirementId: 'physical-khoe',
-      title: 'Đạt danh hiệu Thanh niên khỏe cấp Trường năm học 2025–2026',
-      description: 'Hội Sinh viên ĐH Kinh tế chứng nhận',
-      evidence: [],
-    });
     addDeclToGroupReq('volunteer', 'volunteer-activities', {
       id: 'decl-due-vol',
       requirementId: 'volunteer-activities',
@@ -815,6 +808,62 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
       method: 'PUT',
       body: { application: studentApp },
     });
+
+    const applicationUrl = `/api/v2/portal/individual/applications/${studentApp.applicationId}`;
+    const fitnessReqId = 'physical-khoe';
+    const fitnessEvidence = [
+      { id: 'ev-due-khoe-1', name: 'chung-nhan-thanh-nien-khoe.pdf' },
+      { id: 'ev-due-khoe-2', name: 'chung-nhan-sinh-vien-khoe.pdf' },
+    ];
+    const fitnessContents = fitnessEvidence.map(({ name }) => Buffer.from(`%PDF-1.4 ${name}`).toString('base64'));
+    for (const [index, file] of fitnessEvidence.entries()) {
+      await apiRequest('/api/v2/portal/evidence/upload', {
+        method: 'POST',
+        body: {
+          id: file.id,
+          ownerTrack: 'INDIVIDUAL',
+          applicationId: studentApp.applicationId,
+          requirementOrCriterionId: fitnessReqId,
+          fileName: file.name,
+          fileType: 'pdf',
+          fileSizeBytes: Buffer.from(fitnessContents[index], 'base64').length,
+          base64Content: fitnessContents[index],
+        },
+      });
+    }
+    const saveFitnessDeclaration = (number: 1 | 2, value: string) =>
+      apiRequest<{ data: typeof studentApp }>(`${applicationUrl}/declarations`, {
+        method: 'PUT',
+        body: {
+          criterionId: 'physical',
+          requirementId: fitnessReqId,
+          declaration: {
+            id: `decl-due-khoe-${number}`,
+            value,
+            evidenceFiles: [fitnessEvidence[number - 1]],
+          },
+        },
+      });
+    await saveFitnessDeclaration(1, 'Danh hiệu Thanh niên khỏe cấp Trường');
+    await saveFitnessDeclaration(2, 'Danh hiệu Sinh viên khỏe cấp Trường');
+    const { data: editedFitness } = await saveFitnessDeclaration(2, 'Danh hiệu Sinh viên khỏe đã sửa');
+    assert.match(editedFitness.criteria.find((c) => c.id === 'physical')!.shortSummary, /^1\/2 hình thức/);
+    const { data: reloadedFitness } = await apiRequest<{ data: typeof studentApp }>(`${applicationUrl}/student-view`);
+    assert.deepEqual(
+      getDeclarationsForRequirement(reloadedFitness, 'physical', fitnessReqId).map((decl) => decl.value),
+      ['Danh hiệu Thanh niên khỏe cấp Trường', 'Danh hiệu Sinh viên khỏe đã sửa']
+    );
+    const { data: deletedFitness } = await apiRequest<{ data: typeof studentApp }>(
+      `${applicationUrl}/declarations/decl-due-khoe-2`,
+      { method: 'DELETE', body: { requirementId: fitnessReqId } }
+    );
+    assert.deepEqual(
+      getDeclarationsForRequirement(deletedFitness, 'physical', fitnessReqId)
+        .map((decl) => [decl.id, decl.evidenceFiles[0]?.id]),
+      [['decl-due-khoe-1', fitnessEvidence[0].id]]
+    );
+    const { data: restoredFitness } = await saveFitnessDeclaration(2, 'Danh hiệu Sinh viên khỏe đã sửa');
+    studentApp = { ...studentApp, criteria: restoredFitness.criteria };
 
     // Also add a 2nd "Thành tích khác" declaration via incremental PUT /declarations endpoint
     const secondOtherDecl = {
@@ -876,6 +925,15 @@ describe('5TOT ĐHĐN — Dual-Mode Architecture & Real Backend E2E Suite', () =
     const schoolWsBundle = schoolWsRes.data;
 
     assert.ok(schoolWsBundle.studentApplication);
+    assert.deepEqual(
+      getDeclarationsForRequirement(schoolWsBundle.studentApplication, 'physical', fitnessReqId)
+        .map((decl) => decl.evidenceFiles.map((file) => file.id)),
+      fitnessEvidence.map(({ id }) => [id])
+    );
+    for (const [index, file] of fitnessEvidence.entries()) {
+      const fetched = await services.evidenceStorage.getEvidenceById(file.id);
+      assert.equal(fetched?.base64Content, fitnessContents[index]);
+    }
     assert.equal(schoolWsBundle.studentApplication.otherAchievements?.length, 2);
     assert.equal(
       schoolWsBundle.studentApplication.otherAchievements?.[0].value,

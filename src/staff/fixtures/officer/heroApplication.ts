@@ -432,7 +432,9 @@ export function buildHeroStudentApplicationForOfficer(
         groupId: 'physical-forms',
         title: 'Danh hiệu Thanh niên khỏe từ cấp trường trở lên',
         ruleBadge: 'Hình thức 1',
-        declarationMode: 'single',
+        declarationMultiplicity: 'MULTIPLE',
+        declarationMode: 'repeatable',
+        allowMultipleDeclarations: true,
         status: 'ready',
         declarations: [
           {
