@@ -1,8 +1,8 @@
 {
   "baselineName": "5TOT_DANANG_GOLDEN_FRONTEND_S487A_R3",
   "version": "2.0.0",
-  "createdAt": "2026-12-04T14:03:13.890Z",
-  "totalProtectedFiles": 553,
+  "createdAt": "2026-12-05T01:04:51.785Z",
+  "totalProtectedFiles": 555,
   "files": [
     {
       "path": "index.html",
@@ -551,8 +551,8 @@
     },
     {
       "path": "src/components/collective/CollectivePortal.tsx",
-      "sizeBytes": 29513,
-      "sha256": "7bbeadaa09bb3b8086c34a9b2b72d8f24b67c5d1bc67ca0e589d1b616dae783e"
+      "sizeBytes": 30487,
+      "sha256": "1656abe9ed3d2d5c075eae23f9577b0e793de84bbc21a28a07fc39028ca23bb9"
     },
     {
       "path": "src/components/collective/CollectivePreSubmitDialog.tsx",
@@ -616,8 +616,8 @@
     },
     {
       "path": "src/components/collective/hooks/useCollectiveWorkspace.ts",
-      "sizeBytes": 23642,
-      "sha256": "b94a2d08fef1545341d6aee17796af0cb26d51084ef4700af5764b59199de400"
+      "sizeBytes": 23730,
+      "sha256": "ad2b705cf9ec588902f5d5d3fd8ac27f3d531a9053cf372e53658a23e796d0af"
     },
     {
       "path": "src/components/collective/portal/CollectiveAccountTab.tsx",
@@ -1060,6 +1060,11 @@
       "sha256": "f1899ef5927c80bdf0fb0fc8d9c776066fb74004543f10ca6d944d9511ff7aca"
     },
     {
+      "path": "src/components/submission/ProgramDraftSaveStatus.tsx",
+      "sizeBytes": 1465,
+      "sha256": "ebcd9e16a7c2194ebe0d8bcfe6d9d0ce5aaed44d30f148260a79053aac8a3c1f"
+    },
+    {
       "path": "src/components/submission/ProgramInstitutionSelector.tsx",
       "sizeBytes": 1773,
       "sha256": "575d851273ebf8190356ccc5fb97bfc42e688c06c9e3b2d3c0d282e2d3aecb31"
@@ -1181,13 +1186,13 @@
     },
     {
       "path": "src/components/white-bird/WhiteBirdPortal.tsx",
-      "sizeBytes": 260374,
-      "sha256": "01b30dc574d66ec24f7cbaab0538eb39628d30e62c2ec5b99510b48c0f86cb82"
+      "sizeBytes": 260929,
+      "sha256": "3f02ee263c9ee1eaae384a0323db83cff102eb680f8e387e1a22d01f55afed71"
     },
     {
       "path": "src/components/white-bird/whiteBirdStore.ts",
-      "sizeBytes": 36613,
-      "sha256": "5e2690876e437239b6c7916001e90a0725a6519b540c3bf98ba40c13ea30d6e5"
+      "sizeBytes": 36759,
+      "sha256": "2d32c2105ecad9aae1bda1b35793dcb83ab4871257ca7d3290c917a4a50d95c0"
     },
     {
       "path": "src/components/white-bird/whiteBirdTypes.ts",
@@ -1276,8 +1281,8 @@
     },
     {
       "path": "src/entities/application/programSchoolReview.ts",
-      "sizeBytes": 3873,
-      "sha256": "d89f1d4d52548f3809741411e383718c23619a9cc1864401d777d768672818ae"
+      "sizeBytes": 8349,
+      "sha256": "e364374d77aa8493ec39e029b169db992ec2d93472d5a31ebc21a5aa487b4e93"
     },
     {
       "path": "src/entities/application/studentApplicationMutators.ts",
@@ -1781,8 +1786,8 @@
     },
     {
       "path": "src/staff/collective/collectiveStoreCore.ts",
-      "sizeBytes": 7129,
-      "sha256": "091c6ffb9f5674ed409a72e59eec946ca87c51986070349609911706dfd14c9a"
+      "sizeBytes": 7223,
+      "sha256": "c6b31e10202dab203d5ab00ea6be76009119232812add6ef2a6dc2631dc6612b"
     },
     {
       "path": "src/staff/collectiveStore.ts",
@@ -2513,6 +2518,11 @@
       "path": "src/test/programCityEligibility.test.ts",
       "sizeBytes": 1734,
       "sha256": "5a9dd4659f015ff1ca1f51514831beea576d747bd14b61e6115059ed133e164d"
+    },
+    {
+      "path": "src/test/programDraftPersistence.test.ts",
+      "sizeBytes": 7447,
+      "sha256": "2824421504a3217d741058873b1b9afe13a6303dfe022face2577a750d682316"
     },
     {
       "path": "src/test/programSchoolBackoffice.test.ts",

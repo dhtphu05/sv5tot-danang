@@ -286,7 +286,7 @@ export function useCollectiveWorkspace({
 
     setEditingReqId(null);
     setFormErrors({});
-    showToast('Đã lưu kê khai Tiêu chuẩn TT01 (Công nhận cấp Trường)');
+    if (!isBackendMode()) showToast('Đã lưu kê khai Tiêu chuẩn TT01 (Công nhận cấp Trường)');
   };
 
   const handleSaveTT02 = (e: React.FormEvent) => {
@@ -319,7 +319,7 @@ export function useCollectiveWorkspace({
 
     setEditingReqId(null);
     setFormErrors({});
-    showToast('Đã lưu kê khai Tiêu chuẩn TT02 (Tham gia phong trào)');
+    if (!isBackendMode()) showToast('Đã lưu kê khai Tiêu chuẩn TT02 (Tham gia phong trào)');
   };
 
   const handleSaveTT03 = (e: React.FormEvent) => {
@@ -348,7 +348,7 @@ export function useCollectiveWorkspace({
 
     setEditingReqId(null);
     setFormErrors({});
-    showToast('Đã lưu kê khai Tiêu chuẩn TT03 (Thành viên đạt SV5T cấp Trường)');
+    if (!isBackendMode()) showToast('Đã lưu kê khai Tiêu chuẩn TT03 (Thành viên đạt SV5T cấp Trường)');
   };
 
   const handleSaveTT04 = (e: React.FormEvent) => {
@@ -377,7 +377,7 @@ export function useCollectiveWorkspace({
 
     setEditingReqId(null);
     setFormErrors({});
-    showToast('Đã lưu kê khai Tiêu chuẩn TT04 (Chấp hành quy chế & kỷ luật)');
+    if (!isBackendMode()) showToast('Đã lưu kê khai Tiêu chuẩn TT04 (Chấp hành quy chế & kỷ luật)');
   };
 
   const handleTriggerUpload = (reqId: CollectiveRequirementId) => {

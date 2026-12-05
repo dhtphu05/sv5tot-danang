@@ -71,28 +71,141 @@ export function returnDemoSchoolSupplement(review: ProgramSchoolReview, now: str
   };
 }
 
-export function createProgramApplicationWriter<T extends { id: string }>(track: 'collective' | 'white-bird') {
-  const writes = new Map<string, Promise<unknown>>();
+type ProgramSaveStatus = 'saving' | 'saved' | 'failed';
 
-  return (application: T) => {
-    const actor = getApiActorContext();
+type ProgramSaveState<T> = {
+  status: ProgramSaveStatus;
+  revision: string;
+  confirmedAt?: string;
+  confirmation?: number;
+  draft?: T;
+};
+
+type ProgramApplicationDraft = {
+  id: string;
+  status?: string;
+  updatedAt?: string;
+  schoolReview?: Pick<ProgramSchoolReview, 'status' | 'version'>;
+};
+
+export function createProgramApplicationWriter<T extends ProgramApplicationDraft>(track: 'collective' | 'white-bird') {
+  const writes = new Map<string, Promise<unknown>>();
+  const saveStates = new Map<string, ProgramSaveState<T>>();
+  const listeners = new Set<() => void>();
+  let confirmations = 0;
+
+  const scopeFor = (actor = getApiActorContext()) =>
+    `5tot-program-draft:${track}:${JSON.stringify([actor?.userId, actor?.userEmail, actor?.role])}`;
+
+  // Keep unconfirmed edits in this tab so another tab's refresh cannot overwrite them.
+  const readPending = (scope: string): T[] => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const stored: unknown = JSON.parse(window.sessionStorage.getItem(scope) || '[]');
+      return Array.isArray(stored) ? stored.filter((item) => typeof item?.id === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const savePending = (scope: string, id: string, draft?: T) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const pending = readPending(scope).filter((item) => item.id !== id);
+      if (draft) pending.push(draft);
+      if (pending.length) window.sessionStorage.setItem(scope, JSON.stringify(pending));
+      else window.sessionStorage.removeItem(scope);
+    } catch {
+      // Session storage can be unavailable. Keep the live status in memory.
+    }
+  };
+
+  const publish = () => {
+    listeners.forEach((listener) => listener());
+  };
+
+  const save = (application: T) => {
+    const scope = scopeFor();
+    const key = `${scope}:${application.id}`;
+    const revision = application.updatedAt ?? '';
     const previous = writes.get(application.id);
-    const write = (previous?.catch(() => undefined) ?? Promise.resolve()).then(() => {
-      const currentActor = getApiActorContext();
-      if (actor?.userId !== currentActor?.userId || actor?.userEmail !== currentActor?.userEmail ||
-          actor?.role !== currentActor?.role) {
+    const write = (previous?.catch(() => undefined) ?? Promise.resolve()).then(async () => {
+      if (scope !== scopeFor()) {
         throw new Error('Phiên làm việc đã thay đổi. Vui lòng mở lại hồ sơ trước khi gửi.');
       }
-      return apiRequest<{ success: boolean; data: T }>(
+      const response = await apiRequest<{ success: boolean; data: T }>(
         `/api/v2/portal/${track}/applications/${encodeURIComponent(application.id)}`,
         { method: 'PUT', body: { application } }
       );
+      if (response?.success !== true || response.data?.id !== application.id) {
+        throw new Error('Máy chủ chưa xác nhận lưu hồ sơ.');
+      }
+      return response;
     });
+    const saving: ProgramSaveState<T> = { status: 'saving', revision, draft: application };
     writes.set(application.id, write);
-    const clear = () => {
+    saveStates.set(key, saving);
+    savePending(scope, application.id, application);
+    publish();
+
+    const finish = (status: 'saved' | 'failed', confirmedAt?: string) => {
       if (writes.get(application.id) === write) writes.delete(application.id);
+      if (saveStates.get(key) !== saving) return;
+      if (status === 'saved') {
+        saveStates.set(key, { status, revision, confirmedAt, confirmation: ++confirmations });
+        savePending(scope, application.id);
+      } else {
+        saveStates.set(key, { ...saving, status });
+      }
+      publish();
     };
-    void write.then(clear, clear);
+    void write.then(({ data }) => finish('saved', data.updatedAt), () => finish('failed'));
     return write;
   };
+
+  return Object.assign(save, {
+    getSaveStatus(id: string): ProgramSaveStatus | undefined {
+      const scope = scopeFor();
+      return saveStates.get(`${scope}:${id}`)?.status ??
+        (readPending(scope).some((draft) => draft.id === id) ? 'failed' : undefined);
+    },
+    subscribeToSaveStatus(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    getHydrationCheckpoint: () => confirmations,
+    mergeLocalDrafts(remote: T[], local: T[], checkpoint = confirmations): T[] {
+      const scope = scopeFor();
+      const applications = new Map(remote.map((item) => [item.id, item]));
+      const pending = new Map(readPending(scope).map((draft) => [draft.id, draft]));
+      for (const [key, state] of saveStates) {
+        if (state.draft && key.startsWith(`${scope}:`)) pending.set(state.draft.id, state.draft);
+      }
+      const candidates = new Map(local.map((item) => [item.id, item]));
+      for (const [id, draft] of pending) candidates.set(id, draft);
+      for (const item of candidates.values()) {
+        const key = `${scope}:${item.id}`;
+        const server = applications.get(item.id);
+        const state = saveStates.get(key);
+        const workflowChanged = server && (
+          server.status !== item.status ||
+          server.schoolReview?.status !== item.schoolReview?.status ||
+          server.schoolReview?.version !== item.schoolReview?.version
+        );
+        if (workflowChanged) {
+          if (state?.status !== 'saving' && (state || pending.has(item.id))) {
+            savePending(scope, item.id);
+            saveStates.delete(key);
+          }
+          continue;
+        }
+        const olderResponse = state?.status === 'saved' && state.revision === (item.updatedAt ?? '') && (
+          server ? Date.parse(server.updatedAt ?? '') < Date.parse(state.confirmedAt ?? '')
+            : (state.confirmation ?? 0) > checkpoint
+        );
+        if (pending.has(item.id) || olderResponse) applications.set(item.id, item);
+      }
+      return [...applications.values()];
+    },
+  });
 }

@@ -96,6 +96,7 @@ import {
 import { CreateWhiteBirdModal } from './CreateWhiteBirdModal';
 import { SubmitWhiteBirdModal } from './SubmitWhiteBirdModal';
 import { ProgramSchoolReviewNotice } from '../submission/ProgramSchoolReviewNotice';
+import { ProgramDraftSaveStatus } from '../submission/ProgramDraftSaveStatus';
 import { ProgramInstitutionSelector } from '../submission/ProgramInstitutionSelector';
 import { PROGRAM_SCHOOL_REVIEW_LABELS } from '../../entities/application/programSchoolReview';
 import { apiRequest } from '../../shared/api/httpClient';
@@ -805,6 +806,18 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
           />
           <span>{toastMessage.text}</span>
         </div>
+      )}
+
+      {isBackendMode() && canSubmitFromCurrentStage && (
+        <ProgramDraftSaveStatus
+          applicationId={activeApp.id}
+          writer={persistWhiteBirdApplication}
+          retryDisabled={isSubmittingDossier || isUploading}
+          onRetry={() => {
+            const latest = getAllWhiteBirdApplications().find((app) => app.id === activeApp.id);
+            if (latest) void persistWhiteBirdApplication(latest).catch(() => {});
+          }}
+        />
       )}
 
       {activeApp.schoolReview && (
