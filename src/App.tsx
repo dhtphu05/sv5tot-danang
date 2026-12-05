@@ -182,6 +182,7 @@ export default function App() {
             ...prev.student,
             fullName: mergedSnapshot.fullName || prev.student.fullName,
             university: mergedSnapshot.institutionName || prev.student.university,
+            faculty: mergedSnapshot.facultyName || prev.student.faculty,
             class: mergedSnapshot.className || prev.student.class,
             email: mergedSnapshot.email || prev.student.email,
           },

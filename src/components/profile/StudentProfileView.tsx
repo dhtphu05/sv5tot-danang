@@ -43,11 +43,7 @@ import {
   findParticipatingInstitutionByName,
   normalizeTrainingInstitutionId,
 } from '../../demo/fixtures/institutionRegistry';
-import {
-  CANONICAL_FACULTIES_2026,
-  getFacultiesByInstitution,
-  CanonicalFaculty,
-} from '../../demo/fixtures/facultyRegistry';
+import { getFacultyById } from '../../demo/fixtures/facultyRegistry';
 import {
   CANONICAL_VIETNAMESE_ETHNICITIES,
   CANONICAL_PROVINCES,
@@ -137,6 +133,8 @@ export function mergeStudentProfileSnapshots(
   };
   const instId = normalizeTrainingInstitutionId(pickStr('institutionId', 'inst-dut'));
   const matchedInst = CANONICAL_INSTITUTION_OPTIONS.find((opt) => opt.id === instId);
+  const facultyDepartmentId = o.facultyDepartmentId === '' ? '' : pickStr('facultyDepartmentId');
+  const catalogFacultyName = getFacultyById(facultyDepartmentId)?.name || '';
   return {
     fullName: pickStr('fullName'),
     studentCode: (pickStr('studentCode') || pickStr('studentId') || '').toUpperCase(),
@@ -152,9 +150,9 @@ export function mergeStudentProfileSnapshots(
       pickStr('institutionName') ||
       matchedInst?.name ||
       'Trường Đại học Bách khoa - Đại học Đà Nẵng',
-    facultyDepartmentId: pickStr('facultyDepartmentId'),
-    faculty: pickStr('faculty') || pickStr('facultyName'),
-    facultyName: pickStr('facultyName') || pickStr('faculty'),
+    facultyDepartmentId,
+    faculty: pickStr('faculty') || pickStr('facultyName') || catalogFacultyName,
+    facultyName: pickStr('facultyName') || pickStr('faculty') || catalogFacultyName,
     unionPosition: pickStr('unionPosition'),
     politicalStatus: pickStr('politicalStatus') as any,
     phoneNumber: pickStr('phoneNumber'),
@@ -409,10 +407,6 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
     []
   );
 
-  const currentFaculties = useMemo(() => {
-    return getFacultiesByInstitution(profile.institutionId);
-  }, [profile.institutionId]);
-
   const handleInstitutionSelect = useCallback(
     (instId: string) => {
       const found = CANONICAL_INSTITUTION_OPTIONS.find((i) => i.id === instId);
@@ -448,6 +442,12 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
       return;
     }
 
+    const facultyName = (profile.facultyName || profile.faculty || '').trim();
+    if (!facultyName && (initialProfile.facultyName || initialProfile.faculty)) {
+      setErrorMsg('Vui lòng nhập tên Khoa / Viện / Ngành đào tạo.');
+      return;
+    }
+
     const normalizedDob = normalizeDateOfBirthValue(profile.dateOfBirth);
     const parsedAcademicYear = Number(profile.academicYearNumber || 0);
     const input: UpdateStudentProfileInput = {
@@ -463,8 +463,8 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
       institutionId: profile.institutionId,
       institutionName: profile.institutionName,
       facultyDepartmentId: profile.facultyDepartmentId,
-      faculty: profile.faculty,
-      facultyName: profile.facultyName,
+      faculty: facultyName,
+      facultyName,
       unionPosition: profile.unionPosition?.trim(),
       politicalStatus: profile.politicalStatus ? profile.politicalStatus : undefined,
       phoneNumber: profile.phoneNumber?.trim(),
@@ -1126,53 +1126,30 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
               </div>
             </div>
 
-            {/* Khoa / Ban đào tạo (Dropdown cho ĐHĐN, nhập trực tiếp cho các trường độc lập) */}
+            {/* Khoa / Ban đào tạo */}
             <div>
-              <label className="block text-[13px] font-semibold text-[#172A3A] mb-1">
+              <label htmlFor="student-profile-faculty" className="block text-[13px] font-semibold text-[#172A3A] mb-1">
                 Khoa / Viện / Ngành đào tạo <span className="text-[#E02424]">*</span>
               </label>
-              {currentFaculties.length === 0 ? (
-                <input
-                  type="text"
-                  value={profile.facultyName || profile.faculty || ''}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setProfile((prev) => ({
-                      ...prev,
-                      facultyDepartmentId: '',
-                      faculty: val,
-                      facultyName: val,
-                    }));
-                    setSaveSuccessMsg(null);
-                    setErrorMsg(null);
-                  }}
-                  placeholder="Nhập tên Khoa / Viện / Ngành đào tạo..."
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#DCE7EE] bg-white text-[13.5px] text-[#172A3A] focus:outline-hidden focus:border-[#18A6E0] focus:ring-2 focus:ring-[#18A6E0]/20 transition-all font-medium"
-                />
-              ) : (
-                <select
-                  value={profile.facultyDepartmentId || ''}
-                  onChange={(e) => {
-                    const fac = currentFaculties.find((f) => f.id === e.target.value);
-                    setProfile((prev) => ({
-                      ...prev,
-                      facultyDepartmentId: fac?.id || '',
-                      faculty: fac?.name || '',
-                      facultyName: fac?.name || '',
-                    }));
-                    setSaveSuccessMsg(null);
-                    setErrorMsg(null);
-                  }}
-                  className="w-full px-3 py-2 rounded-xl border border-[#DCE7EE] bg-white text-[13.5px] text-[#172A3A] focus:outline-hidden focus:border-[#18A6E0] focus:ring-2 focus:ring-[#18A6E0]/20 transition-all font-medium cursor-pointer"
-                >
-                  <option value="">-- Chọn Khoa đào tạo --</option>
-                  {currentFaculties.map((fac) => (
-                    <option key={fac.id} value={fac.id}>
-                      {fac.name}
-                    </option>
-                  ))}
-                </select>
-              )}
+              <input
+                id="student-profile-faculty"
+                name="facultyName"
+                type="text"
+                value={profile.facultyName || profile.faculty || ''}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setProfile((prev) => ({
+                    ...prev,
+                    facultyDepartmentId: '',
+                    faculty: value,
+                    facultyName: value,
+                  }));
+                  setSaveSuccessMsg(null);
+                  setErrorMsg(null);
+                }}
+                placeholder="Nhập tên Khoa / Viện / Ngành đào tạo..."
+                className="w-full px-3.5 py-2 rounded-xl border border-[#DCE7EE] bg-white text-[13.5px] text-[#172A3A] focus:outline-hidden focus:border-[#18A6E0] focus:ring-2 focus:ring-[#18A6E0]/20 transition-all font-medium"
+              />
             </div>
           </div>
         </div>

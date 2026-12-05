@@ -8,7 +8,7 @@
  * - Title: "Tạo tài khoản sinh viên"
  * - Supporting: "Đăng ký để bắt đầu hoặc tiếp tục chuẩn bị hồ sơ Sinh viên 5 tốt cấp Thành phố Đà Nẵng."
  * - Fields: Họ và tên, Email, Trường / đơn vị đào tạo (searchable InstitutionCombobox),
- *   Khoa / Ban đào tạo (dropdown for institutions with a faculty catalog, direct text input for the others),
+ *   Khoa / Viện / Ngành đào tạo (text input),
  *   Mã số sinh viên, Mật khẩu ("Ít nhất 8 ký tự."), Xác nhận mật khẩu ("Mật khẩu xác nhận chưa khớp.").
  */
 
@@ -24,7 +24,6 @@ import { HsvEmblem } from '../brand/HsvLogo';
 import { Button } from '../buttons/Button';
 import { InstitutionCombobox } from './InstitutionCombobox';
 import { ParticipatingInstitution } from '../../demo/fixtures/institutionRegistry';
-import { CanonicalFaculty, getFacultiesByInstitution } from '../../demo/fixtures/facultyRegistry';
 import { StudentRegistrationPayload } from './publicTypes';
 import { resolveDomainServices } from '../../entities/services/modeResolver';
 import { setApiActorContext } from '../../shared/api/httpClient';
@@ -52,9 +51,7 @@ export const PublicSignupPage: React.FC<PublicSignupPageProps> = ({
   const [studentCode, setStudentCode] = useState<string>('');
   const [selectedInstitution, setSelectedInstitution] =
     useState<ParticipatingInstitution | null>(null);
-  const [availableFaculties, setAvailableFaculties] = useState<CanonicalFaculty[]>([]);
-  const [selectedFaculty, setSelectedFaculty] = useState<CanonicalFaculty | null>(null);
-  const [customFacultyName, setCustomFacultyName] = useState<string>('');
+  const [facultyName, setFacultyName] = useState('');
   const [facultyError, setFacultyError] = useState<string | null>(null);
   const [password, setPassword] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
@@ -137,27 +134,6 @@ export const PublicSignupPage: React.FC<PublicSignupPageProps> = ({
     }
   }, [presetMode]);
 
-  // Load and update faculties when selectedInstitution changes
-  useEffect(() => {
-    if (selectedInstitution?.id) {
-      const staticFacs = getFacultiesByInstitution(selectedInstitution.id);
-      setAvailableFaculties(staticFacs);
-      fetch(`/api/v2/institutions/${encodeURIComponent(selectedInstitution.id)}/faculties`)
-        .then((r) => r.json())
-        .then((res) => {
-          if (res?.success && Array.isArray(res.data?.faculties) && res.data.faculties.length > 0) {
-            setAvailableFaculties(res.data.faculties);
-          }
-        })
-        .catch(() => {});
-    } else {
-      setAvailableFaculties([]);
-    }
-    setSelectedFaculty(null);
-    setCustomFacultyName('');
-    setFacultyError(null);
-  }, [selectedInstitution?.id]);
-
   const handleConfirmBlur = () => {
     if (confirmPassword.length > 0) {
       setConfirmTouched(true);
@@ -205,16 +181,10 @@ export const PublicSignupPage: React.FC<PublicSignupPageProps> = ({
       setInstitutionError(null);
     }
 
-    if (selectedInstitution) {
-      if (availableFaculties.length > 0 && !selectedFaculty) {
-        setFacultyError('Vui lòng chọn Khoa hoặc đơn vị đào tạo.');
-        hasError = true;
-      } else if (availableFaculties.length === 0 && !customFacultyName.trim()) {
-        setFacultyError('Vui lòng nhập tên Khoa / Viện / Ngành đào tạo.');
-        hasError = true;
-      } else {
-        setFacultyError(null);
-      }
+    const trimmedFacultyName = facultyName.trim();
+    if (!trimmedFacultyName) {
+      setFacultyError('Vui lòng nhập tên Khoa / Viện / Ngành đào tạo.');
+      hasError = true;
     } else {
       setFacultyError(null);
     }
@@ -244,13 +214,6 @@ export const PublicSignupPage: React.FC<PublicSignupPageProps> = ({
 
     if (hasError) return;
 
-    const resolvedFacultyDeptId =
-      availableFaculties.length > 0 ? selectedFaculty?.id : undefined;
-    const resolvedFacultyName =
-      availableFaculties.length > 0
-        ? selectedFaculty?.name
-        : customFacultyName.trim() || undefined;
-
     setIsSubmitting(true);
     try {
       const services = resolveDomainServices();
@@ -261,8 +224,7 @@ export const PublicSignupPage: React.FC<PublicSignupPageProps> = ({
           studentCode: trimmedCode,
           institutionId: selectedInstitution!.id,
           institutionName: selectedInstitution!.officialName,
-          facultyDepartmentId: resolvedFacultyDeptId,
-          facultyName: resolvedFacultyName,
+          facultyName: trimmedFacultyName,
           password,
         });
         if (session?.user) {
@@ -305,8 +267,7 @@ export const PublicSignupPage: React.FC<PublicSignupPageProps> = ({
         studentId: trimmedCode,
         institutionId: selectedInstitution!.id,
         institutionName: selectedInstitution!.officialName,
-        facultyDepartmentId: resolvedFacultyDeptId,
-        facultyName: resolvedFacultyName,
+        facultyName: trimmedFacultyName,
       });
     }, 650);
   };
@@ -566,72 +527,32 @@ export const PublicSignupPage: React.FC<PublicSignupPageProps> = ({
 
                 {/* 3b. Khoa / Đơn vị đào tạo */}
                 <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor="signup-faculty"
-                      className="text-[12.5px] font-bold text-[#0F172A]"
-                    >
-                      Khoa / Viện / Ngành đào tạo <span className="text-[#DC2626]">*</span>
-                    </label>
-                    {selectedInstitution && availableFaculties.length > 0 && (
-                      <span className="text-[11px] font-medium text-[#64748B]">
-                        {availableFaculties.length} khoa
-                      </span>
-                    )}
-                  </div>
-                  {selectedInstitution && availableFaculties.length === 0 ? (
-                    <input
-                      id="signup-faculty"
-                      name="facultyName"
-                      type="text"
-                      disabled={isSubmitting}
-                      value={customFacultyName}
-                      placeholder="Ví dụ: Khoa Công nghệ Thông tin / Ngành Quản trị Kinh doanh"
-                      onChange={(e) => {
-                        setCustomFacultyName(e.target.value);
-                        if (facultyError) setFacultyError(null);
-                      }}
-                      aria-invalid={!!facultyError}
-                      aria-describedby={facultyError ? 'signup-faculty-error' : undefined}
-                      className={`w-full h-[42px] px-3 text-[13.5px] text-[#0F172A] placeholder:text-[#94A3B8] bg-white border rounded-[5px] outline-none transition-colors ${
-                        facultyError
-                          ? 'border-[#DC2626] focus:ring-2 focus:ring-[#DC2626]/15'
-                          : 'border-[#CBD5E1] hover:border-[#94A3B8] focus:border-[#007EE5] focus:ring-2 focus:ring-[#007EE5]/15'
-                      }`}
-                    />
-                  ) : (
-                    <select
-                      id="signup-faculty"
-                      name="faculty"
-                      disabled={isSubmitting || !selectedInstitution}
-                      value={selectedFaculty?.id || ''}
-                      onChange={(e) => {
-                        const fac = availableFaculties.find((f) => f.id === e.target.value) || null;
-                        setSelectedFaculty(fac);
-                        if (facultyError) setFacultyError(null);
-                      }}
-                      aria-invalid={!!facultyError}
-                      aria-describedby={facultyError ? 'signup-faculty-error' : undefined}
-                      className={`w-full h-[42px] px-3 text-[13.5px] text-[#0F172A] bg-white border rounded-[5px] outline-none transition-colors cursor-pointer ${
-                        !selectedInstitution ? 'bg-[#F8FAFC] text-[#94A3B8] cursor-not-allowed' : ''
-                      } ${
-                        facultyError
-                          ? 'border-[#DC2626] focus:ring-2 focus:ring-[#DC2626]/15'
-                          : 'border-[#CBD5E1] hover:border-[#94A3B8] focus:border-[#007EE5] focus:ring-2 focus:ring-[#007EE5]/15'
-                      }`}
-                    >
-                      <option value="">
-                        {!selectedInstitution
-                          ? '-- Vui lòng chọn trường trước --'
-                          : '-- Chọn Khoa đào tạo --'}
-                      </option>
-                      {availableFaculties.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
+                  <label
+                    htmlFor="signup-faculty"
+                    className="text-[12.5px] font-bold text-[#0F172A]"
+                  >
+                    Khoa / Viện / Ngành đào tạo <span className="text-[#DC2626]">*</span>
+                  </label>
+                  <input
+                    id="signup-faculty"
+                    name="facultyName"
+                    type="text"
+                    required
+                    disabled={isSubmitting}
+                    value={facultyName}
+                    placeholder="Ví dụ: Khoa Công nghệ Thông tin / Ngành Quản trị Kinh doanh"
+                    onChange={(e) => {
+                      setFacultyName(e.target.value);
+                      if (facultyError) setFacultyError(null);
+                    }}
+                    aria-invalid={!!facultyError}
+                    aria-describedby={facultyError ? 'signup-faculty-error' : undefined}
+                    className={`w-full h-[42px] px-3 text-[13.5px] text-[#0F172A] placeholder:text-[#94A3B8] bg-white border rounded-[5px] outline-none transition-colors ${
+                      facultyError
+                        ? 'border-[#DC2626] focus:ring-2 focus:ring-[#DC2626]/15'
+                        : 'border-[#CBD5E1] hover:border-[#94A3B8] focus:border-[#007EE5] focus:ring-2 focus:ring-[#007EE5]/15'
+                    }`}
+                  />
                   {facultyError && (
                     <p
                       id="signup-faculty-error"
