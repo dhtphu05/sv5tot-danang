@@ -1031,7 +1031,10 @@ export function mergeStudentProfileObjects(
   const instId = SCHOOL_UNIT_MAP[explicitInstId] ? explicitInstId : inferredInstId || 'inst-dut';
   const defaultEduLevel = instId.startsWith('inst-cd-') ? 'Cao đẳng' : '';
   const resolvedFacultyName = pickStr('facultyName') || pickStr('faculty');
-  const resolvedFacultyDeptId = pickStr('facultyDepartmentId');
+  const facultyDeptId = typeof o.facultyDepartmentId === 'string'
+    ? o.facultyDepartmentId
+    : b.facultyDepartmentId;
+  const resolvedFacultyDeptId = typeof facultyDeptId === 'string' ? facultyDeptId.trim() : undefined;
   return {
     fullName: pickStr('fullName'),
     gender: pickStr('gender'),
@@ -1044,7 +1047,7 @@ export function mergeStudentProfileObjects(
     institutionId: instId,
     institutionName:
       rawInstName || SCHOOL_UNIT_MAP[instId]?.instName || '',
-    ...(resolvedFacultyDeptId ? { facultyDepartmentId: resolvedFacultyDeptId } : {}),
+    ...(resolvedFacultyDeptId !== undefined ? { facultyDepartmentId: resolvedFacultyDeptId } : {}),
     ...(resolvedFacultyName
       ? { facultyName: resolvedFacultyName, faculty: resolvedFacultyName }
       : {}),
