@@ -460,7 +460,9 @@ export const INITIAL_STUDENT_APPLICATION: StudentApplicationData = {
               title: 'Danh hiệu Thanh niên khỏe từ cấp trường trở lên',
               ruleBadge: 'Hình thức 1',
               ruleHelper: 'Đạt chứng nhận "Thanh niên khỏe" (hoặc "Sinh viên khỏe") do Hội Sinh viên hoặc Bộ môn GDTC cấp Trường chứng nhận',
-              declarationMode: 'single',
+              declarationMultiplicity: 'MULTIPLE',
+              declarationMode: 'repeatable',
+              allowMultipleDeclarations: true,
               status: 'needs_verification',
               recommendation: {
                 id: 'rec-physical',

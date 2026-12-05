@@ -118,12 +118,13 @@ export async function hydrateWhiteBirdStore(): Promise<WhiteBirdApplication[]> {
     return storeApps;
   }
   try {
+    const checkpoint = persistWhiteBirdApplication.getHydrationCheckpoint();
     const res = await apiRequest<{ success: boolean; data: WhiteBirdApplication[] }>(
       '/api/v2/portal/white-bird/applications'
     );
     if (res && Array.isArray(res.data)) {
       const validRecords = res.data.filter((remote) => Boolean(remote?.id)).map(withDraftSchoolUnit);
-      saveToStorage(validRecords);
+      saveToStorage(persistWhiteBirdApplication.mergeLocalDrafts(validRecords, storeApps, checkpoint));
     }
   } catch {
     // fallback to local storage

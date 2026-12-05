@@ -30,7 +30,9 @@ import {
 } from 'lucide-react';
 import {
   getAllCollectiveApplications,
+  getCollectiveApplicationById,
   createCollectiveApplication,
+  persistCollectiveApplication,
   subscribeToCollectiveStore,
   hydrateCollectiveStore,
 } from '../../staff/collectiveStore';
@@ -43,7 +45,7 @@ import {
   COLLECTIVE_TYPE_LABELS,
   COLLECTIVE_STATUS_LABELS,
 } from '../../staff/collectiveTypes';
-import { PROGRAM_SCHOOL_REVIEW_LABELS } from '../../entities/application/programSchoolReview';
+import { canEditSchoolSupplement, PROGRAM_SCHOOL_REVIEW_LABELS } from '../../entities/application/programSchoolReview';
 import { SchoolReviewUnitId } from '../../staff/schoolReviewTypes';
 import { CollectiveWorkspace } from './CollectiveWorkspace';
 import { CollectiveResultModal } from './CollectiveResultModal';
@@ -56,6 +58,7 @@ import { CollectiveAccountTab } from './portal/CollectiveAccountTab';
 import { Button } from '../buttons/Button';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { PortalTopHeader } from '../shell/PortalTopHeader';
+import { ProgramDraftSaveStatus } from '../submission/ProgramDraftSaveStatus';
 import {
   calculateParticipationRate,
   calculateRecognitionRate,
@@ -133,11 +136,12 @@ export const CollectivePortal: React.FC<CollectivePortalProps> = ({
   useEffect(() => {
     if (!isBackendMode()) return;
     let cancelled = false;
+    const checkpoint = persistCollectiveApplication.getHydrationCheckpoint();
     resolveDomainServices()
       .collective.listApplications()
       .then((colApps) => {
         if (!cancelled && Array.isArray(colApps)) {
-          hydrateCollectiveStore(colApps);
+          hydrateCollectiveStore(colApps, checkpoint);
         }
       })
       .catch(() => {});
@@ -606,6 +610,21 @@ export const CollectivePortal: React.FC<CollectivePortalProps> = ({
 
         {/* Main Content Area */}
         <div className="flex-1 min-w-0 flex flex-col overflow-y-auto">
+        {isBackendMode() && (
+          currentApp.status === 'draft' || currentApp.status === 'returned_for_correction' ||
+          currentApp.status === 'city_supplement_pending' || currentApp.status === 'city_supplement_requested' ||
+          canEditSchoolSupplement(currentApp.schoolReview)
+        ) && (
+          <ProgramDraftSaveStatus
+            applicationId={currentApp.id}
+            writer={persistCollectiveApplication}
+            className="mx-4 mt-4 shrink-0 sm:mx-6"
+            onRetry={() => {
+              const latest = getCollectiveApplicationById(currentApp.id);
+              if (latest) void persistCollectiveApplication(latest).catch(() => {});
+            }}
+          />
+        )}
         {/* TAB 1: TỔNG QUAN */}
         {activeTab === 'overview' && (
           <CollectiveOverviewTab

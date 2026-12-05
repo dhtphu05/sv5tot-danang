@@ -133,16 +133,16 @@ export function saveApplicationsToStorage(apps: CollectiveApplication[]): void {
   }
   try {
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(apps));
-    notifyListeners();
   } catch (err) {
     console.error('Failed to save collective applications to storage:', err);
   }
+  notifyListeners();
 }
 
 // In-memory cache
 let cachedApps: CollectiveApplication[] | null = null;
 
-export function hydrateCollectiveStore(apps: CollectiveApplication[]): void {
+export function hydrateCollectiveStore(apps: CollectiveApplication[], checkpoint?: number): void {
   if (isBackendMode()) {
     const cleanRemote = (apps || []).filter(
       (remote) =>
@@ -150,7 +150,7 @@ export function hydrateCollectiveStore(apps: CollectiveApplication[]): void {
         !isLegacyMockCollectiveId(remote.id) &&
         !isNonUdnCollectiveApp(remote)
     ).map(withDraftSchoolUnit);
-    cachedApps = cleanRemote;
+    cachedApps = persistCollectiveApplication.mergeLocalDrafts(cleanRemote, getStoreApps(), checkpoint);
     saveApplicationsToStorage(cachedApps);
     return;
   }

@@ -478,11 +478,12 @@ export const CRITERIA_DEFINITIONS: Record<string, CriterionDefinitionData> = {
             ruleBadge: 'Hình thức 1',
             ruleHelper:
               'Đạt danh hiệu "Thanh niên khỏe" (hoặc "Sinh viên khỏe") do Hội Sinh viên hoặc Bộ môn GDTC cấp Trường chứng nhận',
-            declarationMultiplicity: 'SINGLE',
+            declarationMultiplicity: 'MULTIPLE',
             declarationLabel: 'Chứng nhận Thanh niên khỏe / Sinh viên khỏe',
             addActionLabel: 'Kê khai Thanh niên khỏe',
             allowMultipleEvidence: true,
-            declarationMode: 'single',
+            declarationMode: 'repeatable',
+            allowMultipleDeclarations: true,
             fieldConfig: {
               valueLabel: 'Danh hiệu thể lực đạt được',
               valuePlaceholder: 'Ví dụ: Đạt danh hiệu Thanh niên khỏe (Sinh viên khỏe) cấp Trường năm học 2025–2026',

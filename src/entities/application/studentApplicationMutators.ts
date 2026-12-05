@@ -66,6 +66,8 @@ export function syncCriteriaWithUpdate(
           bloodCount > 0 ? ` (${bloodCount} lần hiến máu)` : ''
         }`;
       }
+    } else if (crit.id === 'physical') {
+      shortSummary = `${declaredReqs.length}/2 hình thức đã kê khai · ${totalEvidence} minh chứng`;
     } else {
       shortSummary = `${declaredReqs.length} nội dung đã kê khai · ${totalEvidence} minh chứng`;
     }

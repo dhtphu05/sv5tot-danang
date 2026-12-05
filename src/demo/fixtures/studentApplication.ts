@@ -189,7 +189,9 @@ export function buildCriteriaFromDefinitions(
     );
 
     let resolvedShortSummary = existingCrit?.shortSummary || critDef.shortSummary;
-    if (
+    if (critDef.id === 'physical') {
+      resolvedShortSummary = `${declaredReqs.length}/2 hình thức đã kê khai · ${totalEvidence} minh chứng`;
+    } else if (
       declaredReqs.length > 0 &&
       (!existingCrit?.shortSummary || existingCrit.shortSummary.startsWith('0 '))
     ) {
@@ -225,8 +227,6 @@ export function buildCriteriaFromDefinitions(
             bloodCount > 0 ? ` (${bloodCount} lần hiến máu)` : ''
           }`;
         }
-      } else if (critDef.id === 'physical') {
-        resolvedShortSummary = `${declaredReqs.length} nội dung đã kê khai · ${totalEvidence} minh chứng`;
       } else {
         resolvedShortSummary = `${declaredReqs.length} nội dung đã kê khai · ${totalEvidence} minh chứng`;
       }
