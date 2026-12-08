@@ -253,7 +253,7 @@ Sinh viên cần đạt ít nhất 1 trong 2 hình thức sau (được phép k�
       guidanceNote: 'Hệ thống hỗ trợ kê khai nhiều hoạt động với thông tin chi tiết số ngày tích lũy và minh chứng độc lập.',
     },
     importantNotes: [
-      'Đạt ít nhất 01 trong 02 hình thức: (1) Tham gia ít nhất 05 ngày tình nguyện trong năm học xét chọn (tính cộng dồn các hoạt động); HOẶC (2) Được khen thưởng về hoạt động tình nguyện từ cấp khoa trở lên.',
+      'Đạt ít nhất 01 trong 02 hình thức: (1) Tham gia ít nhất 05 ngày tình nguyện trong năm học xét chọn (tính cộng dồn các hoạt động); (2) Được khen thưởng về hoạt động tình nguyện từ cấp khoa trở lên.',
       'Ví dụ quy chuẩn văn bản: 3 ngày mái ấm + 1 lần hiến máu + 1 ngày Chủ nhật xanh = 5 ngày tình nguyện đạt chuẩn.',
     ],
     source: {
