@@ -25,6 +25,15 @@ describe('Backend V2: Environment Configuration Unit Tests', () => {
     );
   });
 
+  it('defaults the email sender to the city student association', () => {
+    const config = parseEnvironment({ NODE_ENV: 'development' });
+
+    assert.equal(
+      config.RESEND_FROM_EMAIL,
+      'Hội Sinh viên Việt Nam Thành phố Đà Nẵng <no-reply@sv5t.lcdkhoacntt-dut.page>'
+    );
+  });
+
   it('rejects invalid PORT numbers', () => {
     assert.throws(
       () => parseEnvironment({ PORT: 'not-a-number' }),

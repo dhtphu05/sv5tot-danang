@@ -132,7 +132,7 @@ export function parseEnvironment(env: Record<string, string | undefined> = proce
   const resendApiKey = env.RESEND_API_KEY?.trim() || undefined;
   const resendFromEmail =
     env.RESEND_FROM_EMAIL?.trim() ||
-    'Hội Sinh viên TP. Đà Nẵng <no-reply@sv5t.lcdkhoacntt-dut.page>';
+    'Hội Sinh viên Việt Nam Thành phố Đà Nẵng <no-reply@sv5t.lcdkhoacntt-dut.page>';
   const rawResendMode = (env.RESEND_MODE || 'safe').toLowerCase();
   const resendMode = (['mock', 'safe', 'live'].includes(rawResendMode) ? rawResendMode : 'safe') as
     | 'mock'
