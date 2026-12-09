@@ -9,7 +9,7 @@ import { AppShell } from '../../components/shell/AppShell';
 import { StudentHomeView } from '../../components/home/StudentHomeView';
 import { StudentApplicationWorkspace } from '../../components/application/StudentApplicationWorkspace';
 import { EvidenceLibraryView } from '../../components/evidence/EvidenceLibraryView';
-import { StudentProfileView } from '../../components/profile/StudentProfileView';
+import { StudentProfileView, type StudentProfileViewProps } from '../../components/profile/StudentProfileView';
 import { CollectivePortal } from '../../components/collective/CollectivePortal';
 import { WhiteBirdPortal } from '../../components/white-bird/WhiteBirdPortal';
 import { FinalResultView } from '../../components/results/FinalResultView';
@@ -42,6 +42,7 @@ import { OfficerDemoScenarioId } from '../../staff/reviewTypes';
 import { CommitteeDemoScenarioId } from '../../staff/committeeTypes';
 
 export interface StudentPortalPageProps {
+  confirmedUnionPosition?: string;
   activeNavId: string;
   handleSidebarNavSelect: (navId: string) => void;
   actionableBadgeCount: number;
@@ -133,7 +134,7 @@ export interface StudentPortalPageProps {
   handleOpenDemoLauncher: () => void;
   handleOpenPublicFromDemo: () => void;
   handleEnterStudentAppFromDemo: () => void;
-  onProfileUpdated?: (updated: import('../../entities/application/studentApplicationTypes').StudentProfileDto) => void;
+  onProfileUpdated?: StudentProfileViewProps['onProfileUpdated'];
 }
 
 export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
@@ -201,6 +202,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
   handleOpenPublicFromDemo,
   handleEnterStudentAppFromDemo,
   onProfileUpdated,
+  confirmedUnionPosition,
 }) => {
   return (
     <>
@@ -274,6 +276,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
           <WhiteBirdPortal
             currentEmail={activeStoreState.application.student.email}
             studentIdentity={studentIdentity}
+            confirmedUnionPosition={confirmedUnionPosition}
             studentProfileSnapshot={
               activeStoreState.application.applicantProfileSnapshot
             }

@@ -584,7 +584,10 @@ export function syncApplicationWithProfile(
     basicUpdates.studentId = profile.studentCode;
     hasChanges = true;
   }
-  if (profile.institutionName && (!current.institutionName || current.institutionName === 'Trường Đại học Bách khoa – ĐHĐN')) {
+  if (
+    profile.institutionName && profile.institutionName !== current.institutionName &&
+    (!current.institutionName || current.institutionName === 'Trường Đại học Bách khoa – ĐHĐN')
+  ) {
     basicUpdates.institutionName = profile.institutionName;
     hasChanges = true;
   }
@@ -635,8 +638,9 @@ export function syncApplicationWithProfile(
       wb02Updates.nomineeEmail = profile.email;
       hasChanges = true;
     }
-    if (profile.unionPosition && !wb02.nomineeCurrentRole) {
-      wb02Updates.nomineeCurrentRole = profile.unionPosition;
+    const currentRole = profile.unionPosition?.trim();
+    if (currentRole && wb02.nomineeCurrentRole !== currentRole) {
+      wb02Updates.nomineeCurrentRole = currentRole;
       hasChanges = true;
     }
     const mappedPolitical = profile.politicalStatus === 'Đảng viên' ? 'DANG_VIEN' : 'DOAN_VIEN';

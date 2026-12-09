@@ -8,7 +8,7 @@
  * CollectiveLoginPage, CollectivePortal, StaffPortalPage, PublicEntryPortalPage, and StudentPortalPage.
  */
 
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
+import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { NotificationFilterTab } from './components/notifications/StudentNotificationsView';
 import {
   StudentNotificationItem,
@@ -66,6 +66,7 @@ import {
   mergeStudentProfileSnapshots,
   loadPersistedStudentProfile,
   savePersistedStudentProfile,
+  type SavedStudentUnionPosition,
 } from './components/profile/StudentProfileView';
 import { useStaffWorkflowCoordination } from './features/staff-workflow/useStaffWorkflowCoordination';
 import { useStudentPortalWorkflow } from './features/student-portal/useStudentPortalWorkflow';
@@ -158,9 +159,20 @@ export default function App() {
   );
   const [sharedApplication, setSharedApplication] =
     useState<StudentApplicationData>(() => initialSession.store.application);
+  // WB02 needs the current account role even when the individual dossier hydrates from an older snapshot.
+  const [confirmedStudentRole, setConfirmedStudentRole] = useState<SavedStudentUnionPosition>();
+  const studentProfileSaveVersion = useRef(0);
 
   const handleProfileUpdated = useCallback(
-    (updated: import('./entities/application/studentApplicationTypes').StudentProfileDto) => {
+    (
+      updated: import('./entities/application/studentApplicationTypes').StudentProfileDto,
+      savedUnionPosition?: SavedStudentUnionPosition
+    ) => {
+      if (savedUnionPosition && savedUnionPosition.userId !== getApiActorContext()?.userId) return;
+      if (savedUnionPosition) {
+        studentProfileSaveVersion.current += 1;
+        setConfirmedStudentRole(savedUnionPosition);
+      }
       setStudentIdentity((prev) => ({
         ...prev,
         fullName: updated.fullName || prev.fullName,
@@ -485,10 +497,14 @@ export default function App() {
 
   // Hydrate student application and profile from backend on reload in student_app mode
   useEffect(() => {
-    if (!isBackendMode() || viewMode !== 'student_app') {
+    if (viewMode !== 'student_app') {
+      setConfirmedStudentRole(undefined);
       return;
     }
+    if (!isBackendMode()) return;
     let cancelled = false;
+    const profileUserId = getApiActorContext()?.userId;
+    const profileSaveVersion = studentProfileSaveVersion.current;
     const countAppDeclarations = (appObj?: StudentApplicationData | null) =>
       (appObj?.criteria || []).reduce((sum, c) => {
         const reqs =
@@ -508,6 +524,13 @@ export default function App() {
       .getProfile()
       .then((res) => {
         if (cancelled || !res?.profile) return;
+        if (
+          profileUserId && profileUserId === getApiActorContext()?.userId &&
+          typeof res.profile.unionPosition === 'string' &&
+          profileSaveVersion === studentProfileSaveVersion.current
+        ) {
+          setConfirmedStudentRole({ userId: profileUserId, unionPosition: res.profile.unionPosition });
+        }
         const resolvedCode =
           (res.profile as { studentCode?: string }).studentCode ||
           getApiActorContext()?.studentCode ||
@@ -1775,6 +1798,11 @@ export default function App() {
       handleOpenPublicFromDemo={handleOpenPublicFromDemo}
       handleEnterStudentAppFromDemo={handleEnterStudentAppFromDemo}
       onProfileUpdated={handleProfileUpdated}
+      confirmedUnionPosition={
+        confirmedStudentRole?.userId === getApiActorContext()?.userId
+          ? confirmedStudentRole?.unionPosition
+          : undefined
+      }
     />
   );
 }

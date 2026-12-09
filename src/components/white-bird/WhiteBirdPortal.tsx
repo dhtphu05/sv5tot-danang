@@ -110,6 +110,7 @@ export interface WhiteBirdPortalProps {
     university: string;
   };
   studentProfileSnapshot?: StudentProfileDto | null;
+  confirmedUnionPosition?: string;
   initialTab?: WhiteBirdPortalTabId;
   initialReqId?: WhiteBirdRequirementId;
   onNavigateToProfile?: () => void;
@@ -158,6 +159,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
   currentEmail = '',
   studentIdentity,
   studentProfileSnapshot,
+  confirmedUnionPosition,
   initialTab = 'overview',
   initialReqId = 'WB01',
   onNavigateToProfile,
@@ -229,11 +231,17 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
     return userApps.find((a) => a.id === selectedAppId) || userApps[0];
   }, [userApps, selectedAppId]);
 
+  const activeAppId = activeApp?.id;
+  const activeAppStatus = activeApp?.status;
+  const storedCurrentRole = activeApp?.requirements.wb02.nomineeCurrentRole;
   useEffect(() => {
-    if (activeApp && activeApp.status === 'draft' && studentProfileSnapshot) {
-      syncApplicationWithProfile(activeApp.id, studentProfileSnapshot);
+    if (activeAppId && activeAppStatus === 'draft' && studentProfileSnapshot) {
+      syncApplicationWithProfile(activeAppId, {
+        ...studentProfileSnapshot,
+        unionPosition: isBackendMode() ? (confirmedUnionPosition ?? '') : studentProfileSnapshot.unionPosition,
+      });
     }
-  }, [activeApp?.id, activeApp?.status, studentProfileSnapshot]);
+  }, [activeAppId, activeAppStatus, storedCurrentRole, studentProfileSnapshot, confirmedUnionPosition]);
 
   const handleWB01NominatorTypeChange = (newType: WhiteBirdNominatingUnitType) => {
     if (!activeApp) return;
@@ -2761,7 +2769,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
                           <div className="flex flex-col gap-0.5 md:col-span-2 pt-2 border-t border-[#EDF3F8]">
                             <dt className="text-[11.5px] font-medium text-[#64748B]">Chức vụ Đoàn – Hội hiện tại</dt>
                             <dd className="text-[13px] font-bold text-[#0D78AE] break-words">
-                              {wb02Data.nomineeCurrentRole || studentProfileSnapshot?.unionPosition || 'Chưa cập nhật'}
+                              {wb02Data.nomineeCurrentRole || 'Chưa cập nhật'}
                             </dd>
                             <p className="text-[11px] text-[#94A3B8] mt-0.5">
                               * Lịch sử các nhiệm kỳ công tác được kê khai tại Mục B bên dưới; chức vụ hiện tại không tự động thay thế lịch sử chức vụ đã đảm nhiệm.

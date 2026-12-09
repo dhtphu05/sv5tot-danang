@@ -20,6 +20,7 @@ import {
   requestWhiteBirdSupplementFromUdn,
 } from '../components/white-bird/whiteBirdStore.js';
 import { StudentProfileDto } from '../entities/application/studentApplicationTypes.js';
+import { normalizeWhiteBirdReview } from '../staff/components/school/programReviewData.js';
 import {
   WhiteBirdApplication,
   WhiteBirdEvidenceItem,
@@ -1500,10 +1501,13 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
       },
     ];
     updateWhiteBirdWB02(app.id, {
+      nomineeCurrentRole: 'Chưa giữ chức vụ',
       officerTerms: customTerms,
       annualAchievements: customAchs,
       commitmentConfirmed: true,
     });
+    const evidence = mockEv('wb02-role-sync', 'qua-trinh-cong-tac.pdf');
+    addWhiteBirdEvidence(app.id, 'WB02', evidence);
 
     // Profile được sinh viên chỉnh sửa số điện thoại và xếp loại
     const updatedProfile: StudentProfileDto = {
@@ -1527,12 +1531,21 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
     assert.strictEqual(synced.requirements.wb02.nomineePhone, '0905111222');
     assert.strictEqual(synced.requirements.wb02.nomineeEmail, 'thuthao_new@dut.udn.vn');
     assert.strictEqual(synced.requirements.wb02.nomineeYearOfStudy, 'Năm thứ 4');
+    assert.strictEqual(synced.requirements.wb02.nomineeCurrentRole, 'Phó Bí thư Liên chi đoàn');
 
     // Lịch sử chức vụ và thành tích xuất sắc không bị ghi đè hay mất
-    assert.strictEqual(synced.requirements.wb02.officerTerms?.length, 1);
-    assert.strictEqual(synced.requirements.wb02.officerTerms?.[0].position, 'Bí thư Chi đoàn');
-    assert.strictEqual(synced.requirements.wb02.annualAchievements?.length, 1);
+    assert.deepStrictEqual(synced.requirements.wb02.officerTerms, customTerms);
+    assert.deepStrictEqual(synced.requirements.wb02.annualAchievements, customAchs);
+    assert.deepStrictEqual(synced.requirements.wb02.evidenceFiles, [evidence]);
     assert.strictEqual(synced.requirements.wb02.commitmentConfirmed, true);
+
+    const missingRole = syncApplicationWithProfile(app.id, { ...updatedProfile, unionPosition: '  ' });
+    assert.strictEqual(missingRole, synced);
+
+    const noRoleProfile = { ...updatedProfile, unionPosition: 'Không giữ chức vụ' };
+    const noRole = syncApplicationWithProfile(app.id, noRoleProfile);
+    assert.strictEqual(noRole?.requirements.wb02.nomineeCurrentRole, 'Không giữ chức vụ');
+    assert.strictEqual(syncApplicationWithProfile(app.id, noRoleProfile), noRole);
   });
 
   it('36. Scenario 5: Thêm, sửa, xóa nhiều giai đoạn công tác trong WB02 → mảng officerTerms phản ánh chính xác', () => {
@@ -1962,6 +1975,7 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
       phoneNumber: '0905555666',
       email: 'maiphuong@dut.udn.vn',
     };
+    syncApplicationWithProfile(app.id, { ...initialProfile, unionPosition: 'Chưa giữ chức vụ' });
     syncApplicationWithProfile(app.id, initialProfile);
 
     // Điền hoàn chỉnh và nộp
@@ -1992,7 +2006,12 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
 
     const submitRes = submitWhiteBirdApplication(app.id);
     assert.strictEqual(submitRes.success, true);
-    assert.strictEqual(submitRes.application?.status, 'school_review');
+    const submitted = submitRes.application;
+    assert.strictEqual(submitted?.status, 'school_review');
+    assert.ok(submitted?.schoolReview);
+    const staffWb02 = normalizeWhiteBirdReview({ ...submitted, schoolReview: submitted.schoolReview })
+      .criteria.find((criterion) => criterion.id === 'WB02');
+    assert.strictEqual(staffWb02?.details?.find(({ label }) => label === 'Chức vụ hiện tại')?.value, initialProfile.unionPosition);
 
     // Sau khi nộp, người dùng đổi số điện thoại, tên, và chức vụ trong trang cá nhân
     const alteredProfile: StudentProfileDto = {
@@ -2012,6 +2031,7 @@ describe('White Bird Application — WB03 Optional for UOM_MAM & WB02 Refinement
     assert.strictEqual(storedApp.nomineeName, 'Võ Thị Mai Phương');
     assert.strictEqual(storedApp.contactPhone, '0905555666');
     assert.strictEqual(storedApp.requirements.wb02.nomineePhone, '0905555666');
+    assert.strictEqual(storedApp.requirements.wb02.nomineeCurrentRole, 'Bí thư Chi đoàn');
     assert.strictEqual(storedApp.requirements.wb02.nomineePoliticalStatus, 'DOAN_VIEN');
   });
 

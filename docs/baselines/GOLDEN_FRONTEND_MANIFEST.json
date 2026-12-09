@@ -1,7 +1,7 @@
 {
   "baselineName": "5TOT_DANANG_GOLDEN_FRONTEND_S487A_R3",
   "version": "2.0.0",
-  "createdAt": "2026-12-05T05:10:44.732Z",
+  "createdAt": "2026-12-09T13:57:25.190Z",
   "totalProtectedFiles": 561,
   "files": [
     {
@@ -431,8 +431,8 @@
     },
     {
       "path": "src/App.tsx",
-      "sizeBytes": 65891,
-      "sha256": "8dcdc56adda12d311b3402a42c074e5ea7d535a7ae756474a3e8d7e17fb49c2f"
+      "sizeBytes": 67190,
+      "sha256": "08b268480fd6af0ba9ae95071faf8adbbfcb278fe6c0af2de77c8c1125f7f945"
     },
     {
       "path": "src/app/routing/initialSessionResolver.ts",
@@ -861,8 +861,8 @@
     },
     {
       "path": "src/components/profile/StudentProfileView.tsx",
-      "sizeBytes": 57971,
-      "sha256": "7e363692d900977fb84c0d15c508ce593ed699a7456d70e423fdacec7f6e7d63"
+      "sizeBytes": 58537,
+      "sha256": "87189e291499fa8b8a6570c73f56138d5e62938156b48c3f0493e4614d5842de"
     },
     {
       "path": "src/components/public/InstitutionCombobox.tsx",
@@ -1186,13 +1186,13 @@
     },
     {
       "path": "src/components/white-bird/WhiteBirdPortal.tsx",
-      "sizeBytes": 260929,
-      "sha256": "3f02ee263c9ee1eaae384a0323db83cff102eb680f8e387e1a22d01f55afed71"
+      "sizeBytes": 261281,
+      "sha256": "d82ef9f1dc95afeff30306103c2950855b75054e93c907ae11007dbf800eb526"
     },
     {
       "path": "src/components/white-bird/whiteBirdStore.ts",
-      "sizeBytes": 36759,
-      "sha256": "2d32c2105ecad9aae1bda1b35793dcb83ab4871257ca7d3290c917a4a50d95c0"
+      "sizeBytes": 36876,
+      "sha256": "9a952591bb3a9f2d1b300afdff86949e8ac23986f4a04e46d4500f6c3bc57bed"
     },
     {
       "path": "src/components/white-bird/whiteBirdTypes.ts",
@@ -1641,8 +1641,8 @@
     },
     {
       "path": "src/pages/student-portal/StudentPortalPage.tsx",
-      "sizeBytes": 16132,
-      "sha256": "cbf59fe8583d413927f8bc0826048b818516b8b237533e27a76d79547299fdae"
+      "sizeBytes": 16229,
+      "sha256": "e5975d54f81da2ac7d280d49c1102a46e8e0068f134945df4dee5be1dc83f9d4"
     },
     {
       "path": "src/playground/DesignPlayground.tsx",
@@ -2626,8 +2626,8 @@
     },
     {
       "path": "src/test/whiteBirdSubmissionRegression.test.ts",
-      "sizeBytes": 101067,
-      "sha256": "1038f59ea87f93def485e429890f0720422f04b8eed02b8d77bf398991cd5cf9"
+      "sizeBytes": 102503,
+      "sha256": "6d89471c20b773bb5e559ec7a0e65b44bbf55c7ed64ef4d03e492ea652fba649"
     },
     {
       "path": "src/tokens/index.ts",

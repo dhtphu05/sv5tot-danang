@@ -62,12 +62,18 @@ import {
 import { resolveSchoolReviewUnit } from '../../staff/schoolReviewTypes';
 import { IS_DEMO_MODE_ENABLED } from '../../demo/prototypeDemoMode';
 import {
+  getApiActorContext,
   hasActiveAuthSession,
   notifySessionExpired,
 } from '../../shared/api/httpClient';
 
+export interface SavedStudentUnionPosition {
+  userId: string;
+  unionPosition: string;
+}
+
 export interface StudentProfileViewProps {
-  onProfileUpdated?: (updated: StudentProfileDto) => void;
+  onProfileUpdated?: (updated: StudentProfileDto, savedUnionPosition?: SavedStudentUnionPosition) => void;
   initialProfileSnapshot?: StudentProfileDto | null;
   fallbackStudent?: {
     fullName?: string;
@@ -480,6 +486,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
       setIsSaving(true);
       setErrorMsg(null);
       const services = resolveDomainServices();
+      const userId = getApiActorContext()?.userId;
       const res = await services.profile.updateProfile(input);
       const savedProfile = res?.profile
         ? mergeStudentProfileSnapshots(optimisticProfile, res.profile)
@@ -494,7 +501,11 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
       setCompleteness(evaluateProfileCompleteness(savedProfile));
       setSaveSuccessMsg('Đã lưu thông tin hồ sơ cá nhân thành công!');
       if (onProfileUpdated) {
-        onProfileUpdated(savedProfile);
+        const confirmedRole = res?.profile?.unionPosition;
+        onProfileUpdated(
+          savedProfile,
+          userId && typeof confirmedRole === 'string' ? { userId, unionPosition: confirmedRole } : undefined
+        );
       }
     } catch (err: any) {
       if (err?.code === 'STUDENT_CODE_CONFLICT' || err?.message?.includes('Mã số sinh viên')) {
@@ -579,10 +590,11 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
       const updatedProfile: StudentProfileDto = {
         ...profile,
+        unionPosition: initialProfile.unionPosition,
         portraitUrl: resolvedUrl,
       };
 
-      setProfile(updatedProfile);
+      setProfile((prev) => ({ ...prev, portraitUrl: resolvedUrl }));
       setInitialProfile((prev) => ({ ...prev, portraitUrl: resolvedUrl }));
 
       savePersistedStudentProfile(updatedProfile, {
@@ -611,9 +623,10 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
     setPhotoUploadError(null);
     const updatedProfile: StudentProfileDto = {
       ...profile,
+      unionPosition: initialProfile.unionPosition,
       portraitUrl: '',
     };
-    setProfile(updatedProfile);
+    setProfile((prev) => ({ ...prev, portraitUrl: '' }));
     setInitialProfile((prev) => ({ ...prev, portraitUrl: '' }));
 
     savePersistedStudentProfile(updatedProfile, {
