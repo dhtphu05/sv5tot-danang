@@ -352,11 +352,15 @@ describe('Backend V2: Remediation R1 P0/P1 Security, Isolation & Concurrency HTT
   });
 
   describe('4. P1 City Shared Review & Concurrency Control (REM-05 & REM-07)', () => {
-    it('returns only the three sets of application counts to a City Officer', async () => {
-      const data = {
+    it('returns system-wide and per-unit application counts to a City Officer', async () => {
+      const counts = {
         individual: { created: 3, draft: 2, submitted: 1 },
         whiteBird: { created: 1, draft: 1, submitted: 0 },
         collective: { created: 2, draft: 1, submitted: 1 },
+      };
+      const data = {
+        ...counts,
+        byUnit: [{ unitId: 'unit-udn', unitName: 'Đại học Đà Nẵng', ...counts }],
       };
       fakeCityWorkflowRepo.applicationCounts = data;
       const res = await fetch(`${baseUrl}/api/v2/city-workflow/application-counts`, {

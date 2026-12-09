@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { resetExecutionModeOverride, setExecutionMode } from '../shared/config/executionMode';
 import { STAFF_DEMO_USERS } from '../staff/fixtures/staffDataset';
 import { StaffOverviewDashboard } from '../widgets/staff-backoffice/StaffOverviewAndWorkload';
-import { CityApplicationCountsTable } from '../widgets/staff-backoffice/CityApplicationCounts';
+import { CityApplicationCountsTable, CityUnitApplicationCountsTable } from '../widgets/staff-backoffice/CityApplicationCounts';
 
 test('shows the three dossier types and totals without links or row actions', () => {
   const markup = renderToStaticMarkup(createElement(CityApplicationCountsTable, {
@@ -22,6 +22,44 @@ test('shows the three dossier types and totals without links or row actions', ()
   assert.match(markup, /Tập thể Sinh viên 5 tốt<\/th><td>1<\/td><td>1<\/td><td>0<\/td>/);
   assert.match(markup, /Tổng<\/th><td>78<\/td><td>71<\/td><td>7<\/td>/);
   assert.doesNotMatch(markup, /<(a|button)\b/);
+});
+
+test('shows unit totals including zero and unassigned, and counts the selected dossier type separately', () => {
+  const zero = { created: 0, draft: 0, submitted: 0 };
+  const units = [
+    {
+      unitId: 'unit-udn',
+      unitName: 'Đại học Đà Nẵng',
+      individual: { created: 5, draft: 3, submitted: 2 },
+      collective: { created: 2, draft: 1, submitted: 1 },
+      whiteBird: { created: 1, draft: 1, submitted: 0 },
+    },
+    {
+      unitId: 'unit-others',
+      unitName: 'Đơn vị chưa nhận hồ sơ',
+      individual: zero,
+      collective: zero,
+      whiteBird: zero,
+    },
+    {
+      unitId: null,
+      unitName: 'Chưa xác định đơn vị',
+      individual: { created: 1, draft: 1, submitted: 0 },
+      collective: zero,
+      whiteBird: zero,
+    },
+  ];
+  const renderFor = (track: 'all' | 'whiteBird') =>
+    renderToStaticMarkup(createElement(CityUnitApplicationCountsTable, { units, track }));
+
+  const all = renderFor('all');
+  assert.match(all, /Đại học Đà Nẵng<\/th><td>8<\/td><td>5<\/td><td>3<\/td>/);
+  assert.match(all, /Đơn vị chưa nhận hồ sơ<\/th><td>0<\/td><td>0<\/td><td>0<\/td>/);
+  assert.match(all, /Chưa xác định đơn vị<\/th><td>1<\/td><td>1<\/td><td>0<\/td>/);
+  assert.match(all, /Tổng<\/th><td>9<\/td><td>6<\/td><td>3<\/td>/);
+  const award = renderFor('whiteBird');
+  assert.match(award, /Đại học Đà Nẵng<\/th><td>1<\/td><td>1<\/td><td>0<\/td>/);
+  assert.match(award, /Tổng<\/th><td>1<\/td><td>1<\/td><td>0<\/td>/);
 });
 
 test('adds the counts section only to the City Officer dashboard in backend mode', () => {

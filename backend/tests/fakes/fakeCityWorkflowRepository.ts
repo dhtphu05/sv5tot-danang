@@ -29,6 +29,7 @@ export class FakeCityWorkflowRepository implements ICityWorkflowRepository {
     individual: { created: 0, draft: 0, submitted: 0 },
     collective: { created: 0, draft: 0, submitted: 0 },
     whiteBird: { created: 0, draft: 0, submitted: 0 },
+    byUnit: [],
   };
 
   public async getApplicationCounts(): Promise<CityApplicationCountsDto> {

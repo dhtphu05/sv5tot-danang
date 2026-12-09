@@ -1236,8 +1236,8 @@
     },
     {
       "path": "src/demo/fixtures/regulationData.ts",
-      "sizeBytes": 20353,
-      "sha256": "eb90c1570250c133b4e6c466d9536f554d3526dc48d4432d36416a94f61d6b29"
+      "sizeBytes": 20346,
+      "sha256": "d1cc0c4d55a5b48c025da04c379845c955765a53b3c1cfac97b44a6b70b09192"
     },
     {
       "path": "src/demo/fixtures/resultScenarios.ts",
@@ -2436,8 +2436,8 @@
     },
     {
       "path": "src/test/cityApplicationCountsTable.test.ts",
-      "sizeBytes": 2549,
-      "sha256": "a63efc770fd74cc2acfe8c7f001a8068121c495dd38484ca9036207ec0ff501a"
+      "sizeBytes": 4110,
+      "sha256": "5c5e001d4e84daad40833d141dcf388fd53648975f7c201d5756aea2507d24ef"
     },
     {
       "path": "src/test/cityIndividualReadOnly.test.ts",
@@ -2736,8 +2736,8 @@
     },
     {
       "path": "src/widgets/staff-backoffice/CityApplicationCounts.tsx",
-      "sizeBytes": 3475,
-      "sha256": "0aeeae5ff3cb7d48207c361d08a972a4beed45d4974fa7429b869789ec7744f5"
+      "sizeBytes": 5985,
+      "sha256": "654d1e2588c584ca1bb1d29b061792a64913ccddd81a0da02c26d7c21d89198b"
     },
     {
       "path": "src/widgets/staff-backoffice/StaffCollectiveReviewRoute.tsx",

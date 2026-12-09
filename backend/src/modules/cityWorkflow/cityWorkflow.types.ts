@@ -14,10 +14,19 @@ interface ApplicationStageCounts {
   submitted: number;
 }
 
-export interface CityApplicationCountsDto {
+export interface ApplicationCountsByTrack {
   individual: ApplicationStageCounts;
   collective: ApplicationStageCounts;
   whiteBird: ApplicationStageCounts;
+}
+
+export interface CityApplicationUnitCountsDto extends ApplicationCountsByTrack {
+  unitId: string | null;
+  unitName: string;
+}
+
+export interface CityApplicationCountsDto extends ApplicationCountsByTrack {
+  byUnit: CityApplicationUnitCountsDto[];
 }
 
 export interface CityIntakeQueueItemDto {
