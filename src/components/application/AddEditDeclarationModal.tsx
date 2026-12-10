@@ -31,6 +31,7 @@ import { DropZone } from '../forms/DropZone';
 import { Button } from '../buttons/Button';
 import { CRITERIA } from '../../tokens';
 import { saveEvidenceFile } from '../../staff/demoEvidenceStorage';
+import { uploadStudentRevisionFiles } from '../../features/student-application/studentRevisionEvidenceUpload';
 import {
   triggerEvidenceOcr,
   subscribeCopilotOcrUpdates,
@@ -46,6 +47,7 @@ export interface AddEditDeclarationModalProps {
   declaration?: ApplicationDeclaration | null;
   isSupplementMode?: boolean;
   simulateSaveError?: boolean;
+  uploadForRevision?: (file: File) => Promise<ApplicationEvidence>;
   onSaveDeclaration: (
     reqId: string,
     declData: {
@@ -164,6 +166,7 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
   declaration,
   isSupplementMode = false,
   simulateSaveError = false,
+  uploadForRevision,
   onSaveDeclaration,
   onDeleteDeclaration,
 }) => {
@@ -190,6 +193,7 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
   const [duplicateNotice, setDuplicateNotice] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [isUploadingRevision, setIsUploadingRevision] = useState(false);
   const [, setOcrTick] = useState(0);
 
   useEffect(() => {
@@ -199,7 +203,7 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
     });
   }, [isOpen]);
 
-  const draftStorageKey = reqId
+  const draftStorageKey = reqId && !uploadForRevision
     ? `5tot_decl_modal_draft_${reqId}_${declaration?.id || 'new'}`
     : '';
 
@@ -295,11 +299,12 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isDirty]);
+  }, [isOpen, isDirty, isUploadingRevision]);
 
   if (!isOpen) return null;
 
   const handleAttemptClose = () => {
+    if (isUploadingRevision) return;
     if (isDirty) {
       setShowDiscardConfirm(true);
     } else {
@@ -309,7 +314,8 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
   };
 
   // Add files from file picker or drop zone
-  const handleUploadFiles = (files: FileList | File[]) => {
+  const handleUploadFiles = async (files: FileList | File[]) => {
+    if (isUploadingRevision) return;
     const incoming = Array.from(files);
     const hasDuplicate = incoming.some((f) =>
       attachedFiles.some((af) => af.name.toLowerCase() === f.name.toLowerCase())
@@ -325,6 +331,20 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
     );
 
     if (uniqueFiles.length === 0) return;
+
+    if (uploadForRevision) {
+      setIsUploadingRevision(true);
+      setSaveError(null);
+      const { evidence, error } = await uploadStudentRevisionFiles(uniqueFiles, uploadForRevision);
+      setIsUploadingRevision(false);
+      setSaveError(error);
+      if (evidence.length) {
+        setAttachedFiles((prev) => [...prev, ...evidence]);
+        setIsDirty(true);
+        setValidationError(null);
+      }
+      return;
+    }
 
     const newItems: ApplicationEvidence[] = uniqueFiles.map((f, i) => {
       const ext = f.name.split('.').pop()?.toLowerCase() || 'pdf';
@@ -427,6 +447,7 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
   // Form Submission
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUploadingRevision) return;
 
     if (simulateSaveError) {
       setSaveError('Chưa thể lưu thay đổi do sự cố kết nối. Vui lòng thử lại.');
@@ -446,7 +467,7 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
       requirementId: reqId,
     };
 
-    const finalEvidenceFiles = attachedFiles.map((file) => {
+    const finalEvidenceFiles = uploadForRevision ? attachedFiles : attachedFiles.map((file) => {
       const exactOcr = getExactEvidenceOcrResult(file.id);
       if (!exactOcr && !isEvidenceOcrInFlight(file.id)) {
         void triggerEvidenceOcr({
@@ -478,7 +499,7 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
       return file;
     });
 
-    if (finalEvidenceFiles.length > 0) {
+    if (!uploadForRevision && finalEvidenceFiles.length > 0) {
       syncEvidenceFilesToPersonalLibrary(finalEvidenceFiles, {
         criterionId: criterion.id,
         criterionName: criterion.name,
@@ -653,7 +674,7 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
                 </p>
               </div>
 
-              <button
+              {!uploadForRevision && <button
                 type="button"
                 onClick={() => setShowLibraryPicker(!showLibraryPicker)}
                 className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#126A9C] hover:text-[#0D78AE] bg-[#EAF6FC] hover:bg-[#DDF0FA] border border-[#D0E8F5] px-2.5 py-1 rounded-[6px] transition-colors cursor-pointer select-none"
@@ -664,7 +685,7 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
                     ? 'Ẩn kho cá nhân'
                     : `Kho cá nhân (${libraryItems.length})`}
                 </span>
-              </button>
+              </button>}
             </div>
 
             {duplicateNotice && (
@@ -683,7 +704,7 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
             />
 
             {/* Personal Library Picker Accordion/Drawer */}
-            {showLibraryPicker && (
+            {!uploadForRevision && showLibraryPicker && (
               <div className="p-3 bg-[#F8FAFC] border border-[#DCE7EE] rounded-[10px] space-y-2.5 animate-in fade-in duration-150">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-1.5">
@@ -852,6 +873,7 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
             variant="primary"
             size="md"
             onClick={handleSubmit}
+            isLoading={isUploadingRevision}
             className="text-[13px] h-9 px-5 bg-[#0D78AE] hover:bg-[#0A6491] text-white font-bold shadow-2xs cursor-pointer"
           >
             {isEditMode ? 'Lưu thay đổi' : 'Thêm kê khai'}

@@ -11,6 +11,9 @@ export interface ProgramSchoolReview {
   version: number;
   criteria: Record<string, { status: 'met' | 'not_met'; note?: string }>;
   submittedAt: string;
+  startedAt?: string;
+  submittedRevision?: number;
+  lastResubmittedAt?: string;
   supplement?: {
     criteria: string[];
     note: string;
@@ -87,6 +90,31 @@ export function isProgramSchoolReviewAwaitingTransfer(review?: ProgramSchoolRevi
   return Boolean(typeof review?.submittedAt === 'string' && review.submittedAt.trim() && review.status !== 'forwarded');
 }
 
+export function isUnreviewedProgram(review?: ProgramSchoolReview | null): boolean {
+  return Boolean(review &&
+    review.status === 'pending' &&
+    review.version === (review.submittedRevision ?? 1) &&
+    review.seasonId && review.unitId &&
+    Number.isFinite(Date.parse(review.submittedAt)) &&
+    review.criteria && Object.keys(review.criteria).length === 0 &&
+    !review.startedAt && !review.supplement && !review.summaryNote &&
+    !review.forwardingBatchId && !review.forwardedAt);
+}
+
+export function markProgramResubmitted(
+  review: ProgramSchoolReview,
+  version: number,
+  now: Date
+): ProgramSchoolReview {
+  if (!isUnreviewedProgram(review)) throw ApiError.conflict('Cán bộ đã bắt đầu xử lý hồ sơ.', 'REVISION_REVIEW_STARTED');
+  return {
+    ...review,
+    version: review.version + 1,
+    submittedRevision: version,
+    lastResubmittedAt: now.toISOString(),
+  };
+}
+
 export function applyProgramSchoolReviewAction(
   review: ProgramSchoolReview,
   action: ProgramSchoolReviewAction,
@@ -100,7 +128,7 @@ export function applyProgramSchoolReviewAction(
   if (review.status === 'forwarded') {
     throw ApiError.conflict('Hồ sơ đã được cấp đơn vị chuyển lên Thành phố.', 'SCHOOL_REVIEW_FORWARDED');
   }
-  const next = { ...review, version: review.version + 1 };
+  const next = { ...review, version: review.version + 1, startedAt: review.startedAt ?? now.toISOString() };
   if (action.action === 'resubmit') {
     if (review.status !== 'supplement_requested' || !review.supplement) {
       throw ApiError.conflict('Hồ sơ hiện không chờ người lập bổ sung.', 'INVALID_WORKFLOW_STATE');

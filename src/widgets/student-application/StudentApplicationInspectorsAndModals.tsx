@@ -82,6 +82,7 @@ export interface StudentApplicationInspectorsAndModalsProps {
     declaration: ApplicationDeclaration | null;
   };
   onCloseAddEditModal: () => void;
+  uploadForRevision?: (requirementId: string, file: File) => Promise<ApplicationEvidence>;
   onSaveDeclarationFromModal: (
     reqId: string,
     declData: {
@@ -146,6 +147,7 @@ export const StudentApplicationInspectorsAndModals: React.FC<
   onDismissReviewPaused,
   addEditModalState,
   onCloseAddEditModal,
+  uploadForRevision,
   onSaveDeclarationFromModal,
   onDeleteDeclaration,
   addEvidenceModalState,
@@ -293,6 +295,7 @@ export const StudentApplicationInspectorsAndModals: React.FC<
           requirement={addEditModalState.requirement}
           declaration={addEditModalState.declaration}
           isSupplementMode={submissionState === 'supplement_required'}
+          uploadForRevision={uploadForRevision ? (file) => uploadForRevision(addEditModalState.requirement!.id, file) : undefined}
           onSaveDeclaration={onSaveDeclarationFromModal}
           onDeleteDeclaration={onDeleteDeclaration}
         />
@@ -306,6 +309,7 @@ export const StudentApplicationInspectorsAndModals: React.FC<
         criterionName={addEvidenceModalState.criterionName}
         requirementTitle={addEvidenceModalState.reqTitle}
         existingFiles={addEvidenceModalState.existingFiles}
+        uploadForRevision={uploadForRevision ? (file) => uploadForRevision(addEvidenceModalState.reqId, file) : undefined}
         onAddEvidence={onSaveEvidenceFromModal}
       />
     </>

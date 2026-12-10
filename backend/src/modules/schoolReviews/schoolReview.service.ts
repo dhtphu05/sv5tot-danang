@@ -83,7 +83,8 @@ export class SchoolReviewService {
     applicationId: string,
     criterionCode: IndividualCriterionCode,
     judgmentStatus: ReviewJudgmentStatus,
-    reviewerNote?: string
+    reviewerNote?: string,
+    expectedSubmittedRevision?: number
   ): Promise<SchoolCriterionJudgmentDto> {
     if (actor.activeRole === 'CITY_OFFICER') {
       throw ApiError.forbidden('Cán bộ Thành phố không thể ghi kết quả sơ tuyển của Trường.');
@@ -107,6 +108,7 @@ export class SchoolReviewService {
       reviewerUserId: actor.userId,
       reviewerNameSnapshot: actor.fullName,
       reviewerNote,
+      expectedSubmittedRevision,
     });
 
     await this.schoolReviewRepo.recordAuditEvent({
@@ -136,6 +138,7 @@ export class SchoolReviewService {
       requestReason: string;
       requiredAction?: string;
       deadlineAt?: Date;
+      expectedSubmittedRevision?: number;
     }
   ): Promise<SupplementRequestDto> {
     const detail = await this.schoolReviewRepo.getApplicationWithReviewDetails(applicationId);
@@ -164,6 +167,7 @@ export class SchoolReviewService {
       requestedByUserId: actor.userId,
       requestedByNameSnapshot: actor.fullName,
       requestedByRole: actor.activeRole,
+      expectedSubmittedRevision: data.expectedSubmittedRevision,
     });
 
     await this.schoolReviewRepo.recordAuditEvent({
@@ -538,7 +542,8 @@ export class SchoolReviewService {
     actor: AuthenticatedActor,
     applicationId: string,
     recommendation: SchoolRecommendation,
-    note?: string
+    note?: string,
+    expectedSubmittedRevision?: number
   ): Promise<void> {
     const detail = await this.schoolReviewRepo.getApplicationWithReviewDetails(applicationId);
     if (!detail) {
@@ -560,7 +565,8 @@ export class SchoolReviewService {
       applicationId,
       recommendation,
       actor.userId,
-      note
+      note,
+      expectedSubmittedRevision
     );
 
     await this.schoolReviewRepo.recordAuditEvent({

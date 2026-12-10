@@ -235,7 +235,7 @@ export const CreateCollectiveModal: React.FC<CreateCollectiveModalProps> = ({
                     Tập thể này đã có hồ sơ trong năm học 2025–2026.
                   </div>
                   <p className="text-[12px] mt-0.5 text-[#A1480C]">
-                    Mã hồ sơ: <strong>{existingApp.id}</strong> · Trạng thái:{' '}
+                    Mã hồ sơ: <strong>{existingApp.applicationCode || existingApp.id}</strong> · Trạng thái:{' '}
                     {existingApp.status === 'draft' ? 'Đang kê khai' : 'Đã nộp cấp Thành phố'}.
                   </p>
                 </div>

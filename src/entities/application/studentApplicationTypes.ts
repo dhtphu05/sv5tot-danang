@@ -164,6 +164,7 @@ export interface StudentApplicationData {
   isSchoolForwarded?: boolean;
   forwardedToCityAt?: string;
   submittedAt?: string;
+  submittedRevision?: number;
   updatedAt?: string;
   student: {
     fullName: string;

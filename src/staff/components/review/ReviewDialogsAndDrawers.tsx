@@ -32,7 +32,7 @@ export interface CompleteReviewDialogProps {
   studentCode: string;
   simulateError?: boolean;
   onClose: () => void;
-  onConfirmComplete: () => boolean;
+  onConfirmComplete: () => boolean | Promise<boolean>;
   reviewStage?: ReviewStage;
 }
 
@@ -56,7 +56,7 @@ export const CompleteReviewDialog: React.FC<CompleteReviewDialogProps> = ({
 
   if (!isOpen) return null;
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     if (simulateError) {
       // Section 114: Keep application in current state, show error
       setErrorMsg(
@@ -67,7 +67,7 @@ export const CompleteReviewDialog: React.FC<CompleteReviewDialogProps> = ({
       return;
     }
 
-    const ok = onConfirmComplete();
+    const ok = await onConfirmComplete();
     if (!ok) {
       setErrorMsg(
         isSchoolStage

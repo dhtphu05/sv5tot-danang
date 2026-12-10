@@ -8,6 +8,7 @@ export interface TT02ParticipationFormProps {
   application: CollectiveApplication;
   isEditing: boolean;
   isReadOnly: boolean;
+  autoSave?: boolean;
   onStartEdit: () => void;
   onCancelEdit: () => void;
   onSave: (e: React.FormEvent) => void;
@@ -29,6 +30,7 @@ export const TT02ParticipationForm: React.FC<TT02ParticipationFormProps> = ({
   application,
   isEditing,
   isReadOnly,
+  autoSave = false,
   onStartEdit,
   onCancelEdit,
   onSave,
@@ -61,7 +63,7 @@ export const TT02ParticipationForm: React.FC<TT02ParticipationFormProps> = ({
       </div>
 
       {isEditing ? (
-        <form onSubmit={onSave} className="p-5 bg-[#F8FBFD] border border-[#CFE3F0] rounded-[14px] space-y-4">
+        <form onSubmit={autoSave ? (event) => event.preventDefault() : onSave} className="p-5 bg-[#F8FBFD] border border-[#CFE3F0] rounded-[14px] space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <Input
@@ -153,15 +155,17 @@ export const TT02ParticipationForm: React.FC<TT02ParticipationFormProps> = ({
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#DCE7EE]">
-            <Button type="button" variant="quiet" onClick={onCancelEdit}>
-              Hủy
-            </Button>
-            <Button type="submit" variant="primary" className="gap-1.5">
-              <Check size={15} />
-              <span>Lưu kê khai</span>
-            </Button>
-          </div>
+          {!autoSave && (
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#DCE7EE]">
+              <Button type="button" variant="quiet" onClick={onCancelEdit}>
+                Hủy
+              </Button>
+              <Button type="submit" variant="primary" className="gap-1.5">
+                <Check size={15} />
+                <span>Lưu kê khai</span>
+              </Button>
+            </div>
+          )}
         </form>
       ) : (
         <div className="p-5 bg-[#F8FBFD] border border-[#DCE7EE] rounded-[14px] space-y-4">

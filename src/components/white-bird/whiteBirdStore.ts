@@ -308,193 +308,109 @@ export function updateWhiteBirdBasicInfo(
   return updated;
 }
 
-export function updateWhiteBirdWB01(
+type WhiteBirdRequirementKey = keyof WhiteBirdApplication['requirements'];
+type WhiteBirdDraftChange = (draft: WhiteBirdApplication | null) => WhiteBirdApplication | null;
+export type WhiteBirdRevisionWriter = (change: WhiteBirdDraftChange) => void;
+
+function editWhiteBirdRequirement<K extends WhiteBirdRequirementKey>(
   appId: string,
-  patch: Partial<WhiteBirdWB01Declaration>
+  key: K,
+  update: (current: WhiteBirdApplication) => Partial<WhiteBirdApplication['requirements'][K]>,
+  writeDraft?: WhiteBirdRevisionWriter
 ): WhiteBirdApplication | null {
-  const idx = storeApps.findIndex((a) => a.id === appId);
-  if (idx < 0) return null;
-  const current = storeApps[idx];
-  if (!canEditWhiteBirdApplication(current, 'WB01')) return null;
-  const updated: WhiteBirdApplication = {
-    ...current,
+  const official = storeApps.find((app) => app.id === appId);
+  const edit = (app: WhiteBirdApplication) => ({
+    ...app,
     updatedAt: new Date().toISOString(),
     requirements: {
-      ...current.requirements,
-      wb01: {
-        ...current.requirements.wb01,
-        ...patch,
-      },
+      ...app.requirements,
+      [key]: { ...app.requirements[key], ...update(app) },
     },
-  };
-  const next = [...storeApps];
-  next[idx] = updated;
-  saveToStorage(next);
+  });
+  if (writeDraft) {
+    writeDraft((draft) => {
+      const app = draft ?? official;
+      return app?.id === appId ? edit(app) : draft;
+    });
+    return null;
+  }
+  if (!official || !canEditWhiteBirdApplication(official, key.toUpperCase() as WhiteBirdRequirementId)) return null;
+  const updated = edit(official);
+  cacheWhiteBirdApplication(updated);
   syncAppToBackend(updated);
   return updated;
+}
+
+export function updateWhiteBirdWB01(
+  appId: string,
+  patch: Partial<WhiteBirdWB01Declaration>,
+  writeDraft?: WhiteBirdRevisionWriter
+): WhiteBirdApplication | null {
+  return editWhiteBirdRequirement(appId, 'wb01', () => patch, writeDraft);
 }
 
 export function updateWhiteBirdWB02(
   appId: string,
-  patch: Partial<WhiteBirdWB02Declaration>
+  patch: Partial<WhiteBirdWB02Declaration>,
+  writeDraft?: WhiteBirdRevisionWriter
 ): WhiteBirdApplication | null {
-  const idx = storeApps.findIndex((a) => a.id === appId);
-  if (idx < 0) return null;
-  const current = storeApps[idx];
-  if (!canEditWhiteBirdApplication(current, 'WB02')) return null;
-  const updated: WhiteBirdApplication = {
-    ...current,
-    updatedAt: new Date().toISOString(),
-    requirements: {
-      ...current.requirements,
-      wb02: {
-        ...current.requirements.wb02,
-        ...patch,
-      },
-    },
-  };
-  const next = [...storeApps];
-  next[idx] = updated;
-  saveToStorage(next);
-  syncAppToBackend(updated);
-  return updated;
+  return editWhiteBirdRequirement(appId, 'wb02', () => patch, writeDraft);
 }
 
 export function updateWhiteBirdWB03(
   appId: string,
-  patch: Partial<WhiteBirdWB03Declaration>
+  patch: Partial<WhiteBirdWB03Declaration>,
+  writeDraft?: WhiteBirdRevisionWriter
 ): WhiteBirdApplication | null {
-  const idx = storeApps.findIndex((a) => a.id === appId);
-  if (idx < 0) return null;
-  const current = storeApps[idx];
-  if (!canEditWhiteBirdApplication(current, 'WB03')) return null;
-  const updated: WhiteBirdApplication = {
-    ...current,
-    updatedAt: new Date().toISOString(),
-    requirements: {
-      ...current.requirements,
-      wb03: {
-        ...current.requirements.wb03,
-        ...patch,
-      },
-    },
-  };
-  const next = [...storeApps];
-  next[idx] = updated;
-  saveToStorage(next);
-  syncAppToBackend(updated);
-  return updated;
+  return editWhiteBirdRequirement(appId, 'wb03', () => patch, writeDraft);
+}
+
+function editWhiteBirdEvidenceFiles(
+  appId: string,
+  reqId: WhiteBirdRequirementId,
+  update: (files: WhiteBirdEvidenceItem[]) => WhiteBirdEvidenceItem[],
+  writeDraft?: WhiteBirdRevisionWriter,
+  clearEmptySummary = false
+): WhiteBirdApplication | null {
+  const key = reqId.toLowerCase() as WhiteBirdRequirementKey;
+  return editWhiteBirdRequirement(appId, key, (app) => {
+    const evidenceFiles = update(app.requirements[key].evidenceFiles || []);
+    const summary = app.category === 'TRUYEN_LUA' && reqId === 'WB03'
+      ? synthesizeTruyenLuaWb03Summary(evidenceFiles)
+      : undefined;
+    return {
+      evidenceFiles,
+      ...(summary || (clearEmptySummary && summary !== undefined) ? { awardOrRecognitionSummary: summary } : {}),
+    };
+  }, writeDraft);
 }
 
 export function addWhiteBirdEvidence(
   appId: string,
   reqId: WhiteBirdRequirementId,
-  evidence: WhiteBirdEvidenceItem
+  evidence: WhiteBirdEvidenceItem,
+  writeDraft?: WhiteBirdRevisionWriter
 ): WhiteBirdApplication | null {
-  const idx = storeApps.findIndex((a) => a.id === appId);
-  if (idx < 0) return null;
-  const current = storeApps[idx];
-  if (!canEditWhiteBirdApplication(current, reqId)) return null;
-  const key = reqId.toLowerCase() as 'wb01' | 'wb02' | 'wb03';
-  const existingFiles = current.requirements[key].evidenceFiles || [];
-  const nextFiles = [...existingFiles, evidence];
-  const autoSummary =
-    current.category === 'TRUYEN_LUA' && reqId === 'WB03'
-      ? synthesizeTruyenLuaWb03Summary(nextFiles)
-      : undefined;
-
-  const updated: WhiteBirdApplication = {
-    ...current,
-    updatedAt: new Date().toISOString(),
-    requirements: {
-      ...current.requirements,
-      [key]: {
-        ...current.requirements[key],
-        evidenceFiles: nextFiles,
-        ...(autoSummary ? { awardOrRecognitionSummary: autoSummary } : {}),
-      },
-    },
-  };
-  const next = [...storeApps];
-  next[idx] = updated;
-  saveToStorage(next);
-  syncAppToBackend(updated);
-  return updated;
+  return editWhiteBirdEvidenceFiles(appId, reqId, (files) => [...files, evidence], writeDraft);
 }
 
 export function removeWhiteBirdEvidence(
   appId: string,
   reqId: WhiteBirdRequirementId,
-  evidenceId: string
+  evidenceId: string,
+  writeDraft?: WhiteBirdRevisionWriter
 ): WhiteBirdApplication | null {
-  const idx = storeApps.findIndex((a) => a.id === appId);
-  if (idx < 0) return null;
-  const current = storeApps[idx];
-  if (!canEditWhiteBirdApplication(current, reqId)) return null;
-  const key = reqId.toLowerCase() as 'wb01' | 'wb02' | 'wb03';
-  const existingFiles = current.requirements[key].evidenceFiles || [];
-  const nextFiles = existingFiles.filter((f) => f.id !== evidenceId);
-  const autoSummary =
-    current.category === 'TRUYEN_LUA' && reqId === 'WB03'
-      ? synthesizeTruyenLuaWb03Summary(nextFiles)
-      : undefined;
-
-  const updated: WhiteBirdApplication = {
-    ...current,
-    updatedAt: new Date().toISOString(),
-    requirements: {
-      ...current.requirements,
-      [key]: {
-        ...current.requirements[key],
-        evidenceFiles: nextFiles,
-        ...(autoSummary !== undefined ? { awardOrRecognitionSummary: autoSummary } : {}),
-      },
-    },
-  };
-  const next = [...storeApps];
-  next[idx] = updated;
-  saveToStorage(next);
-  syncAppToBackend(updated);
-  return updated;
+  return editWhiteBirdEvidenceFiles(appId, reqId, (files) => files.filter((file) => file.id !== evidenceId), writeDraft, true);
 }
 
 export function updateWhiteBirdEvidenceCategory(
   appId: string,
   reqId: WhiteBirdRequirementId,
   evidenceId: string,
-  category: WhiteBirdTruyenLuaEvidenceCategory
+  category: WhiteBirdTruyenLuaEvidenceCategory,
+  writeDraft?: WhiteBirdRevisionWriter
 ): WhiteBirdApplication | null {
-  const idx = storeApps.findIndex((a) => a.id === appId);
-  if (idx < 0) return null;
-  const current = storeApps[idx];
-  if (!canEditWhiteBirdApplication(current, reqId)) return null;
-  const key = reqId.toLowerCase() as 'wb01' | 'wb02' | 'wb03';
-  const existingFiles = current.requirements[key].evidenceFiles || [];
-  const updatedFiles = existingFiles.map((f) =>
-    f.id === evidenceId ? { ...f, evidenceCategory: category } : f
-  );
-  const autoSummary =
-    current.category === 'TRUYEN_LUA' && reqId === 'WB03'
-      ? synthesizeTruyenLuaWb03Summary(updatedFiles)
-      : undefined;
-
-  const updated: WhiteBirdApplication = {
-    ...current,
-    updatedAt: new Date().toISOString(),
-    requirements: {
-      ...current.requirements,
-      [key]: {
-        ...current.requirements[key],
-        evidenceFiles: updatedFiles,
-        ...(autoSummary ? { awardOrRecognitionSummary: autoSummary } : {}),
-      },
-    },
-  };
-  const next = [...storeApps];
-  next[idx] = updated;
-  saveToStorage(next);
-  syncAppToBackend(updated);
-  return updated;
+  return updateWhiteBirdEvidenceMetadata(appId, reqId, evidenceId, { evidenceCategory: category }, writeDraft);
 }
 
 export function updateWhiteBirdEvidenceMetadata(
@@ -502,43 +418,12 @@ export function updateWhiteBirdEvidenceMetadata(
   reqId: WhiteBirdRequirementId,
   evidenceId: string,
   patch: Partial<
-    Pick<
-      WhiteBirdEvidenceItem,
-      'documentReference' | 'academicYear' | 'notes' | 'evidenceCategory' | 'customCategoryLabel'
-    >
-  >
+    Pick<WhiteBirdEvidenceItem, 'documentReference' | 'academicYear' | 'notes' | 'evidenceCategory' | 'customCategoryLabel'>
+  >,
+  writeDraft?: WhiteBirdRevisionWriter
 ): WhiteBirdApplication | null {
-  const idx = storeApps.findIndex((a) => a.id === appId);
-  if (idx < 0) return null;
-  const current = storeApps[idx];
-  if (!canEditWhiteBirdApplication(current, reqId)) return null;
-  const key = reqId.toLowerCase() as 'wb01' | 'wb02' | 'wb03';
-  const existingFiles = current.requirements[key].evidenceFiles || [];
-  const updatedFiles = existingFiles.map((f) =>
-    f.id === evidenceId ? { ...f, ...patch } : f
-  );
-  const autoSummary =
-    current.category === 'TRUYEN_LUA' && reqId === 'WB03'
-      ? synthesizeTruyenLuaWb03Summary(updatedFiles)
-      : undefined;
-
-  const updated: WhiteBirdApplication = {
-    ...current,
-    updatedAt: new Date().toISOString(),
-    requirements: {
-      ...current.requirements,
-      [key]: {
-        ...current.requirements[key],
-        evidenceFiles: updatedFiles,
-        ...(autoSummary ? { awardOrRecognitionSummary: autoSummary } : {}),
-      },
-    },
-  };
-  const next = [...storeApps];
-  next[idx] = updated;
-  saveToStorage(next);
-  syncAppToBackend(updated);
-  return updated;
+  return editWhiteBirdEvidenceFiles(appId, reqId, (files) =>
+    files.map((file) => file.id === evidenceId ? { ...file, ...patch } : file), writeDraft);
 }
 
 /**

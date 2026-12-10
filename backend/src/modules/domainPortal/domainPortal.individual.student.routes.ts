@@ -23,6 +23,7 @@ import {
 import {
   canCityOfficerReadIndividualApplication,
   collectCriterionDeclarations,
+  updateIndividualDeclarationSummary,
   resolveSchoolMappingForApp,
   isDraftStudentAppStatus,
   syncStaffRecordFromStudentApplication,
@@ -33,42 +34,31 @@ import { dbManager } from '../../shared/database/prismaClient';
 import type { IEmailService } from '../../shared/email/email.types';
 import { getEmailService } from '../../shared/email';
 import { logger } from '../../shared/logging/logger';
+import { portalProgramHandler } from './programSchoolReview.store';
+import { isProtectedIndividualSnapshot } from '../applicationRevisions/individualRevisionStatus';
+import { refreshIndividualSubmittedRevision } from '../applicationRevisions/individualRevisionProtection';
 
 export interface IndividualStudentRouteDeps {
   identityRepo: IIdentityRepository;
   emailService?: IEmailService;
 }
 
-function updateDeclarationSummary(criterion: Record<string, any>): void {
-  const declarations = collectCriterionDeclarations(criterion);
-  const evidenceCount = declarations.reduce((sum, item) => sum + (item.evidenceFiles?.length || 0), 0);
-  criterion.statusLabel = declarations.length > 0 ? 'Đã kê khai' : 'Chưa kê khai';
-  if (criterion.id === 'physical') {
-    const requirements = [
-      ...(Array.isArray(criterion.requirements) ? criterion.requirements : []),
-      ...(Array.isArray(criterion.groups)
-        ? criterion.groups.flatMap((group) => Array.isArray(group?.requirements) ? group.requirements : [])
-        : []),
-    ];
-    const declared = new Set(
-      requirements
-        .filter((item) => Array.isArray(item?.declarations) && item.declarations.length > 0)
-        .map((item) => item.id)
-    );
-    const formCount =
-      Number(declared.has('physical-khoe') || declared.has('TC3.1')) +
-      Number(declared.has('physical-sport') || declared.has('TC3.2'));
-    criterion.shortSummary = `${formCount}/2 hình thức đã kê khai · ${evidenceCount} minh chứng`;
-    return;
-  }
-  criterion.shortSummary = `${declarations.length} nội dung đã kê khai · ${evidenceCount} minh chứng`;
+function allowLegacyIndividualEdit(app: Record<string, any> | undefined, res: Response): boolean {
+  if (!isProtectedIndividualSnapshot(app) || app?.status === 'supplement_required') return true;
+  res.status(409).json({
+    success: false,
+    errorCode: 'APPLICATION_REVISION_REQUIRED',
+    error: 'Hồ sơ đã nộp. Vui lòng mở lại hồ sơ để cập nhật.',
+  });
+  return false;
 }
 
 export function registerIndividualStudentPortalRoutes(
   router: Router,
   deps: IndividualStudentRouteDeps
 ): void {
-  router.get('/individual/applications/:id/student-view', async (req: Request, res: Response): Promise<void> => {
+  router.get('/individual/applications/:id/student-view', portalProgramHandler(async (req, res) => {
+    await refreshIndividualSubmittedRevision(req.params.id);
     const storedApplication = portalState.studentApplications[req.params.id];
     const actor = resolveSessionActor(req);
     const isCityOfficer = actor.role === 'CITY_OFFICER';
@@ -107,7 +97,7 @@ export function registerIndividualStudentPortalRoutes(
       }
     }
 
-    if (portalSaved || dbProfile) {
+    if (!isProtectedIndividualSnapshot(app) && (portalSaved || dbProfile)) {
       const mergedProfile = mergeStudentProfileObjects(
         mergeStudentProfileObjects(app.applicantProfileSnapshot, portalSaved),
         dbProfile
@@ -230,10 +220,12 @@ export function registerIndividualStudentPortalRoutes(
     }
 
     res.status(200).json({ success: true, data: app });
-  });
+  }));
 
-  router.put('/individual/applications/:id/student-view', requireAllowedRoles('STUDENT'), async (req: Request, res: Response): Promise<void> => {
+  router.put('/individual/applications/:id/student-view', requireAllowedRoles('STUDENT'), portalProgramHandler(async (req, res) => {
     const { id } = req.params;
+    await refreshIndividualSubmittedRevision(id);
+    if (!allowLegacyIndividualEdit(portalState.studentApplications[id], res)) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const incoming = (req.body?.application || req.body || {}) as Record<string, any>;
     const isUserMutation = Boolean(req.body?.isUserMutation);
@@ -358,9 +350,9 @@ export function registerIndividualStudentPortalRoutes(
     savePortalStateToDisk();
 
     res.status(200).json({ success: true, data: merged });
-  });
+  }));
 
-  router.post('/individual/applications', requireAllowedRoles('STUDENT'), async (req: Request, res: Response): Promise<void> => {
+  router.post('/individual/applications', requireAllowedRoles('STUDENT'), portalProgramHandler(async (req, res) => {
     const {
       studentFullName,
       studentCode,
@@ -398,7 +390,9 @@ export function registerIndividualStudentPortalRoutes(
     };
 
     const appId = `APP-2026-DN-${studentCode}`;
+    await refreshIndividualSubmittedRevision(appId);
     const existingApp = portalState.studentApplications[appId];
+    if (!allowLegacyIndividualEdit(existingApp, res)) return;
     const portalSaved = resolveSavedStudentProfileFromPortalState({
       studentCode: String(studentCode),
       email: email ? String(email) : undefined,
@@ -510,10 +504,12 @@ export function registerIndividualStudentPortalRoutes(
     });
 
     res.status(201).json({ success: true, data: created });
-  });
+  }));
 
-  router.put('/individual/applications/:id/declarations', requireAllowedRoles('STUDENT'), (req: Request, res: Response): void => {
+  router.put('/individual/applications/:id/declarations', requireAllowedRoles('STUDENT'), portalProgramHandler(async (req, res) => {
     const { id } = req.params;
+    await refreshIndividualSubmittedRevision(id);
+    if (!allowLegacyIndividualEdit(portalState.studentApplications[id], res)) return;
     const { criterionId, requirementId, declaration } = (req.body || {}) as {
       criterionId?: string;
       requirementId?: string;
@@ -663,7 +659,7 @@ export function registerIndividualStudentPortalRoutes(
           }
         }
 
-        updateDeclarationSummary(crit);
+        updateIndividualDeclarationSummary(crit);
       }
     }
 
@@ -687,10 +683,12 @@ export function registerIndividualStudentPortalRoutes(
     });
 
     res.status(200).json({ success: true, data: app });
-  });
+  }));
 
-  router.delete('/individual/applications/:id/declarations/:declarationId', requireAllowedRoles('STUDENT'), (req: Request, res: Response): void => {
+  router.delete('/individual/applications/:id/declarations/:declarationId', requireAllowedRoles('STUDENT'), portalProgramHandler(async (req, res) => {
     const { id, declarationId } = req.params;
+    await refreshIndividualSubmittedRevision(id);
+    if (!allowLegacyIndividualEdit(portalState.studentApplications[id], res)) return;
     const { requirementId } = (req.body || {}) as { requirementId?: string };
 
     const app = portalState.studentApplications[id];
@@ -740,7 +738,7 @@ export function registerIndividualStudentPortalRoutes(
             }
           }
         }
-        updateDeclarationSummary(crit);
+        updateIndividualDeclarationSummary(crit);
       }
     }
 
@@ -759,7 +757,7 @@ export function registerIndividualStudentPortalRoutes(
     });
 
     res.status(200).json({ success: true, data: app });
-  });
+  }));
 
   router.post('/individual/applications/:id/submit', requireAllowedRoles('STUDENT'), async (req: Request, res: Response): Promise<void> => {
     const { id } = req.params;

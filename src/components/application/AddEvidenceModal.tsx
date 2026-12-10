@@ -26,6 +26,7 @@ import {
 import { FileTypeIcon } from '../evidence/FileTypeIcon';
 import { Button } from '../buttons/Button';
 import { saveEvidenceFile } from '../../staff/demoEvidenceStorage';
+import { uploadStudentRevisionFiles } from '../../features/student-application/studentRevisionEvidenceUpload';
 import { triggerEvidenceOcr } from '../../shared/api/copilotApi';
 
 export interface AddEvidenceModalProps {
@@ -38,6 +39,7 @@ export interface AddEvidenceModalProps {
   isSupplementMode?: boolean;
   allowReplaceExisting?: boolean;
   simulateSaveError?: boolean;
+  uploadForRevision?: (file: File) => Promise<ApplicationEvidence>;
   onAddEvidence: (newFiles: ApplicationEvidence[]) => void;
   onRemoveEvidence?: (fileId: string) => void;
 }
@@ -52,6 +54,7 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
   isSupplementMode = false,
   allowReplaceExisting = false,
   simulateSaveError = false,
+  uploadForRevision,
   onAddEvidence,
   onRemoveEvidence,
 }) => {
@@ -74,6 +77,7 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
   const [duplicateNotice, setDuplicateNotice] = useState<string | null>(null);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [isUploadingRevision, setIsUploadingRevision] = useState(false);
 
   // Reset state when modal opens
   useEffect(() => {
@@ -92,6 +96,7 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
   const isDirty = uploadedFiles.length > 0 || selectedLibraryIds.length > 0;
 
   const handleAttemptClose = () => {
+    if (isUploadingRevision) return;
     if (isDirty) {
       setShowDiscardConfirm(true);
     } else {
@@ -102,7 +107,7 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
   // Handle escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
+      if (e.key === 'Escape' && isOpen && !isUploadingRevision) {
         if (isDirty) {
           setShowDiscardConfirm(true);
         } else {
@@ -112,7 +117,7 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isDirty, onClose]);
+  }, [isOpen, isDirty, isUploadingRevision, onClose]);
 
   if (!isOpen) return null;
 
@@ -126,7 +131,8 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
 
   // Process files from input or drop (max 100MB per file)
   const MAX_FILE_BYTES = 100 * 1024 * 1024;
-  const handleFilesAdded = (files: FileList | File[]) => {
+  const handleFilesAdded = async (files: FileList | File[]) => {
+    if (isUploadingRevision) return;
     const incoming = Array.from(files);
     const oversized = incoming.find((f) => f.size > MAX_FILE_BYTES);
     if (oversized) {
@@ -145,6 +151,16 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
 
     const unique = incoming.filter((f) => !isDuplicateFileName(f.name));
     if (unique.length === 0) return;
+
+    if (uploadForRevision) {
+      setIsUploadingRevision(true);
+      setSaveError(null);
+      const { evidence, error } = await uploadStudentRevisionFiles(unique, uploadForRevision);
+      setIsUploadingRevision(false);
+      setSaveError(error);
+      setUploadedFiles((prev) => [...prev, ...evidence]);
+      return;
+    }
 
     const newItems = unique.map((f, i) => {
       const name = f.name;
@@ -239,6 +255,7 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
     activeTab === 'upload' ? uploadedFiles.length : selectedLibraryIds.length;
 
   const handleSubmit = () => {
+    if (isUploadingRevision) return;
     if (simulateSaveError) {
       setSaveError('Chưa thể lưu thay đổi. Vui lòng thử lại.');
       return;
@@ -265,11 +282,13 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
           url: f.url,
         });
       });
-      syncEvidenceFilesToPersonalLibrary(finalFiles, {
-        criterionName,
-        title: declarationTitle || requirementTitle,
-      });
-    } else {
+      if (!uploadForRevision) {
+        syncEvidenceFilesToPersonalLibrary(finalFiles, {
+          criterionName,
+          title: declarationTitle || requirementTitle,
+        });
+      }
+    } else if (!uploadForRevision) {
       selectedLibraryIds.forEach((libId) => {
         const item = libraryItems.find((m) => m.id === libId);
         if (item) {
@@ -364,7 +383,7 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
               )}
             </button>
 
-            <button
+            {!uploadForRevision && <button
               type="button"
               onClick={() => setActiveTab('library')}
               className={`flex-1 sm:flex-initial px-4 py-1.5 rounded-[7px] text-[12.5px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-2 ${
@@ -383,7 +402,7 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
                   {selectedLibraryIds.length}
                 </span>
               )}
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -396,13 +415,13 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
                 <AlertCircle size={15} className="shrink-0 text-[#DC2626]" />
                 <span className="font-semibold">{saveError}</span>
               </div>
-              <button
+              {!uploadForRevision && <button
                 type="button"
                 onClick={handleSubmit}
                 className="px-2.5 py-1 text-[11.5px] font-semibold text-[#991B1B] bg-white border border-[#FCA5A5] rounded-[6px] hover:bg-[#FEE2E2]"
               >
                 Thử lại
-              </button>
+              </button>}
             </div>
           )}
 
@@ -732,6 +751,7 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
               size="sm"
               variant="primary"
               disabled={totalSelectedCount === 0}
+              isLoading={isUploadingRevision}
               onClick={handleSubmit}
               className="bg-[#18A6E0] hover:bg-[#1390C5] text-white"
             >

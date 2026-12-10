@@ -45,6 +45,14 @@ const collectiveDetailInclude = {
   _count: { select: { memberRoster: true } },
 } satisfies Prisma.CollectiveApplicationInclude;
 
+function revisionDetailInclude(preparerUserId: string) {
+  return {
+    ...collectiveDetailInclude,
+    memberRoster: { orderBy: { createdAt: 'asc' } },
+    collectiveUnit: { include: { preparerGrants: { where: { isActive: true, userId: preparerUserId }, take: 1 } } },
+  } satisfies Prisma.CollectiveApplicationInclude;
+}
+
 type CollectiveDetailRecord = Prisma.CollectiveApplicationGetPayload<{ include: typeof collectiveDetailInclude }>;
 
 const collectiveCityDetailInclude = {
@@ -123,6 +131,40 @@ export class PrismaCollectiveApplicationRepository implements ICollectiveApplica
     const prisma = await this.getPrisma();
     const app = await prisma.collectiveApplication.findUnique({ where: { id }, include: collectiveDetailInclude });
     return app ? this.mapDetail(app) : null;
+  }
+
+  public async getRevisionApplicationDetail(
+    tx: PrismaTransactionScope,
+    id: string,
+    preparerUserId: string
+  ): Promise<CollectiveApplicationDetailDto | null> {
+    const app = await tx.collectiveApplication.findUnique({
+      where: { id },
+      include: revisionDetailInclude(preparerUserId),
+    });
+    return app ? this.mapDetail(app) : null;
+  }
+
+  public async listRevisionApplicationDetails(
+    tx: PrismaTransactionScope,
+    preparerUserId: string,
+    allowlist: Array<{ seasonId: string; schoolReviewUnitId: string }>,
+    id?: string,
+  ): Promise<CollectiveApplicationDetailDto[]> {
+    const rows: CollectiveDetailRecord[] = await tx.collectiveApplication.findMany({
+      where: {
+        id,
+        preparerUserId,
+        workflowStatus: { not: 'DRAFT' },
+        OR: [
+          { schoolReview: { path: ['submittedRevision'], not: Prisma.AnyNull } },
+          ...allowlist.map((scope) => ({ ...scope, workflowStatus: 'SCHOOL_REVIEW' as const })),
+        ],
+      },
+      include: revisionDetailInclude(preparerUserId),
+      orderBy: { updatedAt: 'desc' },
+    });
+    return rows.map((app) => this.mapDetail(app));
   }
 
   public async listSchoolApplicationDetails(unitId: string, seasonId: string): Promise<CollectiveApplicationDetailDto[]> {

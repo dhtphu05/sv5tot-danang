@@ -12,8 +12,11 @@ import {
   submitCollectiveApplication,
   getCollectiveApplicationById,
   persistCollectiveApplication,
+  applyCollectiveRequirementPatch,
+  cacheCollectiveApplication,
 } from '../../../staff/collectiveStore';
 import { canEditSchoolSupplement, PROGRAM_SCHOOL_REVIEW_LABELS } from '../../../entities/application/programSchoolReview';
+import { uploadRevisionEvidence } from '../../../entities/application/revisionEvidence';
 import { apiRequest } from '../../../shared/api/httpClient';
 import { isBackendMode } from '../../../shared/config/executionMode';
 import {
@@ -35,6 +38,10 @@ import {
 
 export interface UseCollectiveWorkspaceProps {
   application: CollectiveApplication;
+  revision?: {
+    save(change: (draft: CollectiveApplication | null) => CollectiveApplication | null): void;
+    submit(): Promise<CollectiveApplication>;
+  };
   currentUserEmail?: string;
   onApplicationUpdated?: (updated: CollectiveApplication) => void;
   onSubmittedSuccess?: () => void;
@@ -42,6 +49,7 @@ export interface UseCollectiveWorkspaceProps {
 
 export function useCollectiveWorkspace({
   application,
+  revision,
   currentUserEmail = 'mai.nt@dut.udn.vn',
   onApplicationUpdated,
   onSubmittedSuccess,
@@ -131,9 +139,10 @@ export function useCollectiveWorkspace({
 
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
+  const editingRevision = Boolean(revision);
   // Keep declaration drafts while evidence updates the application.
   useEffect(() => {
-    if (editingReqId !== null) return;
+    if (editingReqId !== null || editingRevision) return;
 
     setTt01RecognitionStatus(
       application.tt01.recognitionStatus ||
@@ -170,7 +179,7 @@ export function useCollectiveWorkspace({
     setTt04ConfirmationDate(application.tt04.confirmationDate || '');
     setTt04DocNumber(application.tt04.confirmationDocNumber || '');
     setTt04Notes(application.tt04.notes || '');
-  }, [application, editingReqId]);
+  }, [application, editingReqId, editingRevision]);
 
   // Derived calculations using pure functions
   const sharedTotalMembers = application.tt02.totalMembers;
@@ -180,16 +189,26 @@ export function useCollectiveWorkspace({
   const minRequiredSv5tCount = getMinimumRequiredRecognizedMembers(sharedTotalMembers);
   const isTT03ThresholdMet = isTT03RecognitionMet(application.tt03.recognizedCount, sharedTotalMembers);
 
-  const editingParticipationRate = calculateParticipationRate(tt02Participating, tt02TotalMembers);
-  const editingRecognitionRate = calculateRecognitionRate(tt03RecognizedCount, sharedTotalMembers);
+  const editingParticipationRate = editingRevision ? participationRate : calculateParticipationRate(tt02Participating, tt02TotalMembers);
+  const editingRecognitionRate = editingRevision ? recognitionRate : calculateRecognitionRate(tt03RecognizedCount, sharedTotalMembers);
 
   const { status } = application;
   const isCitySupplement = status === 'city_supplement_pending' || status === 'city_supplement_requested';
   const isLegacyUnitSupplement = status === 'returned_for_correction';
-  const isReadOnly = status !== 'draft' && !isCitySupplement && !isLegacyUnitSupplement &&
-    !canEditSchoolSupplement(application.schoolReview);
+  const isReadOnly = !editingRevision && (application.relationalProjection ||
+    (status !== 'draft' && !isCitySupplement && !isLegacyUnitSupplement && !canEditSchoolSupplement(application.schoolReview)));
   const canEditRequirement = (reqId: CollectiveRequirementId) =>
-    !isSubmitting && (!isReadOnly && (status !== 'school_review' || canEditSchoolSupplement(application.schoolReview, reqId)));
+    !isSubmitting && (editingRevision || (!isReadOnly && (status !== 'school_review' || canEditSchoolSupplement(application.schoolReview, reqId))));
+
+  function editField<K extends 'tt01' | 'tt02' | 'tt03' | 'tt04', V>(
+    key: K, setLocal: (value: V) => void, patch: (value: V) => Partial<CollectiveApplication[K]>
+  ) {
+    if (!revision) return setLocal;
+    return (value: V) => {
+      if (!canEditRequirement(key.toUpperCase() as CollectiveRequirementId)) return;
+      revision.save((draft) => applyCollectiveRequirementPatch(draft ?? application, key, patch(value)));
+    };
+  }
 
   const getStatusBadge = () => {
     switch (status) {
@@ -396,9 +415,20 @@ export function useCollectiveWorkspace({
     setIsUploading(true);
     try {
       const current = getCollectiveApplicationById(application.id);
-      if (isBackendMode() && current) await persistCollectiveApplication(current);
+      if (isBackendMode() && current && !revision) await persistCollectiveApplication(current);
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
+        if (revision) {
+          const evidence = await uploadRevisionEvidence('collective', application.id, uploadTargetReqId, file);
+          const key = uploadTargetReqId.toLowerCase() as 'tt01' | 'tt02' | 'tt03' | 'tt04';
+          revision.save((draft) => {
+            const workingCopy = draft ?? application;
+            return applyCollectiveRequirementPatch(workingCopy, key, {
+              evidenceFiles: [...(workingCopy[key].evidenceFiles || []), evidence],
+            });
+          });
+          continue;
+        }
         const newEvidenceId = `ev-col-${Date.now()}-${i}`;
         const ext = file.name.split('.').pop()?.toLowerCase() || 'bin';
         const fileTypeMap: Record<string, ApplicationEvidence['fileType']> = {
@@ -447,6 +477,16 @@ export function useCollectiveWorkspace({
 
   const handleDeleteEvidence = async (reqId: CollectiveRequirementId, fileId: string) => {
     if (!canEditRequirement(reqId)) return;
+    if (revision) {
+      const key = reqId.toLowerCase() as 'tt01' | 'tt02' | 'tt03' | 'tt04';
+      revision.save((draft) => {
+        const workingCopy = draft ?? application;
+        return applyCollectiveRequirementPatch(workingCopy, key, {
+          evidenceFiles: (workingCopy[key].evidenceFiles || []).filter((file) => file.id !== fileId),
+        });
+      });
+      return;
+    }
     try {
       if (isBackendMode()) {
         await apiRequest(`/api/v2/portal/evidence/${encodeURIComponent(fileId)}`, { method: 'DELETE' });
@@ -498,6 +538,12 @@ export function useCollectiveWorkspace({
     if (isReadOnly || isSubmitting || isUploading) return;
     setIsSubmitting(true);
     try {
+      if (revision) {
+        const updated = await revision.submit();
+        cacheCollectiveApplication(updated);
+        showToast('Đã cập nhật hồ sơ Tập thể Sinh viên 5 tốt.');
+        return;
+      }
       const result = await submitCollectiveApplication(application.id, {
         name: application.preparedByUserName || 'Đại diện tập thể',
         role: application.representative?.position || 'Đại diện tập thể',
@@ -511,6 +557,8 @@ export function useCollectiveWorkspace({
       } else {
         showToast(result.message || 'Không thể nộp hồ sơ', 'warn');
       }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Chưa thể cập nhật hồ sơ. Vui lòng thử lại.', 'warn');
     } finally {
       setIsSubmitting(false);
     }
@@ -543,42 +591,50 @@ export function useCollectiveWorkspace({
     toastMessage,
     fileInputRef,
     // Forms state
-    tt01RecognitionStatus,
-    setTt01RecognitionStatus,
-    tt01CollectiveName,
-    setTt01CollectiveName,
-    tt01IssuingUnit,
-    setTt01IssuingUnit,
-    tt01DecisionNumber,
-    setTt01DecisionNumber,
-    tt01DecisionDate,
-    setTt01DecisionDate,
-    tt01Notes,
-    setTt01Notes,
-    tt02TotalMembers,
-    setTt02TotalMembers,
-    tt02Participating,
-    setTt02Participating,
-    tt02CensusDate,
-    setTt02CensusDate,
-    tt02Notes,
-    setTt02Notes,
-    tt03RecognizedCount,
-    setTt03RecognizedCount,
-    tt03IssuingInstitution,
-    setTt03IssuingInstitution,
-    tt03Notes,
-    setTt03Notes,
-    tt04ViolationStatus,
-    setTt04ViolationStatus,
-    tt04ConfirmingUnit,
-    setTt04ConfirmingUnit,
-    tt04ConfirmationDate,
-    setTt04ConfirmationDate,
-    tt04DocNumber,
-    setTt04DocNumber,
-    tt04Notes,
-    setTt04Notes,
+    tt01RecognitionStatus: editingRevision
+      ? application.tt01.recognitionStatus ?? (application.tt01.isRecognizedSchoolLevel ? 'recognized' : 'not_recognized')
+      : tt01RecognitionStatus,
+    setTt01RecognitionStatus: editField('tt01', setTt01RecognitionStatus, (recognitionStatus: SchoolRecognitionStatus) => ({
+      recognitionStatus, isRecognizedSchoolLevel: recognitionStatus === 'recognized',
+    })),
+    tt01CollectiveName: editingRevision ? application.tt01.recognizedCollectiveName ?? application.collectiveName : tt01CollectiveName,
+    setTt01CollectiveName: editField('tt01', setTt01CollectiveName, (recognizedCollectiveName: string) => ({ recognizedCollectiveName })),
+    tt01IssuingUnit: editingRevision ? application.tt01.issuingUnitName ?? '' : tt01IssuingUnit,
+    setTt01IssuingUnit: editField('tt01', setTt01IssuingUnit, (issuingUnitName: string) => ({ issuingUnitName })),
+    tt01DecisionNumber: editingRevision ? application.tt01.decisionNumber ?? '' : tt01DecisionNumber,
+    setTt01DecisionNumber: editField('tt01', setTt01DecisionNumber, (decisionNumber: string) => ({ decisionNumber })),
+    tt01DecisionDate: editingRevision ? application.tt01.decisionDate ?? '' : tt01DecisionDate,
+    setTt01DecisionDate: editField('tt01', setTt01DecisionDate, (decisionDate: string) => ({ decisionDate })),
+    tt01Notes: editingRevision ? application.tt01.referenceNotes ?? '' : tt01Notes,
+    setTt01Notes: editField('tt01', setTt01Notes, (referenceNotes: string) => ({ referenceNotes })),
+    tt02TotalMembers: editingRevision ? application.tt02.totalMembers : tt02TotalMembers,
+    setTt02TotalMembers: editField('tt02', setTt02TotalMembers, (totalMembers: number) => ({ totalMembers })),
+    tt02Participating: editingRevision ? application.tt02.participatingCount : tt02Participating,
+    setTt02Participating: editField('tt02', setTt02Participating, (participatingCount: number) => ({ participatingCount })),
+    tt02CensusDate: editingRevision ? application.tt02.censusDate ?? '' : tt02CensusDate,
+    setTt02CensusDate: editField('tt02', setTt02CensusDate, (censusDate: string) => ({ censusDate })),
+    tt02Notes: editingRevision ? application.tt02.notes ?? '' : tt02Notes,
+    setTt02Notes: editField('tt02', setTt02Notes, (notes: string) => ({ notes })),
+    tt03RecognizedCount: editingRevision ? application.tt03.recognizedCount : tt03RecognizedCount,
+    setTt03RecognizedCount: editField('tt03', setTt03RecognizedCount, (recognizedCount: number) => ({ recognizedCount })),
+    tt03IssuingInstitution: editingRevision ? application.tt03.issuingInstitutionName ?? application.institutionName : tt03IssuingInstitution,
+    setTt03IssuingInstitution: editField('tt03', setTt03IssuingInstitution, (issuingInstitutionName: string) => ({ issuingInstitutionName })),
+    tt03Notes: editingRevision ? application.tt03.notes ?? '' : tt03Notes,
+    setTt03Notes: editField('tt03', setTt03Notes, (notes: string) => ({ notes })),
+    tt04ViolationStatus: editingRevision
+      ? application.tt04.violationStatus ?? (application.tt04.noViolationsConfirmed ? 'no_violations' : 'needs_clarification')
+      : tt04ViolationStatus,
+    setTt04ViolationStatus: editField('tt04', setTt04ViolationStatus, (violationStatus: ViolationConfirmationStatus) => ({
+      violationStatus, noViolationsConfirmed: violationStatus === 'no_violations',
+    })),
+    tt04ConfirmingUnit: editingRevision ? application.tt04.confirmingUnitName ?? '' : tt04ConfirmingUnit,
+    setTt04ConfirmingUnit: editField('tt04', setTt04ConfirmingUnit, (confirmingUnitName: string) => ({ confirmingUnitName })),
+    tt04ConfirmationDate: editingRevision ? application.tt04.confirmationDate ?? '' : tt04ConfirmationDate,
+    setTt04ConfirmationDate: editField('tt04', setTt04ConfirmationDate, (confirmationDate: string) => ({ confirmationDate })),
+    tt04DocNumber: editingRevision ? application.tt04.confirmationDocNumber ?? '' : tt04DocNumber,
+    setTt04DocNumber: editField('tt04', setTt04DocNumber, (confirmationDocNumber: string) => ({ confirmationDocNumber })),
+    tt04Notes: editingRevision ? application.tt04.notes ?? '' : tt04Notes,
+    setTt04Notes: editField('tt04', setTt04Notes, (notes: string) => ({ notes })),
     formErrors,
     // Metrics
     sharedTotalMembers,

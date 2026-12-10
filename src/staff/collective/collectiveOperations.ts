@@ -206,6 +206,14 @@ export function updateCollectiveRequirement<K extends 'tt01' | 'tt02' | 'tt03' |
     return;
   }
 
+  saveCollectiveApplication(applyCollectiveRequirementPatch(app, key, data));
+}
+
+export function applyCollectiveRequirementPatch<K extends 'tt01' | 'tt02' | 'tt03' | 'tt04'>(
+  app: CollectiveApplication,
+  key: K,
+  data: Partial<CollectiveApplication[K]>
+): CollectiveApplication {
   const updatedReq = { ...app[key], ...data };
 
   // Shared Denominator Enforcement (Prompt S4.8.2 Section 21)
@@ -214,13 +222,12 @@ export function updateCollectiveRequirement<K extends 'tt01' | 'tt02' | 'tt03' |
     (updatedReq as CollectiveTT02Data).totalMembers = safeTotal;
   }
 
-  const updatedApp: CollectiveApplication = {
+  return {
     ...app,
     [key]: updatedReq,
     updatedAt: new Date().toISOString(),
   };
 
-  saveCollectiveApplication(updatedApp);
 }
 
 export function addCollectiveStructuredMember(

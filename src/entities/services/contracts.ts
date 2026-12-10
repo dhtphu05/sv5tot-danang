@@ -210,12 +210,14 @@ export interface SchoolReviewServiceContract {
   }): Promise<StaffApplicationRecord>;
   completeSchoolPreliminaryReview(params: {
     applicationId: string;
+    expectedSubmittedRevision?: number;
     recommendation: 'recommended' | 'not_recommended' | 'pending';
     summaryNote: string;
     actor: ServiceActor;
   }): Promise<StaffApplicationRecord>;
   forwardSchoolApplicationToCity(params: {
     applicationId: string;
+    expectedSubmittedRevision?: number;
     actor: ServiceActor;
   }): Promise<{
     success: boolean;

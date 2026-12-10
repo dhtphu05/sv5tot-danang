@@ -119,6 +119,7 @@ export interface StaffPortalPageProps {
   handleOpenPublicFromDemo: () => void;
   handleEnterStudentAppFromDemo: () => void;
   handleOpenStaffApplicationReview: (applicationId: string) => void;
+  handleReloadOfficerWorkspace?: (applicationId: string) => Promise<void>;
   handleMutateOfficerWorkspace: React.ComponentProps<
     typeof OfficerReviewWorkspace
   >['onMutateWorkspaceState'];
@@ -326,6 +327,7 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
   handleOpenPublicFromDemo,
   handleEnterStudentAppFromDemo,
   handleOpenStaffApplicationReview,
+  handleReloadOfficerWorkspace,
   handleMutateOfficerWorkspace,
   handleAssignOfficerInStaff,
   handleResolveCommitteeFlag,
@@ -556,6 +558,9 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
             }
             schoolReviewUnitName={staffUser.unitLabel || 'Đại học Đà Nẵng'}
             onMutateWorkspaceState={handleMutateOfficerWorkspace}
+            onReloadSubmittedVersion={handleReloadOfficerWorkspace
+              ? () => handleReloadOfficerWorkspace(selectedStaffAppId)
+              : undefined}
           />
         ) : staffUser.primaryRole === 'SCHOOL_OFFICER' ? (
           <SchoolBackofficeViews

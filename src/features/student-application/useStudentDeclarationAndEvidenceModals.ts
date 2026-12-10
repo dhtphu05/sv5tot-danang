@@ -28,6 +28,7 @@ import {
 import { saveEvidenceFile } from '../../staff/demoEvidenceStorage';
 import { isBackendMode } from '../../shared/config/executionMode';
 import { resolveDomainServices } from '../../entities/services';
+import { uploadStudentRevisionFiles } from './studentRevisionEvidenceUpload';
 
 function syncSingleDeclarationToBackend(
   nextApp: StudentApplicationData,
@@ -65,6 +66,7 @@ interface UseStudentDeclarationAndEvidenceModalsParams {
   application: StudentApplicationData;
   setApplication: React.Dispatch<React.SetStateAction<StudentApplicationData>>;
   submissionState: ApplicationSubmissionState;
+  uploadForRevision?: (requirementId: string, file: File) => Promise<ApplicationEvidence>;
   activeEvidenceForInspect: ApplicationEvidence | null;
   setActiveEvidenceForInspect: React.Dispatch<
     React.SetStateAction<ApplicationEvidence | null>
@@ -104,6 +106,7 @@ export function useStudentDeclarationAndEvidenceModals({
   application,
   setApplication,
   submissionState,
+  uploadForRevision,
   activeEvidenceForInspect,
   setActiveEvidenceForInspect,
   setEvidenceDetailState,
@@ -245,7 +248,7 @@ export function useStudentDeclarationAndEvidenceModals({
         existingDeclId,
         isSupplementActive
       );
-      syncSingleDeclarationToBackend(nextApp, reqId, existingDeclId);
+      if (!uploadForRevision) syncSingleDeclarationToBackend(nextApp, reqId, existingDeclId);
       return nextApp;
     });
 
@@ -301,7 +304,7 @@ export function useStudentDeclarationAndEvidenceModals({
         taggedFiles,
         (isSupplementActive ? 'supplement' : 'ready') as RequirementStatus
       );
-      syncSingleDeclarationToBackend(nextApp, reqId, declId);
+      if (!uploadForRevision) syncSingleDeclarationToBackend(nextApp, reqId, declId);
       return nextApp;
     });
 
@@ -309,11 +312,21 @@ export function useStudentDeclarationAndEvidenceModals({
     showToast(`Đã thêm ${newFiles.length} minh chứng`);
   };
 
-  const handleAddEvidence = (
+  const handleAddEvidence = async (
     reqId: string,
     declId: string,
     files: FileList | File[]
   ) => {
+    if (uploadForRevision) {
+      const { evidence, error } = await uploadStudentRevisionFiles(
+        Array.from(files), (file) => uploadForRevision(reqId, file)
+      );
+      if (evidence.length) {
+        setApplication((prev) => applyAppendEvidenceFilesMutation(prev, reqId, declId, evidence));
+      }
+      if (error) showToast(error);
+      return;
+    }
     const isSupplementActive = submissionState === 'supplement_required';
     const newFiles: ApplicationEvidence[] = Array.from(files).map((f, i) => {
       const ext = f.name.split('.').pop()?.toLowerCase() || 'pdf';
@@ -397,7 +410,7 @@ export function useStudentDeclarationAndEvidenceModals({
             };
           }),
         };
-        syncSingleDeclarationToBackend(nextApp, reqId, declId);
+        if (!uploadForRevision) syncSingleDeclarationToBackend(nextApp, reqId, declId);
         return nextApp;
       }
       const nextApp = {
@@ -424,7 +437,7 @@ export function useStudentDeclarationAndEvidenceModals({
           }),
         })),
       };
-      syncSingleDeclarationToBackend(nextApp, reqId, declId);
+      if (!uploadForRevision) syncSingleDeclarationToBackend(nextApp, reqId, declId);
       return nextApp;
     });
 

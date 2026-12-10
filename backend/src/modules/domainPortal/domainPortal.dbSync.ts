@@ -9,6 +9,7 @@ import { getEnvironment } from '../../config/environment';
 import { dbManager, executeWithNeonRetry } from '../../shared/database/prismaClient';
 import { defaultPasswordHasher } from '../auth/passwordHasher';
 import { normalizeInstitutionId } from '../institutions/udnMemberInstitutions';
+import { rememberIndividualRevisionSeason } from '../applicationRevisions/individualRevisionStatus';
 import {
   portalState,
   SCHOOL_UNIT_MAP,
@@ -101,17 +102,30 @@ async function upsertPersistentRecord(
     if (payload) lastSyncedObjectRef.set(cacheKey, payload);
     return false;
   }
-  await prisma.$executeRawUnsafe(
+  const rowsWritten = await prisma.$executeRawUnsafe(
     `
       INSERT INTO "portal_persistent_records" ("collection", "record_key", "payload", "updated_at")
       VALUES ($1, $2, $3::jsonb, NOW())
       ON CONFLICT ("collection", "record_key")
-      DO UPDATE SET "payload" = EXCLUDED."payload", "updated_at" = NOW()
+      DO UPDATE SET
+        "payload" = CASE
+          WHEN EXCLUDED."collection" IN ('student_application', 'staff_record')
+            AND "portal_persistent_records"."payload" ? 'revisionReviewStartedAt'
+          THEN jsonb_set(EXCLUDED."payload", '{revisionReviewStartedAt}', "portal_persistent_records"."payload"->'revisionReviewStartedAt')
+          ELSE EXCLUDED."payload"
+        END,
+        "updated_at" = NOW()
+      WHERE EXCLUDED."collection" NOT IN ('student_application', 'staff_record')
+        OR (CASE WHEN "portal_persistent_records"."payload"->>'submittedRevision' ~ '^[0-9]{1,9}$'
+                 THEN ("portal_persistent_records"."payload"->>'submittedRevision')::integer ELSE 1 END)
+          <= (CASE WHEN EXCLUDED."payload"->>'submittedRevision' ~ '^[0-9]{1,9}$'
+                   THEN (EXCLUDED."payload"->>'submittedRevision')::integer ELSE 1 END)
     `,
     collection,
     recordKey,
     jsonText
   );
+  if (!rowsWritten) return false;
   lastSyncedPayloadHash.set(cacheKey, jsonText);
   if (payload) lastSyncedObjectRef.set(cacheKey, payload);
   return true;
@@ -315,109 +329,7 @@ function mapJudgmentEnum(
   }
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function syncStudentApplicationToRelationalTables(prisma: any, app: Record<string, any>): Promise<void> {
-  const appId = String(app?.applicationId || '').trim();
-  const studentCode = String(app?.student?.studentId || '').trim();
-  if (!appId || !studentCode) return;
-  if (!isTestRuntime() && isLegacyMockOrTestAppId(appId)) return;
-
-  const persistedInstId = [app?.applicantProfileSnapshot?.institutionId, app?.trainingInstitutionId]
-    .filter((value): value is string => typeof value === 'string')
-    .map(normalizeInstitutionId)
-    .find((id) => Object.hasOwn(SCHOOL_UNIT_MAP, id));
-  const byUnitId =
-    app?.schoolReviewUnitId && app.schoolReviewUnitId !== 'unit-udn'
-      ? Object.entries(SCHOOL_UNIT_MAP).find(([, unit]) => unit.unitId === app.schoolReviewUnitId)?.[0]
-      : undefined;
-  const rawInstId =
-    persistedInstId ||
-    byUnitId ||
-    inferInstitutionIdFromName(
-      app?.applicantProfileSnapshot?.institutionName ||
-        app?.student?.university ||
-        app?.trainingInstitutionName
-    ) ||
-    'inst-dut';
-  const validInstId = Object.hasOwn(SCHOOL_UNIT_MAP, rawInstId) ? rawInstId : 'inst-dut';
-  const mappedUnit = SCHOOL_UNIT_MAP[validInstId];
-  const validUnitId = mappedUnit.unitId;
-
-  const email = String(
-    app?.applicantProfileSnapshot?.email ||
-      app?.student?.email ||
-      `${studentCode.toLowerCase()}@sv.udn.vn`
-  )
-    .trim()
-    .toLowerCase();
-  const fullName = String(
-    app?.student?.fullName ||
-      app?.applicantProfileSnapshot?.fullName ||
-      `Sinh viên ${studentCode}`
-  ).trim();
-
-  // 1. Ensure Active Season exists (cached after first lookup to avoid 2 DB round-trips per app)
-  const seasonId = 'season-2025-2026';
-  if (!cachedActiveSeasonId) {
-    const upsertedSeason = await prisma.awardSeason
-      .upsert({
-        where: { code: '2025-2026' },
-        update: {},
-        create: {
-          id: seasonId,
-          code: '2025-2026',
-          name: 'Năm học 2025 – 2026',
-          isActive: true,
-          individualSubmissionStart: new Date('2025-10-01T08:00:00+07:00'),
-          individualSubmissionEnd: new Date('2026-11-10T20:00:00+07:00'),
-          schoolForwardingDeadline: new Date('2026-11-20T17:00:00+07:00'),
-          collectiveSubmissionStart: new Date('2025-10-01T08:00:00+07:00'),
-          collectiveSubmissionEnd: new Date('2026-11-10T20:00:00+07:00'),
-        },
-      })
-      .catch(() => null);
-    cachedActiveSeasonId = upsertedSeason?.id || seasonId;
-  }
-  const effectiveSeasonId = cachedActiveSeasonId;
-
-  // 2. Ensure Student User exists in PostgreSQL `User` table
-  let user = await prisma.user.findFirst({
-    where: {
-      OR: [{ studentCode }, { email }],
-    },
-  });
-  const wasExistingUser = Boolean(user);
-  if (!user) {
-    const regStudent =
-      portalState.registeredStudents.get(email.toLowerCase()) ||
-      Array.from(portalState.registeredStudents.values()).find(
-        (st) =>
-          st.email.toLowerCase() === email.toLowerCase() ||
-          st.studentCode.toUpperCase() === studentCode.toUpperCase()
-      );
-    const defaultHash = await defaultPasswordHasher.hash(regStudent?.password || 'MatKhau@2026');
-    user = await prisma.user.create({
-      data: {
-        email,
-        passwordHash: defaultHash,
-        fullName,
-        studentCode,
-        status: 'ACTIVE',
-        institutionId: validInstId,
-        profile: app.applicantProfileSnapshot || null,
-      },
-    });
-    await prisma.userRoleAssignment
-      .create({
-        data: {
-          userId: user.id,
-          roleCode: 'STUDENT',
-          isActive: true,
-        },
-      })
-      .catch(() => {});
-  }
-
+function extractIndividualDeclarations(app: Record<string, any>) {
   // 3. Collect all declarations per criterion (handling both crit.groups and crit.requirements)
   const criteriaList = Array.isArray(app.criteria) ? app.criteria : [];
   let declaredCriteriaCount = 0;
@@ -501,13 +413,272 @@ export async function syncStudentApplicationToRelationalTables(prisma: any, app:
       evCount: otherEvCount,
     });
   }
+  return { criterionExtracted, declaredCriteriaCount, totalEvidenceCount };
+}
+
+async function persistIndividualDeclarations(
+  prisma: any,
+  applicationId: string,
+  criterionExtracted: ReturnType<typeof extractIndividualDeclarations>['criterionExtracted'],
+  strict = false
+): Promise<void> {
+  // 5. Upsert IndividualCriterionSubmission & IndividualDeclarationItem rows in parallel per criterion
+  const validDeclarationIds: string[] = [];
+
+  await Promise.all(
+    criterionExtracted.map(async (cExt) => {
+      const selfStatus =
+        cExt.declItems.length === 0
+          ? 'INCOMPLETE'
+          : cExt.evCount > 0
+          ? 'READY'
+          : 'DECLARED';
+
+      const critSub = await prisma.individualCriterionSubmission.upsert({
+        where: {
+          individualApplicationId_criterionCode: {
+            individualApplicationId: applicationId,
+            criterionCode: cExt.criterionCode,
+          },
+        },
+        update: {
+          selfStatus,
+          declarationCount: cExt.declItems.length,
+          evidenceCount: cExt.evCount,
+        },
+        create: {
+          individualApplicationId: applicationId,
+          criterionCode: cExt.criterionCode,
+          selfStatus,
+          declarationCount: cExt.declItems.length,
+          evidenceCount: cExt.evCount,
+        },
+      });
+
+      await Promise.all(
+        cExt.declItems.map(async ({ reqId, decl }) => {
+          const dbDeclId = `${applicationId}__${decl.id}`;
+          validDeclarationIds.push(dbDeclId);
+
+          const title = String(decl.value || decl.title || 'Nội dung kê khai');
+          const structuredAttributes = {
+            originalDeclarationId: decl.id,
+            value: decl.value || title,
+            detail: decl.detail || decl.description || '',
+            date: decl.date || '',
+            evidenceFiles: Array.isArray(decl.evidenceFiles) ? decl.evidenceFiles : [],
+            metadata: decl.metadata || {},
+            reviewState: decl.reviewState || null,
+            isNewlyAddedSupplement: Boolean(decl.isNewlyAddedSupplement),
+          };
+
+          await prisma.individualDeclarationItem.upsert({
+            where: { id: dbDeclId },
+            update: {
+              criterionSubmissionId: critSub.id,
+              criterionCode: cExt.criterionCode,
+              requirementCode: reqId,
+              title,
+              activityDateOrPeriod: decl.date ? String(decl.date) : null,
+              applicantNote: decl.detail ? String(decl.detail) : null,
+              structuredAttributes,
+              selfStatus:
+                Array.isArray(decl.evidenceFiles) && decl.evidenceFiles.length > 0
+                  ? 'READY'
+                  : 'DECLARED',
+            },
+            create: {
+              id: dbDeclId,
+              individualApplicationId: applicationId,
+              criterionSubmissionId: critSub.id,
+              criterionCode: cExt.criterionCode,
+              requirementCode: reqId,
+              title,
+              activityDateOrPeriod: decl.date ? String(decl.date) : null,
+              applicantNote: decl.detail ? String(decl.detail) : null,
+              structuredAttributes,
+              selfStatus:
+                Array.isArray(decl.evidenceFiles) && decl.evidenceFiles.length > 0
+                  ? 'READY'
+                  : 'DECLARED',
+            },
+          });
+        })
+      );
+    })
+  );
+
+  // Delete any declaration items in DB that were removed by the student
+  const deleteRemoved = prisma.individualDeclarationItem.deleteMany({
+    where: {
+      individualApplicationId: applicationId,
+      ...(validDeclarationIds.length ? { id: { notIn: validDeclarationIds } } : {}),
+    },
+  });
+  if (strict) await deleteRemoved;
+  else await deleteRemoved.catch(() => {});
+}
+
+export async function projectIndividualRevisionToRelationalTables(
+  prisma: any,
+  current: Record<string, any>,
+  app: Record<string, any>
+): Promise<void> {
+  const { criterionExtracted, declaredCriteriaCount, totalEvidenceCount } = extractIndividualDeclarations(app);
+  await prisma.individualApplication.update({
+    where: { id: current.id, version: current.version },
+    data: {
+      version: { increment: 1 },
+      declaredCriteriaCount,
+      totalEvidenceCount,
+    },
+  });
+  await persistIndividualDeclarations(prisma, current.id, criterionExtracted, true);
+
+  // Old Portal-only evidence remains in its JSON snapshot, while normalized objects have relational links.
+  const attachmentIds = [...new Set(criterionExtracted.flatMap(({ declItems }) =>
+    declItems.flatMap(({ decl }) => (decl.evidenceFiles ?? []).map((file: Record<string, any>) => String(file.id)))))];
+  const objects = await prisma.evidenceObject.findMany({
+    where: { id: { in: attachmentIds }, deletedAt: null, isFinalized: true },
+    select: { id: true },
+  }) as Array<{ id: string }>;
+  const linkable = new Set(objects.map(({ id }) => id));
+  for (const { declItems } of criterionExtracted) {
+    for (const { decl } of declItems) {
+      const declarationId = `${current.id}__${decl.id}`;
+      const ids = [...new Set<string>((decl.evidenceFiles ?? [])
+        .map((file: Record<string, any>) => String(file.id)).filter((id: string) => linkable.has(id)))];
+      await prisma.applicationEvidenceLink.updateMany({
+        where: { individualDeclarationItemId: declarationId, unlinkedAt: null, evidenceObjectId: { notIn: ids } },
+        data: { unlinkedAt: new Date() },
+      });
+      const existing = await prisma.applicationEvidenceLink.findMany({
+        where: { individualDeclarationItemId: declarationId, unlinkedAt: null },
+        select: { evidenceObjectId: true },
+      }) as Array<{ evidenceObjectId: string }>;
+      const linkedIds = new Set(existing.map(({ evidenceObjectId }) => evidenceObjectId));
+      const added = ids.filter((id) => !linkedIds.has(id));
+      if (added.length) await prisma.applicationEvidenceLink.createMany({
+        data: added.map((evidenceObjectId) => ({
+          evidenceObjectId, individualDeclarationItemId: declarationId, linkedByUserId: current.applicantUserId,
+        })),
+      });
+    }
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function syncStudentApplicationToRelationalTables(prisma: any, app: Record<string, any>): Promise<void> {
+  const appId = String(app?.applicationId || '').trim();
+  const studentCode = String(app?.student?.studentId || '').trim();
+  if (!appId || !studentCode) return;
+  if (!isTestRuntime() && isLegacyMockOrTestAppId(appId)) return;
+
+  const persistedInstId = [app?.applicantProfileSnapshot?.institutionId, app?.trainingInstitutionId]
+    .filter((value): value is string => typeof value === 'string')
+    .map(normalizeInstitutionId)
+    .find((id) => Object.hasOwn(SCHOOL_UNIT_MAP, id));
+  const byUnitId =
+    app?.schoolReviewUnitId && app.schoolReviewUnitId !== 'unit-udn'
+      ? Object.entries(SCHOOL_UNIT_MAP).find(([, unit]) => unit.unitId === app.schoolReviewUnitId)?.[0]
+      : undefined;
+  const rawInstId =
+    persistedInstId ||
+    byUnitId ||
+    inferInstitutionIdFromName(
+      app?.applicantProfileSnapshot?.institutionName ||
+        app?.student?.university ||
+        app?.trainingInstitutionName
+    ) ||
+    'inst-dut';
+  const validInstId = Object.hasOwn(SCHOOL_UNIT_MAP, rawInstId) ? rawInstId : 'inst-dut';
+  const mappedUnit = SCHOOL_UNIT_MAP[validInstId];
+  const validUnitId = mappedUnit.unitId;
+
+  const email = String(
+    app?.applicantProfileSnapshot?.email ||
+      app?.student?.email ||
+      `${studentCode.toLowerCase()}@sv.udn.vn`
+  )
+    .trim()
+    .toLowerCase();
+  const fullName = String(
+    app?.student?.fullName ||
+      app?.applicantProfileSnapshot?.fullName ||
+      `Sinh viên ${studentCode}`
+  ).trim();
+
+  // 1. Ensure Active Season exists (cached after first lookup to avoid 2 DB round-trips per app)
+  const seasonId = 'season-2025-2026';
+  if (!cachedActiveSeasonId) {
+    const upsertedSeason = await prisma.awardSeason
+      .upsert({
+        where: { code: '2025-2026' },
+        update: {},
+        create: {
+          id: seasonId,
+          code: '2025-2026',
+          name: 'Năm học 2025 – 2026',
+          isActive: true,
+          individualSubmissionStart: new Date('2025-10-01T08:00:00+07:00'),
+          individualSubmissionEnd: new Date('2026-11-10T20:00:00+07:00'),
+          schoolForwardingDeadline: new Date('2026-11-20T17:00:00+07:00'),
+          collectiveSubmissionStart: new Date('2025-10-01T08:00:00+07:00'),
+          collectiveSubmissionEnd: new Date('2026-11-10T20:00:00+07:00'),
+        },
+      })
+      .catch(() => null);
+    cachedActiveSeasonId = upsertedSeason?.id || seasonId;
+  }
+  const revisedDossier = Number(app.submittedRevision ?? 1) > 1
+    ? await prisma.individualApplication.findUnique({ where: { applicationCode: appId } })
+    : null;
+  const effectiveSeasonId = revisedDossier?.seasonId ?? cachedActiveSeasonId;
+
+  // 2. Ensure Student User exists in PostgreSQL `User` table
+  let user = revisedDossier
+    ? await prisma.user.findUnique({ where: { id: revisedDossier.applicantUserId } })
+    : await prisma.user.findFirst({ where: { OR: [{ studentCode }, { email }] } });
+  const wasExistingUser = Boolean(user);
+  if (!user) {
+    const regStudent =
+      portalState.registeredStudents.get(email.toLowerCase()) ||
+      Array.from(portalState.registeredStudents.values()).find(
+        (st) =>
+          st.email.toLowerCase() === email.toLowerCase() ||
+          st.studentCode.toUpperCase() === studentCode.toUpperCase()
+      );
+    const defaultHash = await defaultPasswordHasher.hash(regStudent?.password || 'MatKhau@2026');
+    user = await prisma.user.create({
+      data: {
+        email,
+        passwordHash: defaultHash,
+        fullName,
+        studentCode,
+        status: 'ACTIVE',
+        institutionId: validInstId,
+        profile: app.applicantProfileSnapshot || null,
+      },
+    });
+    await prisma.userRoleAssignment
+      .create({
+        data: {
+          userId: user.id,
+          roleCode: 'STUDENT',
+          isActive: true,
+        },
+      })
+      .catch(() => {});
+  }
+
+  const { criterionExtracted, declaredCriteriaCount, totalEvidenceCount } = extractIndividualDeclarations(app);
 
   const staffRec = portalState.individualStaffRecords.find(
     (r) => r.applicationId === appId
   );
 
   // 4. Upsert IndividualApplication in Neon PostgreSQL
-  const existingByUserSeason = await prisma.individualApplication.findUnique({
+  const existingByUserSeason = revisedDossier ?? await prisma.individualApplication.findUnique({
     where: {
       seasonId_applicantUserId: {
         seasonId: effectiveSeasonId,
@@ -581,7 +752,7 @@ export async function syncStudentApplicationToRelationalTables(prisma: any, app:
         app.reviewStage || staffRec?.currentReviewStage,
         staffRec?.workflowStatus
       ),
-      submittedToSchoolAt: !isDraftAppStatus(app.status, app.schoolPreliminaryStatus)
+      submittedToSchoolAt: !existingByUserSeason?.submittedToSchoolAt && !isDraftAppStatus(app.status, app.schoolPreliminaryStatus)
         ? new Date()
         : undefined,
     },
@@ -623,112 +794,9 @@ export async function syncStudentApplicationToRelationalTables(prisma: any, app:
         : null,
     },
   });
+  rememberIndividualRevisionSeason(appId, dbApp.seasonId);
 
-  // 5. Upsert IndividualCriterionSubmission & IndividualDeclarationItem rows in parallel per criterion
-  const validDeclarationIds: string[] = [];
-
-  await Promise.all(
-    criterionExtracted.map(async (cExt) => {
-      const selfStatus =
-        cExt.declItems.length === 0
-          ? 'INCOMPLETE'
-          : cExt.evCount > 0
-          ? 'READY'
-          : 'DECLARED';
-
-      const critSub = await prisma.individualCriterionSubmission.upsert({
-        where: {
-          individualApplicationId_criterionCode: {
-            individualApplicationId: dbApp.id,
-            criterionCode: cExt.criterionCode,
-          },
-        },
-        update: {
-          selfStatus,
-          declarationCount: cExt.declItems.length,
-          evidenceCount: cExt.evCount,
-        },
-        create: {
-          individualApplicationId: dbApp.id,
-          criterionCode: cExt.criterionCode,
-          selfStatus,
-          declarationCount: cExt.declItems.length,
-          evidenceCount: cExt.evCount,
-        },
-      });
-
-      await Promise.all(
-        cExt.declItems.map(async ({ reqId, decl }) => {
-          const dbDeclId = `${dbApp.id}__${decl.id}`;
-          validDeclarationIds.push(dbDeclId);
-
-          const title = String(decl.value || decl.title || 'Nội dung kê khai');
-          const structuredAttributes = {
-            originalDeclarationId: decl.id,
-            value: decl.value || title,
-            detail: decl.detail || decl.description || '',
-            date: decl.date || '',
-            evidenceFiles: Array.isArray(decl.evidenceFiles) ? decl.evidenceFiles : [],
-            metadata: decl.metadata || {},
-            reviewState: decl.reviewState || null,
-            isNewlyAddedSupplement: Boolean(decl.isNewlyAddedSupplement),
-          };
-
-          await prisma.individualDeclarationItem.upsert({
-            where: { id: dbDeclId },
-            update: {
-              criterionSubmissionId: critSub.id,
-              criterionCode: cExt.criterionCode,
-              requirementCode: reqId,
-              title,
-              activityDateOrPeriod: decl.date ? String(decl.date) : null,
-              applicantNote: decl.detail ? String(decl.detail) : null,
-              structuredAttributes,
-              selfStatus:
-                Array.isArray(decl.evidenceFiles) && decl.evidenceFiles.length > 0
-                  ? 'READY'
-                  : 'DECLARED',
-            },
-            create: {
-              id: dbDeclId,
-              individualApplicationId: dbApp.id,
-              criterionSubmissionId: critSub.id,
-              criterionCode: cExt.criterionCode,
-              requirementCode: reqId,
-              title,
-              activityDateOrPeriod: decl.date ? String(decl.date) : null,
-              applicantNote: decl.detail ? String(decl.detail) : null,
-              structuredAttributes,
-              selfStatus:
-                Array.isArray(decl.evidenceFiles) && decl.evidenceFiles.length > 0
-                  ? 'READY'
-                  : 'DECLARED',
-            },
-          });
-        })
-      );
-    })
-  );
-
-  // Delete any declaration items in DB that were removed by the student
-  if (validDeclarationIds.length > 0) {
-    await prisma.individualDeclarationItem
-      .deleteMany({
-        where: {
-          individualApplicationId: dbApp.id,
-          id: { notIn: validDeclarationIds },
-        },
-      })
-      .catch(() => {});
-  } else {
-    await prisma.individualDeclarationItem
-      .deleteMany({
-        where: {
-          individualApplicationId: dbApp.id,
-        },
-      })
-      .catch(() => {});
-  }
+  await persistIndividualDeclarations(prisma, dbApp.id, criterionExtracted);
 
   // 6. Sync Officer Review Judgments if present on staffRec.workspaceState or staffRec.reviewWorkspace
   const workspace = staffRec?.workspaceState || staffRec?.reviewWorkspace;
@@ -924,7 +992,8 @@ export async function flushPortalStateToNeonDbNow(): Promise<void> {
       if (currentStaffIds.length === 0) {
         await prisma
           .$executeRawUnsafe(
-            `DELETE FROM "portal_persistent_records" WHERE "collection" = 'staff_record'`
+            `DELETE FROM "portal_persistent_records" WHERE "collection" = 'staff_record'
+              AND NOT ("payload" ? 'submittedRevision' OR "payload" ? 'revisionReviewStartedAt')`
           )
           .catch(() => {});
       }
@@ -945,14 +1014,27 @@ export async function flushPortalStateToNeonDbNow(): Promise<void> {
           changedStaffAppIds.has(appId) ||
           lastSyncedPayloadHash.get(relCacheKey) !== relSnapshot
         ) {
-          await syncStudentApplicationToRelationalTables(prisma, app).catch(() => {});
+          await prisma.$transaction(async (tx: any) => {
+            await tx.$queryRawUnsafe(
+              'SELECT "id" FROM "IndividualApplication" WHERE "applicationCode" = $1 FOR UPDATE',
+              appId
+            );
+            const persisted = await tx.$queryRawUnsafe(
+              `SELECT "payload"->>'submittedRevision' AS "version"
+                 FROM "portal_persistent_records" WHERE "collection" = 'student_application' AND "record_key" = $1`,
+              appId
+            ) as Array<{ version?: string }>;
+            if (Number(persisted[0]?.version ?? 1) > Number(app.submittedRevision ?? 1)) return;
+            await syncStudentApplicationToRelationalTables(tx, app);
+          }, { timeout: 20000 }).catch(() => {});
           lastSyncedPayloadHash.set(relCacheKey, relSnapshot);
         }
       }
       if (currentAppIds.length === 0) {
         await prisma
           .$executeRawUnsafe(
-            `DELETE FROM "portal_persistent_records" WHERE "collection" = 'student_application'`
+            `DELETE FROM "portal_persistent_records" WHERE "collection" = 'student_application'
+              AND NOT ("payload" ? 'submittedRevision' OR "payload" ? 'revisionReviewStartedAt')`
           )
           .catch(() => {});
       }
@@ -1108,7 +1190,8 @@ export async function ensurePortalStateHydratedFromNeonDb(forceRefresh = false):
         // 1. Fetch all non-evidence records (~3 MB) + lightweight evidence metadata (excluding 68 MB of base64Content) in parallel
         const [rows, evidenceMetaRows] = await Promise.all([
           prisma.$queryRawUnsafe(
-            `SELECT "collection", "record_key", "payload" FROM "portal_persistent_records" WHERE "collection" <> 'evidence_record' ORDER BY "updated_at" ASC`
+            `SELECT "collection", "record_key", "payload" FROM "portal_persistent_records"
+              WHERE "collection" NOT IN ('evidence_record', 'revision_evidence') ORDER BY "updated_at" ASC`
           ) as Promise<
             Array<{
               collection: string;
@@ -1297,6 +1380,7 @@ export async function ensurePortalStateHydratedFromNeonDb(forceRefresh = false):
         for (const relApp of relationalApps || []) {
           const code = String(relApp.applicationCode || relApp.id);
           if (!isTestRuntime() && isLegacyMockOrTestAppId(code)) continue;
+          rememberIndividualRevisionSeason(code, relApp.seasonId);
 
           // Map supplementRequests from Neon DB
           const mappedSupplementRequests = Array.isArray(relApp.supplementRequests)

@@ -1154,3 +1154,33 @@ model UserFeedback {
   @@index([category])
   @@index([createdAt])
 }
+
+model ApplicationRevisionDraft {
+  track         String
+  applicationId String   @map("application_id")
+  version       Int
+  baseVersion   Int      @map("base_version")
+  application   Json
+  actorUserId   String   @map("actor_user_id")
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@id([track, applicationId])
+  @@map("application_revision_drafts")
+}
+
+model ApplicationRevisionHistory {
+  track              String
+  applicationId      String   @map("application_id")
+  version            Int
+  application        Json
+  evidenceIds        String[] @map("evidence_ids")
+  actorUserId        String   @map("actor_user_id")
+  publishedAt        DateTime @map("published_at") @db.Timestamptz(6)
+  requestId          String?  @map("request_id") @db.Uuid
+  sourceDraftVersion Int?     @map("source_draft_version")
+
+  @@id([track, applicationId, version])
+  @@unique([track, applicationId, requestId])
+  @@index([evidenceIds], type: Gin)
+  @@map("application_revision_history")
+}

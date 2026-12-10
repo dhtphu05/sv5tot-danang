@@ -44,6 +44,8 @@ import {
   CollectiveDocumentPreviewModal,
 } from '../../features/evidence-upload';
 import { ApplicationTimeline } from '../../entities/application/ui/ApplicationTimeline';
+import { useApplicationRevision } from '../../entities/application/useApplicationRevision';
+import { canEditSchoolSupplement } from '../../entities/application/programSchoolReview';
 import { SubmissionSuccessDialog } from '../submission/SubmissionSuccessDialog';
 import { ProgramSchoolReviewNotice } from '../submission/ProgramSchoolReviewNotice';
 
@@ -59,8 +61,19 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
   onBackToList,
   currentUserEmail = 'mai.nt@dut.udn.vn',
 }) => {
-  const [currentApp, setCurrentApp] = useState<CollectiveApplication>(initialApplication);
+  const [storedApp, setCurrentApp] = useState<CollectiveApplication>(initialApplication);
   const [isSubmissionSuccessOpen, setIsSubmissionSuccessOpen] = useState(false);
+  const canUseExistingWorkflow = !storedApp.relationalProjection && (
+    storedApp.status === 'draft' || storedApp.status === 'returned_for_correction' ||
+    storedApp.status === 'city_supplement_pending' || storedApp.status === 'city_supplement_requested' ||
+    canEditSchoolSupplement(storedApp.schoolReview));
+  const revision = useApplicationRevision<CollectiveApplication>(
+    'collective', canUseExistingWorkflow ? null : storedApp.id
+  );
+  const officialApp = revision.official ?? storedApp;
+  const currentApp = revision.draft
+    ? { ...revision.draft, status: officialApp.status, schoolReview: officialApp.schoolReview }
+    : officialApp;
 
   // Subscribe to real-time collective store updates
   useEffect(() => {
@@ -158,6 +171,7 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
     handleConfirmSubmit,
   } = useCollectiveWorkspace({
     application: currentApp,
+    revision: revision.eligible ? revision : undefined,
     currentUserEmail,
     onApplicationUpdated: (updated) => setCurrentApp(updated),
     onSubmittedSuccess: () => setIsSubmissionSuccessOpen(true),
@@ -197,7 +211,23 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
         onBackToList={onBackToList}
         onOpenResult={() => setIsResultOpen(true)}
         onOpenPreSubmit={() => setIsPreSubmitOpen(true)}
+        revisionAction={revision.eligible ? {
+          canUpdate: Boolean(revision.draft) && !isUploading,
+          submitting: isSubmitting || revision.submitting,
+          onUpdate: () => void handleConfirmSubmit(),
+        } : undefined}
       />
+
+      {revision.enabled && (revision.error || revision.reason || revision.pending) && (
+        <p
+          role="status"
+          className={`max-w-7xl w-full mx-auto mt-3 px-6 text-[13px] shrink-0 ${
+            revision.error || revision.reason ? 'text-[#92400E]' : 'text-[#607483]'
+          }`}
+        >
+          {revision.error || revision.reason || 'Đang lưu thay đổi…'}
+        </p>
+      )}
 
       {currentApp.schoolReview && status === 'school_review' && (
         <div className="max-w-7xl w-full mx-auto px-6 pt-4 shrink-0">
@@ -270,7 +300,7 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
             </div>
 
             {/* Edit / View Toggle */}
-            {!isRequirementReadOnly && editingReqId !== activeReqId && (
+            {!revision.eligible && !isRequirementReadOnly && editingReqId !== activeReqId && (
               <Button
                 type="button"
                 variant="secondary"
@@ -285,11 +315,15 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
           </div>
 
           {/* Requirement Body Forms */}
-          <div className="flex-1 p-6 overflow-y-auto space-y-6 text-[13px]">
+          <fieldset
+            disabled={revision.eligible && isRequirementReadOnly}
+            className="flex-1 min-w-0 p-6 overflow-y-auto space-y-6 text-[13px]"
+          >
             {activeReqId === 'TT01' && (
               <TT01RecognitionForm
                 application={currentApp}
-                isEditing={editingReqId === 'TT01'}
+                isEditing={revision.eligible || editingReqId === 'TT01'}
+                autoSave={revision.eligible}
                 isReadOnly={isRequirementReadOnly}
                 onStartEdit={() => handleStartEdit('TT01')}
                 onCancelEdit={handleCancelEdit}
@@ -313,7 +347,8 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
             {activeReqId === 'TT02' && (
               <TT02ParticipationForm
                 application={currentApp}
-                isEditing={editingReqId === 'TT02'}
+                isEditing={revision.eligible || editingReqId === 'TT02'}
+                autoSave={revision.eligible}
                 isReadOnly={isRequirementReadOnly}
                 onStartEdit={() => handleStartEdit('TT02')}
                 onCancelEdit={handleCancelEdit}
@@ -336,7 +371,8 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
             {activeReqId === 'TT03' && (
               <TT03SchoolAwardForm
                 application={currentApp}
-                isEditing={editingReqId === 'TT03'}
+                isEditing={revision.eligible || editingReqId === 'TT03'}
+                autoSave={revision.eligible}
                 isReadOnly={isRequirementReadOnly}
                 onStartEdit={() => handleStartEdit('TT03')}
                 onCancelEdit={handleCancelEdit}
@@ -359,7 +395,8 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
             {activeReqId === 'TT04' && (
               <TT04ComplianceForm
                 application={currentApp}
-                isEditing={editingReqId === 'TT04'}
+                isEditing={revision.eligible || editingReqId === 'TT04'}
+                autoSave={revision.eligible}
                 isReadOnly={isRequirementReadOnly}
                 onStartEdit={() => handleStartEdit('TT04')}
                 onCancelEdit={handleCancelEdit}
@@ -389,7 +426,7 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
               onDownloadFile={handleDownloadFile}
               onDeleteEvidence={handleDeleteEvidence}
             />
-          </div>
+          </fieldset>
         </div>
 
         {/* Right Rail: Summary, Quick Metrics & Audit Log */}

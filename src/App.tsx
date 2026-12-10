@@ -435,6 +435,7 @@ export default function App() {
     handleOpenSchoolQueue,
     handleOpenOfficerQueue,
     handleOpenStaffApplicationReview,
+    handleReloadOfficerWorkspace,
     handleMutateOfficerWorkspace,
     handleAssignOfficerInStaff,
     handleApplyCommitteeScenario,
@@ -1647,6 +1648,7 @@ export default function App() {
         handleOpenPublicFromDemo={handleOpenPublicFromDemo}
         handleEnterStudentAppFromDemo={handleEnterStudentAppFromDemo}
         handleOpenStaffApplicationReview={handleOpenStaffApplicationReview}
+        handleReloadOfficerWorkspace={handleReloadOfficerWorkspace}
         handleMutateOfficerWorkspace={handleMutateOfficerWorkspace}
         handleAssignOfficerInStaff={handleAssignOfficerInStaff}
         handleResolveCommitteeFlag={handleResolveCommitteeFlag}
@@ -1775,6 +1777,7 @@ export default function App() {
       handleConsumeDeepLink={handleConsumeDeepLink}
       handleApplicationChange={studentWorkflow.handleApplicationChange}
       handleApplicationSubmitted={studentWorkflow.handleApplicationSubmitted}
+      handleApplicationUpdated={studentWorkflow.handleApplicationUpdated}
       handleSupplementBusinessResolved={
         studentWorkflow.handleSupplementBusinessResolved
       }

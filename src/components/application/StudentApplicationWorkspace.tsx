@@ -47,8 +47,11 @@ import { StudentApplicationTopBanners } from '../../widgets/student-application/
 import { StudentApplicationBodySection } from '../../widgets/student-application/StudentApplicationBodySection';
 import { StudentApplicationInspectorsAndModals } from '../../widgets/student-application/StudentApplicationInspectorsAndModals';
 import { isBackendMode } from '../../shared/config/executionMode';
+import { getApiActorContext } from '../../shared/api/httpClient';
 import { resolveDomainServices } from '../../entities/services';
 import { mergeStudentProfileSnapshots } from '../profile/StudentProfileView';
+import { useApplicationRevision } from '../../entities/application/useApplicationRevision';
+import { uploadRevisionEvidence } from '../../entities/application/revisionEvidence';
 
 export interface StudentApplicationWorkspaceProps {
   hasApplication?: boolean;
@@ -63,6 +66,7 @@ export interface StudentApplicationWorkspaceProps {
   onNavigateToResults?: () => void;
   onApplicationChange?: (nextApp: StudentApplicationData) => void;
   onApplicationSubmitted?: (submittedApp: StudentApplicationData) => void;
+  onApplicationUpdated?: (updatedApp: StudentApplicationData) => void;
   onSupplementBusinessResolved?: (
     updatedApp?: StudentApplicationData,
     explanationNote?: string,
@@ -119,6 +123,7 @@ export const StudentApplicationWorkspace: React.FC<
   onNavigateToResults,
   onApplicationChange,
   onApplicationSubmitted,
+  onApplicationUpdated,
   onSupplementBusinessResolved,
   onEvidenceBusinessResolved,
   submissionDeadlineText,
@@ -190,18 +195,48 @@ export const StudentApplicationWorkspace: React.FC<
     declarationTitle: 'IELTS 7.0 Academic',
   });
 
-  const [application, setApplication] =
+  const [officialApplication, setApplication] =
     useState<StudentApplicationData>(() => initialData);
+  const canCheckRevision = isBackendMode() && hasApplication &&
+    ['under_review', 'submitted'].includes(initialSubmissionState);
+  const revision = useApplicationRevision<StudentApplicationData>(
+    'individual',
+    canCheckRevision ? initialData.applicationId : null
+  );
+  const isRevisionWorkspace = revision.enabled;
+  const canEditRevision = revision.eligible && !revision.submitting;
+  const application = revision.draft ?? revision.official ?? officialApplication;
+  const [revisionUploads, setRevisionUploads] = useState(0);
+  const uploadRevisionFile = useCallback(async (requirementId: string, file: File) => {
+    if (!canEditRevision) {
+      throw new Error('Hồ sơ hiện chưa thể cập nhật.');
+    }
+    setRevisionUploads((count) => count + 1);
+    try {
+      return await uploadRevisionEvidence('individual', application.applicationId, requirementId, file);
+    } finally {
+      setRevisionUploads((count) => count - 1);
+    }
+  }, [application.applicationId, canEditRevision]);
+  const uploadForRevision = isRevisionWorkspace ? uploadRevisionFile : undefined;
   const hasLocalMutationRef = useRef(false);
   const pendingOutboundSyncRef = useRef(false);
 
+  const saveRevision = revision.save;
   const setApplicationWithMutation = useCallback<
     React.Dispatch<React.SetStateAction<StudentApplicationData>>
   >((updater) => {
+    if (isRevisionWorkspace) {
+      if (!canEditRevision) return;
+      saveRevision((current) =>
+        typeof updater === 'function' ? updater(current ?? application) : updater
+      );
+      return;
+    }
     hasLocalMutationRef.current = true;
     pendingOutboundSyncRef.current = true;
     setApplication(updater);
-  }, []);
+  }, [application, canEditRevision, isRevisionWorkspace, saveRevision]);
 
   useEffect(() => {
     setAdvisories(isDemoPersona ? DEFAULT_ADVISORIES : []);
@@ -418,12 +453,13 @@ export const StudentApplicationWorkspace: React.FC<
     application,
     setApplication: setApplicationWithMutation,
     submissionState,
+    uploadForRevision,
     activeEvidenceForInspect,
     setActiveEvidenceForInspect,
     setEvidenceDetailState,
     setAdvisories,
     setHighlightedRequirementId,
-    onEvidenceBusinessResolved,
+    onEvidenceBusinessResolved: isRevisionWorkspace ? undefined : onEvidenceBusinessResolved,
     recordSupplementDeclarationEdit,
     recordSupplementEvidenceAdded,
     recordSupplementEvidenceRemoved,
@@ -431,7 +467,7 @@ export const StudentApplicationWorkspace: React.FC<
   });
 
   const handleDeleteDeclaration = (reqId: string, declId: string) => {
-    if (isBackendMode() && application.applicationId) {
+    if (!isRevisionWorkspace && isBackendMode() && application.applicationId) {
       resolveDomainServices()
         .individual.deleteDeclaration?.({
           applicationId: application.applicationId,
@@ -515,7 +551,7 @@ export const StudentApplicationWorkspace: React.FC<
         ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 100);
 
-    if (submissionState === 'draft') {
+    if (submissionState === 'draft' || canEditRevision) {
       setTimeout(() => handleOpenAddDeclaration(requirementId), 180);
     }
   };
@@ -603,10 +639,11 @@ export const StudentApplicationWorkspace: React.FC<
   useEffect(() => {
     if (!hasLocalMutationRef.current || !pendingOutboundSyncRef.current) return;
     pendingOutboundSyncRef.current = false;
-    onApplicationChange?.(application);
-  }, [application, onApplicationChange]);
+    if (!isRevisionWorkspace) onApplicationChange?.(officialApplication);
+  }, [isRevisionWorkspace, officialApplication, onApplicationChange]);
 
   const handleConfirmSubmission = async () => {
+    if (isRevisionWorkspace) return;
     await new Promise((resolve) => setTimeout(resolve, 500));
     setIsSubmitDialogOpen(false);
     setInspectorMode('none');
@@ -637,7 +674,23 @@ export const StudentApplicationWorkspace: React.FC<
     );
   };
 
-  const isReadOnly = submissionState !== 'draft';
+  const handleUpdateApplication = async () => {
+    if (!canEditRevision || !revision.draft || revisionUploads > 0) return;
+    const actorId = getApiActorContext()?.userId;
+    try {
+      const updated = await revision.submit();
+      if (getApiActorContext()?.userId !== actorId) return;
+      hasLocalMutationRef.current = false;
+      pendingOutboundSyncRef.current = false;
+      setApplication(updated);
+      onApplicationUpdated?.(updated);
+      showToast('Đã cập nhật hồ sơ Sinh viên 5 tốt.');
+    } catch {
+      // The revision hook keeps the draft and exposes the server's error.
+    }
+  };
+
+  const isReadOnly = submissionState !== 'draft' && !canEditRevision;
   const isSupplementMode =
     submissionState === 'supplement_required' ||
     submissionState === 'supplement_sent';
@@ -692,6 +745,7 @@ export const StudentApplicationWorkspace: React.FC<
             setEvidenceDetailState((prev) => ({ ...prev, evidence: nextFile }))
           }
           readOnly={
+            (isRevisionWorkspace && !canEditRevision) ||
             submissionState === 'result_published' ||
             submissionState === 'all_reviewed'
           }
@@ -704,6 +758,8 @@ export const StudentApplicationWorkspace: React.FC<
           isCompact={isScrolledCompact}
           submissionState={submissionState}
           onSubmitClick={handleOpenPreSubmitReview}
+          onUpdateClick={revision.eligible ? handleUpdateApplication : undefined}
+          isUpdateDisabled={!revision.draft || revision.submitting || revisionUploads > 0}
           onViewSupplement={() => handleViewSupplementRequest()}
           onViewResult={onNavigateToResults}
         />
@@ -745,6 +801,17 @@ export const StudentApplicationWorkspace: React.FC<
           </div>
         ) : (
           <>
+            {revision.enabled && (revision.reason || revision.error || revision.pending || revision.draft || revisionUploads > 0) && (
+              <p role="status" className="rounded-[8px] border border-[#DCE7EE] bg-white px-3.5 py-2 text-[12.5px] text-[#466474]">
+                {revision.error || revision.reason || (
+                  revision.submitting
+                    ? 'Đang cập nhật hồ sơ…'
+                    : revisionUploads > 0
+                    ? 'Đang tải minh chứng…'
+                    : revision.pending ? 'Đang lưu thay đổi…' : 'Thay đổi đã lưu riêng. Bấm Cập nhật để gửi hồ sơ.'
+                )}
+              </p>
+            )}
             <StudentApplicationTopBanners
               application={application}
               submissionState={submissionState}
@@ -832,6 +899,12 @@ export const StudentApplicationWorkspace: React.FC<
                 setExpandedRowId((prev) => (prev === reqId ? null : reqId))
               }
               onUpdateDeclaration={(reqId, declarationId, updated) => {
+                if (isRevisionWorkspace) {
+                  setApplicationWithMutation((prev) =>
+                    applyUpdateDeclarationInlineMutation(prev, reqId, declarationId, updated)
+                  );
+                  return;
+                }
                 hasLocalMutationRef.current = true;
                 setApplication((prev) => {
                   const nextApp = applyUpdateDeclarationInlineMutation(
@@ -867,6 +940,10 @@ export const StudentApplicationWorkspace: React.FC<
                 });
               }}
               onAddDeclaration={(reqId, newDecl) => {
+                if (isRevisionWorkspace) {
+                  setApplicationWithMutation((prev) => applyAddDeclarationInlineMutation(prev, reqId, newDecl));
+                  return;
+                }
                 hasLocalMutationRef.current = true;
                 setApplication((prev) => {
                   const nextApp = applyAddDeclarationInlineMutation(
@@ -969,6 +1046,7 @@ export const StudentApplicationWorkspace: React.FC<
         }}
         onDismissReviewPaused={() => setIsReviewPaused(false)}
         addEditModalState={addEditModalState}
+        uploadForRevision={uploadForRevision}
         onCloseAddEditModal={() =>
           setAddEditModalState((prev) => ({ ...prev, isOpen: false }))
         }
@@ -978,7 +1056,7 @@ export const StudentApplicationWorkspace: React.FC<
           evidenceFiles,
           existingDeclId
         ) => {
-          hasLocalMutationRef.current = true;
+          if (!isRevisionWorkspace) hasLocalMutationRef.current = true;
           handleSaveDeclarationFromModal(
             reqId,
             declData,

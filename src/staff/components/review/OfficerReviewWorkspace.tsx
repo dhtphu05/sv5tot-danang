@@ -11,7 +11,7 @@
  * - Normal scoped supplementation without ResolutionCase creation or detours
  */
 
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { isIndividualAtCityForReview } from '../../individualCityEligibility';
 import { CRITERIA, CRITERIA_LIST, CriterionDefinition } from '../../../tokens';
 import {
@@ -80,6 +80,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { isBackendMode } from '../../../shared/config/executionMode';
+import { BackendApiError } from '../../../shared/api/httpClient';
 import { OfficerReviewAiQuietSection } from '../../../widgets/officer-review/OfficerReviewAiQuietSection';
 import {
   evaluateDeclarationQuickInsight,
@@ -97,6 +98,7 @@ export interface OfficerReviewWorkspaceProps {
   onBackToQueue: () => void;
   reviewStage?: ReviewStage;
   schoolReviewUnitName?: string;
+  onReloadSubmittedVersion?: () => Promise<void>;
   onMutateWorkspaceState: (
     updater: (
       prevWorkspace: ApplicationReviewWorkspaceState,
@@ -122,7 +124,7 @@ export interface OfficerReviewWorkspaceProps {
         deadline: string;
       };
     }
-  ) => void;
+  ) => void | Promise<void>;
 }
 
 export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
@@ -134,6 +136,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
   onBackToQueue,
   reviewStage,
   schoolReviewUnitName,
+  onReloadSubmittedVersion,
   onMutateWorkspaceState,
 }) => {
   const isSchoolUser =
@@ -161,7 +164,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
       ?.studentApplication?.otherAchievements;
     const resolvedOtherAchievements =
       Array.isArray(studentApp.otherAchievements) &&
-      studentApp.otherAchievements.length > 0
+      (studentApp.submittedRevision || studentApp.otherAchievements.length > 0)
         ? studentApp.otherAchievements
         : Array.isArray(recordOtherAchievements) &&
           recordOtherAchievements.length > 0
@@ -182,6 +185,8 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
 
   const [activeCriterionId, setActiveCriterionId] =
     useState<CriterionDefinition['id']>('volunteer');
+  const [submittedVersionStale, setSubmittedVersionStale] = useState(false);
+  const mutationInProgress = useRef(false);
   const [selectedScope, setSelectedScope] = useState<SelectedReviewScope>({
     criterionId: 'volunteer',
     requirementId: 'volunteer-activities',
@@ -354,7 +359,8 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
           !isCityPublished)
   );
 
-  const effectiveCanMutate = !awaitingCityTransfer && (accessCheck.canMutate || canReopenCompletedReview);
+  const effectiveCanMutate = !submittedVersionStale && !awaitingCityTransfer &&
+    (accessCheck.canMutate || canReopenCompletedReview);
   const effectiveIsReadOnly = Boolean(
     awaitingCityTransfer || (accessCheck.isReadOnly && !canReopenCompletedReview)
   );
@@ -523,6 +529,36 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     []
   );
 
+  const saveReviewMutation = useCallback(async (
+    updater: Parameters<OfficerReviewWorkspaceProps['onMutateWorkspaceState']>[0]
+  ) => {
+    if (mutationInProgress.current || submittedVersionStale) return false;
+    mutationInProgress.current = true;
+    try {
+      await onMutateWorkspaceState(updater);
+      return true;
+    } catch (error) {
+      if (error instanceof BackendApiError && error.code === 'APPLICATION_REVISION_CONFLICT') {
+        setSubmittedVersionStale(true);
+      } else {
+        showToast(error instanceof Error ? error.message : 'Không thể lưu thao tác xét duyệt.');
+      }
+      return false;
+    } finally {
+      mutationInProgress.current = false;
+    }
+  }, [onMutateWorkspaceState, showToast, submittedVersionStale]);
+
+  const reloadSubmittedVersion = async () => {
+    try {
+      if (!onReloadSubmittedVersion) return;
+      await onReloadSubmittedVersion();
+      setSubmittedVersionStale(false);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Không thể tải phiên bản hồ sơ mới nhất.');
+    }
+  };
+
   const {
     handleStartReview,
     handleUpdateScopeStatus,
@@ -547,7 +583,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     isSchoolStage,
     schoolReviewUnitName,
     isCompletionAllowed: completionCheck.allowed,
-    onMutateWorkspaceState,
+    onMutateWorkspaceState: saveReviewMutation,
     showToast,
   });
 
@@ -578,8 +614,8 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
           <strong>Chờ Trường chuyển giao</strong> · Hồ sơ đang ở chế độ chỉ xem.
         </div>
       ) : <OfficerReviewTopBanners
-        isSimulatedStaleState={false}
-        onReloadStaleState={() => {}}
+        isSimulatedStaleState={submittedVersionStale}
+        onReloadStaleState={reloadSubmittedVersion}
         isSchoolStage={isSchoolStage}
         applicationRecord={applicationRecord}
         onOpenSchoolHistory={() => setIsSchoolHistoryOpen(true)}
@@ -608,7 +644,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
           setIsCompactInspectorOpen((prev) => !prev)
         }
         hasStartedReview={workspaceState.hasStartedReview}
-        onStartReview={handleStartReview}
+        onStartReview={effectiveCanMutate ? handleStartReview : undefined}
         reviewStage={effectiveStage}
         schoolReviewUnitName={schoolReviewUnitName}
         isReadOnly={effectiveIsReadOnly}
@@ -1172,7 +1208,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
             });
           }}
           hasStartedReview={workspaceState.hasStartedReview}
-          onStartReview={awaitingCityTransfer ? undefined : handleStartReview}
+          onStartReview={effectiveCanMutate ? handleStartReview : undefined}
           reviewStage={effectiveStage}
         />
       )}

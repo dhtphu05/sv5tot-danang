@@ -207,6 +207,7 @@ export interface StaffCommitteeSummary {
  */
 export interface StaffApplicationRecord {
   applicationId: string;
+  submittedRevision?: number;
   student: {
     fullName: string;
     studentCode: string;

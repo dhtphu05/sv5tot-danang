@@ -859,6 +859,50 @@ export function useStaffWorkflowCoordination({
     }
   }, [updateBrowserUrl, setViewMode, setIsDemoActive]);
 
+  const handleReloadOfficerWorkspace = useCallback(async (applicationId: string) => {
+    const actorId = getApiActorContext()?.userId;
+    const { data } = await apiRequest<{
+      data: {
+        record: StaffApplicationRecord | null;
+        workspace: ApplicationReviewWorkspaceState | null;
+        studentApplication: StudentApplicationData | null;
+      };
+    }>(`/api/v2/portal/individual/applications/${encodeURIComponent(applicationId)}/review-workspace`);
+    if (getApiActorContext()?.userId !== actorId) {
+      throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng mở lại hồ sơ.');
+    }
+    if (!data?.record || !data.studentApplication) {
+      throw new Error('Không thể tải phiên bản hồ sơ SV5T hiện tại.');
+    }
+    const record = { ...data.record, criteriaReview: normalizeCriteriaReviewArray(data.record.criteriaReview) };
+    const studentApplication = {
+      ...data.studentApplication,
+      criteria: buildCriteriaFromDefinitions(data.studentApplication.criteria),
+    };
+    const workspace = data.workspace
+      ? sanitizeBackendWorkspace(applicationId, data.workspace, record.currentReviewStage)
+      : {
+          ...buildFallbackBundleForStaffRecord(record).workspaceState,
+          reviewStage: 'SCHOOL' as const,
+          reviewUnitId: record.schoolReviewUnitId,
+        };
+    setStaffApplications((prev) => {
+      const next = prev.map((item) => item.applicationId === applicationId ? record : item);
+      savePersistedStaffApplications(next);
+      return next;
+    });
+    setOfficerStudentAppMap((prev) => {
+      const next = { ...prev, [applicationId]: studentApplication };
+      savePersistedOfficerStudentApps(next);
+      return next;
+    });
+    setOfficerWorkspaceMap((prev) => {
+      const next = { ...prev, [applicationId]: workspace };
+      savePersistedOfficerWorkspaces(next);
+      return next;
+    });
+  }, []);
+
   const handleOpenStaffApplicationReview = useCallback(
     (applicationId: string) => {
       setSelectedStaffAppId(applicationId);
@@ -919,7 +963,9 @@ export function useStaffWorkflowCoordination({
           });
         }
       }
-      if (isBackendMode()) {
+      if (isBackendMode() && staffUser.primaryRole === 'SCHOOL_OFFICER') {
+        void handleReloadOfficerWorkspace(applicationId).catch(() => {});
+      } else if (isBackendMode()) {
         resolveDomainServices()
           .individual.getStudentApplication(applicationId)
           .then((studentApp) => {
@@ -960,13 +1006,13 @@ export function useStaffWorkflowCoordination({
         window.scrollTo({ top: 0, behavior: 'instant' });
       }
     },
-    [staffApplications, officerWorkspaceMap, staffUser, updateBrowserUrl]
+    [staffApplications, officerWorkspaceMap, staffUser, updateBrowserUrl, handleReloadOfficerWorkspace]
   );
 
   const handleMutateOfficerWorkspace = useCallback<
     React.ComponentProps<typeof OfficerReviewWorkspace>['onMutateWorkspaceState']
   >(
-    (updater) => {
+    async (updater) => {
       const targetRecord =
         staffApplications.find((a) => a.applicationId === selectedStaffAppId) ||
         staffApplications[0];
@@ -987,6 +1033,7 @@ export function useStaffWorkflowCoordination({
         fallbackBundle.studentApp?.otherAchievements;
       const currentStudentApp =
         rawCurrentStudentApp &&
+        !rawCurrentStudentApp.submittedRevision &&
         (!Array.isArray(rawCurrentStudentApp.otherAchievements) ||
           rawCurrentStudentApp.otherAchievements.length === 0) &&
         Array.isArray(fallbackOtherAchievements) &&
@@ -1008,27 +1055,6 @@ export function useStaffWorkflowCoordination({
                 : currentStudentApp?.otherAchievements || [],
           }
         : undefined;
-
-      setOfficerWorkspaceMap((prev) => {
-        const next = {
-          ...prev,
-          [appId]: result.nextWorkspace,
-        };
-        savePersistedOfficerWorkspaces(next);
-        return next;
-      });
-
-      if (effectiveNextStudentApp) {
-        setOfficerStudentAppMap((prev) => {
-          const next = {
-            ...prev,
-            [appId]: effectiveNextStudentApp,
-          };
-          savePersistedOfficerStudentApps(next);
-          return next;
-        });
-        setSharedApplication?.(effectiveNextStudentApp);
-      }
 
       const completedCount = Object.values(
         result.nextWorkspace.criterionCompletedMap || {}
@@ -1053,6 +1079,75 @@ export function useStaffWorkflowCoordination({
             ? 'under_review'
             : targetRecord?.schoolPreliminaryStatus
           : targetRecord?.schoolPreliminaryStatus);
+
+      if (isBackendMode()) {
+        const currentActor = getApiActorContext();
+        const targetStaffToken = (staffUser as any).token ||
+          currentActor?.token ||
+          `staff-token-${staffUser.id || (staffUser.primaryRole === 'SCHOOL_OFFICER' ? 'staff-sch-udn' : 'staff-off-nam')}`;
+        const staffActor = {
+          userId: staffUser.id || (staffUser.primaryRole === 'SCHOOL_OFFICER' ? 'staff-sch-udn' : 'staff-off-nam'),
+          userName: staffUser.fullName,
+          userEmail: staffUser.email,
+          role: staffUser.primaryRole,
+          unitId: staffUser.schoolReviewUnitId,
+          token: targetStaffToken,
+        };
+        const saveReview = apiRequest<{
+          success: boolean;
+          data: StaffApplicationRecord & { workspaceState?: ApplicationReviewWorkspaceState };
+        }>(
+          `/api/v2/portal/individual/applications/${encodeURIComponent(appId)}/review-workspace`,
+          {
+            method: 'PUT',
+            body: {
+              expectedSubmittedRevision: currentStudentApp.submittedRevision ?? 1,
+              workspaceState: result.nextWorkspace,
+              workflowStatus: result.nextStaffStatus,
+              schoolPreliminaryStatus: nextSchoolStatus,
+              assignmentStatus: result.nextAssignmentStatus,
+              latestOperationalNote: result.nextOperationalNote,
+              studentSupplementCreated: result.studentSupplementCreated,
+              studentApplication: effectiveNextStudentApp,
+            },
+            actor: staffActor,
+          }
+        );
+        if (staffUser.primaryRole === 'SCHOOL_OFFICER') {
+          const saved = await saveReview;
+          if (getApiActorContext()?.userId !== currentActor?.userId) {
+            throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng mở lại hồ sơ.');
+          }
+          const startsReview = !currentWorkspace.hasStartedReview && result.nextWorkspace.hasStartedReview;
+          if (!saved.success || saved.data?.applicationId !== appId ||
+              (startsReview && !saved.data.workspaceState?.hasStartedReview)) {
+            throw new Error('Máy chủ chưa xác nhận thao tác xét duyệt.');
+          }
+        } else {
+          void saveReview.catch(() => {});
+        }
+      }
+
+      setOfficerWorkspaceMap((prev) => {
+        const next = {
+          ...prev,
+          [appId]: result.nextWorkspace,
+        };
+        savePersistedOfficerWorkspaces(next);
+        return next;
+      });
+
+      if (effectiveNextStudentApp) {
+        setOfficerStudentAppMap((prev) => {
+          const next = {
+            ...prev,
+            [appId]: effectiveNextStudentApp,
+          };
+          savePersistedOfficerStudentApps(next);
+          return next;
+        });
+        setSharedApplication?.(effectiveNextStudentApp);
+      }
 
       setStaffApplications((prev) => {
         const nextApps = prev.map((app): StaffApplicationRecord => {
@@ -1220,41 +1315,6 @@ export function useStaffWorkflowCoordination({
         savePersistedStaffApplications(nextApps);
         return nextApps;
       });
-
-      if (isBackendMode()) {
-        const currentActor = getApiActorContext();
-        const targetStaffToken =
-          (staffUser as any).token ||
-          currentActor?.token ||
-          `staff-token-${staffUser.id || (staffUser.primaryRole === 'SCHOOL_OFFICER' ? 'staff-sch-udn' : 'staff-off-nam')}`;
-        const staffActor = {
-          userId: staffUser.id || (staffUser.primaryRole === 'SCHOOL_OFFICER' ? 'staff-sch-udn' : 'staff-off-nam'),
-          userName: staffUser.fullName,
-          userEmail: staffUser.email,
-          role: staffUser.primaryRole,
-          unitId: staffUser.schoolReviewUnitId,
-          token: targetStaffToken,
-        };
-
-        apiRequest(
-          `/api/v2/portal/individual/applications/${encodeURIComponent(
-            appId
-          )}/review-workspace`,
-          {
-            method: 'PUT',
-            body: {
-              workspaceState: result.nextWorkspace,
-              workflowStatus: result.nextStaffStatus,
-              schoolPreliminaryStatus: nextSchoolStatus,
-              assignmentStatus: result.nextAssignmentStatus,
-              latestOperationalNote: result.nextOperationalNote,
-              studentSupplementCreated: result.studentSupplementCreated,
-              studentApplication: effectiveNextStudentApp,
-            },
-            actor: staffActor,
-          }
-        ).catch(() => {});
-      }
 
       if (!isBackendMode()) {
         const hasWaitingSupp = result.nextWorkspace.supplementRequests.some(
@@ -1604,6 +1664,7 @@ export function useStaffWorkflowCoordination({
         resolveDomainServices()
           .schoolReview.completeSchoolPreliminaryReview({
             applicationId,
+            expectedSubmittedRevision: staffApplications.find((app) => app.applicationId === applicationId)?.submittedRevision ?? 1,
             recommendation:
               recommendation === 'not_recommended'
                 ? 'not_recommended'
@@ -1634,7 +1695,7 @@ export function useStaffWorkflowCoordination({
         return nextApps;
       });
     },
-    [staffUser]
+    [staffUser, staffApplications]
   );
 
   const handleForwardToCity = useCallback(
@@ -1645,6 +1706,7 @@ export function useStaffWorkflowCoordination({
           services.schoolReview
             .forwardSchoolApplicationToCity({
               applicationId: appId,
+              expectedSubmittedRevision: staffApplications.find((app) => app.applicationId === appId)?.submittedRevision ?? 1,
               actor: {
                 id: staffUser.id,
                 name: staffUser.fullName,
@@ -1687,7 +1749,7 @@ export function useStaffWorkflowCoordination({
         setAppSubmissionState('under_review');
       }
     },
-    [staffUser, setAppSubmissionState]
+    [staffUser, setAppSubmissionState, staffApplications]
   );
 
   return {
@@ -1714,6 +1776,7 @@ export function useStaffWorkflowCoordination({
     handleOpenSchoolQueue,
     handleOpenOfficerQueue,
     handleOpenStaffApplicationReview,
+    handleReloadOfficerWorkspace,
     handleMutateOfficerWorkspace,
     handleAssignOfficerInStaff,
     handleApplyCommitteeScenario,

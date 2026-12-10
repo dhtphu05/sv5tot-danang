@@ -8,6 +8,14 @@
 
 import { type Router, type Request, type Response } from 'express';
 import {
+  protectIndividualSchoolReview,
+  refreshIndividualSubmittedRevision,
+  refreshIndividualSubmittedRevisions,
+} from '../applicationRevisions/individualRevisionProtection';
+import { isProtectedIndividualSnapshot } from '../applicationRevisions/individualRevisionStatus';
+import { portalProgramHandler } from './programSchoolReview.store';
+import { ApiError } from '../../shared/errors/apiError';
+import {
   SCHOOL_UNIT_MAP,
   STAFF_SEED_ACCOUNTS,
   createDefaultCriteriaReviewList,
@@ -104,6 +112,17 @@ function assertSchoolOfficerUnitAndMutable(
   return true;
 }
 
+function requestedOnPortalReview(workflow: unknown, preliminary: unknown): boolean {
+  return ['under_review', 'supplement_requested', 'supplement_returned', 'needs_recheck', 'review_completed'].includes(String(workflow)) ||
+    ['under_review', 'in_review', 'school_reviewing', 'supplement_requested', 'preliminary_completed',
+      'recommended_forwarding', 'not_recommended'].includes(String(preliminary));
+}
+
+function isPendingPortalSchoolReview(record: Record<string, any>): boolean {
+  return record.currentReviewStage === 'SCHOOL' &&
+    ['pending_intake', 'school_pending'].includes(record.schoolPreliminaryStatus);
+}
+
 function cityOfficerReadOnlyFields(role: string, record: Record<string, any>) {
   return role === 'CITY_OFFICER' && !isIndividualPortalDossierAtCity(record)
     ? { cityReviewReadOnly: true }
@@ -111,7 +130,8 @@ function cityOfficerReadOnlyFields(role: string, record: Record<string, any>) {
 }
 
 export function registerIndividualReviewPortalRoutes(router: Router): void {
-  router.get('/individual/applications', (req: Request, res: Response): void => {
+  router.get('/individual/applications', portalProgramHandler(async (req, res) => {
+    await refreshIndividualSubmittedRevisions();
     ensureAllSubmittedApplicationsHaveStaffRecords();
     const actor = resolveSessionActor(req);
     if (actor.role === 'CITY_OFFICER') res.set('Cache-Control', 'private, no-store');
@@ -140,9 +160,10 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       count: enriched.length,
       data: enriched,
     });
-  });
+  }));
 
-  router.get('/individual/applications/:id', (req: Request, res: Response): void => {
+  router.get('/individual/applications/:id', portalProgramHandler(async (req, res) => {
+    await refreshIndividualSubmittedRevision(req.params.id);
     ensureAllSubmittedApplicationsHaveStaffRecords();
     const actor = resolveSessionActor(req);
     if (actor.role === 'CITY_OFFICER') res.set('Cache-Control', 'private, no-store');
@@ -184,9 +205,10 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         studentApplication,
       },
     });
-  });
+  }));
 
-  router.get('/school-review/applications', (req: Request, res: Response): void => {
+  router.get('/school-review/applications', portalProgramHandler(async (req, res) => {
+    await refreshIndividualSubmittedRevisions();
     ensureAllSubmittedApplicationsHaveStaffRecords();
     const actor = resolveSessionActor(req);
     if (actor.role === 'CITY_OFFICER') res.set('Cache-Control', 'private, no-store');
@@ -216,13 +238,14 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         studentApplication: portalState.studentApplications[r.applicationId] || undefined,
       }));
     res.status(200).json({ success: true, count: list.length, data: list });
-  });
+  }));
 
   router.post(
     '/school-review/applications/:id/criteria',
     requireAllowedRoles('SCHOOL_OFFICER', 'ADMIN'),
-    (req: Request, res: Response): void => {
+    portalProgramHandler(async (req, res) => {
       const { id } = req.params;
+      await refreshIndividualSubmittedRevision(id);
       const { criterionId, status, note } = (req.body || {}) as {
         criterionId?: string;
         status?: string;
@@ -236,6 +259,17 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
 
       const current = portalState.individualStaffRecords[idx];
       if (!assertSchoolOfficerUnitAndMutable(req, res, current)) return;
+      const validJudgment = typeof criterionId === 'string' && typeof status === 'string' &&
+        ['reviewing', 'reviewed', 'needs_supplement', 'needs_discussion'].includes(status) &&
+        (current.criteriaReview ?? []).some((item: Record<string, any>) => item.criterionId === criterionId);
+      if (isProtectedIndividualSnapshot(portalState.studentApplications[id]) && !validJudgment) {
+        throw ApiError.badRequest('Tiêu chí hoặc kết quả sơ tuyển không hợp lệ.', 'INVALID_SCHOOL_JUDGMENT');
+      }
+      const actor = resolveSessionActor(req);
+      await protectIndividualSchoolReview(
+        id, { ...actor, unitId: normalizeUnitId(actor.unitId) },
+        req.body?.expectedSubmittedRevision, validJudgment
+      );
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const nextCriteria = (current.criteriaReview || []).map((c: Record<string, any>) =>
         c.criterionId === criterionId
@@ -252,7 +286,6 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       portalState.individualStaffRecords[idx] = updated;
       savePortalStateToDisk();
 
-      const actor = resolveSessionActor(req);
       appendPortalAuditLog({
         track: 'INDIVIDUAL',
         applicationId: id,
@@ -264,10 +297,11 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       });
 
       res.status(200).json({ success: true, data: updated });
-    }
+    })
   );
 
-  router.get('/individual/applications/:id/review-workspace', (req: Request, res: Response): void => {
+  router.get('/individual/applications/:id/review-workspace', portalProgramHandler(async (req, res) => {
+    await refreshIndividualSubmittedRevision(req.params.id);
     const { id } = req.params;
     const { role } = resolveSessionActor(req);
     if (role === 'CITY_OFFICER') res.set('Cache-Control', 'private, no-store');
@@ -288,13 +322,25 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         record: record ? { ...record, ...cityOfficerReadOnlyFields(role, record) } : null,
       },
     });
-  });
+  }));
 
   router.put(
     '/individual/applications/:id/review-workspace',
     requireAllowedRoles('SCHOOL_OFFICER', 'CITY_OFFICER', 'CITY_MANAGER', 'ADMIN'),
-    (req: Request, res: Response): void => {
+    portalProgramHandler(async (req, res) => {
       const { id } = req.params;
+      await refreshIndividualSubmittedRevision(id);
+      const workspaceReview = req.body?.workspaceState ?? req.body?.workspace;
+      const beginsReview = requestedOnPortalReview(req.body?.workflowStatus, req.body?.schoolPreliminaryStatus) ||
+        Boolean(
+          (typeof req.body?.studentSupplementCreated?.id === 'string' && req.body.studentSupplementCreated.id) ||
+          workspaceReview?.hasStartedReview === true ||
+          Object.values(workspaceReview?.criterionCompletedMap ?? {}).some((done) => done === true) ||
+          Object.values(workspaceReview?.criterionConclusions ?? {}).some(Boolean) ||
+          Object.keys(workspaceReview?.scopeRecords ?? {}).length ||
+          Object.keys(workspaceReview?.evidenceRecords ?? {}).length
+        );
+
       const {
         workspaceState: rawWorkspaceState,
         workspace,
@@ -326,6 +372,25 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         });
         return;
       }
+      const protectedSnapshot = isProtectedIndividualSnapshot(portalState.studentApplications[id]);
+      if (protectedSnapshot) {
+        if (
+          (requestedWorkflowStatus !== undefined && !SCHOOL_WORKSPACE_STATUSES.has(requestedWorkflowStatus) && !isAtCity) ||
+          (schoolPreliminaryStatus !== undefined && !SCHOOL_PRELIMINARY_SAVE_STATUSES.has(schoolPreliminaryStatus) && !isAtCity) ||
+          (workspaceReview != null && (typeof workspaceReview !== 'object' || Array.isArray(workspaceReview))) ||
+          (studentSupplementCreated != null && (typeof studentSupplementCreated.id !== 'string' || !studentSupplementCreated.id.trim()))
+        ) {
+          throw ApiError.badRequest('Dữ liệu sơ tuyển không hợp lệ.', 'INVALID_SCHOOL_WORKSPACE');
+        }
+      }
+      await protectIndividualSchoolReview(
+        id, { ...actor, unitId: normalizeUnitId(actor.unitId) },
+        req.body?.expectedSubmittedRevision, beginsReview
+      );
+      if (protectedSnapshot && isPendingPortalSchoolReview(current) && !beginsReview) {
+        res.status(200).json({ success: true, data: current });
+        return;
+      }
       const incomingWorkspace = rawWorkspaceState || workspace;
       const workspaceState = incomingWorkspace && !isAtCity
         ? { ...incomingWorkspace, reviewStage: 'SCHOOL' }
@@ -337,7 +402,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         ? schoolPreliminaryStatus
         : undefined;
 
-      if (studentApplication && typeof studentApplication === 'object') {
+      if (studentApplication && typeof studentApplication === 'object' && !protectedSnapshot) {
         const existingStuApp = portalState.studentApplications[id] || {};
         const preservedOtherAchievements =
           Array.isArray(studentApplication.otherAchievements) &&
@@ -668,14 +733,15 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       });
 
       res.status(200).json({ success: true, data: updated });
-    }
+    })
   );
 
   router.post(
     '/school-review/applications/:id/complete',
     requireAllowedRoles('SCHOOL_OFFICER', 'ADMIN'),
-    (req: Request, res: Response): void => {
+    portalProgramHandler(async (req, res) => {
       const { id } = req.params;
+      await refreshIndividualSubmittedRevision(id);
       const { recommendation, summaryNote } = (req.body || {}) as {
         recommendation?: string;
         summaryNote?: string;
@@ -689,6 +755,17 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       const actor = resolveSessionActor(req);
       const current = portalState.individualStaffRecords[idx];
       if (!assertSchoolOfficerUnitAndMutable(req, res, current)) return;
+      if (isProtectedIndividualSnapshot(portalState.studentApplications[id]) &&
+          ((recommendation !== undefined && !['recommended', 'not_recommended', 'pending'].includes(recommendation)) ||
+            (summaryNote !== undefined && typeof summaryNote !== 'string') ||
+            (current.reviewedCriteriaCount ?? 0) < 5 ||
+            current.supplementSummary?.activeStatus === 'waiting_student')) {
+        throw ApiError.conflict('Cần hoàn tất sơ tuyển trước khi lưu kết luận.', 'SCHOOL_REVIEW_INCOMPLETE');
+      }
+      await protectIndividualSchoolReview(
+        id, { ...actor, unitId: normalizeUnitId(actor.unitId) },
+        req.body?.expectedSubmittedRevision, true
+      );
       const nextRec =
         recommendation === 'not_recommended'
           ? 'not_recommended'
@@ -775,14 +852,15 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       });
 
       res.status(200).json({ success: true, data: updated });
-    }
+    })
   );
 
   router.post(
     '/school-review/applications/:id/forward',
     requireAllowedRoles('SCHOOL_OFFICER', 'ADMIN'),
-    (req: Request, res: Response): void => {
+    portalProgramHandler(async (req, res) => {
       const { id } = req.params;
+      await refreshIndividualSubmittedRevision(id);
       const idx = portalState.individualStaffRecords.findIndex((r) => r.applicationId === id);
       if (idx === -1) {
         res.status(404).json({ success: false, error: `Không tìm thấy hồ sơ ${id}` });
@@ -792,6 +870,15 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       const actor = resolveSessionActor(req);
       const current = portalState.individualStaffRecords[idx];
       if (!assertSchoolOfficerUnitAndMutable(req, res, current)) return;
+      if (isProtectedIndividualSnapshot(portalState.studentApplications[id]) &&
+          (current.schoolRecommendation !== 'recommended' ||
+            current.supplementSummary?.activeStatus === 'waiting_student')) {
+        throw ApiError.conflict('Hồ sơ chưa đủ điều kiện chuyển lên Thành phố.', 'SCHOOL_REVIEW_INCOMPLETE');
+      }
+      await protectIndividualSchoolReview(
+        id, { ...actor, unitId: normalizeUnitId(actor.unitId) },
+        req.body?.expectedSubmittedRevision, true
+      );
       const now = new Date().toISOString();
 
       if (portalState.studentApplications[id]) {
@@ -858,7 +945,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         message: 'Đã xác nhận và chuyển hồ sơ lên Hội Sinh viên Việt Nam TP. Đà Nẵng.',
         data: updated,
       });
-    }
+    })
   );
 
   router.post(

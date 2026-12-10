@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { Router, Request, Response } from 'express';
+import { dbManager } from '../../shared/database/prismaClient';
 import { MAX_EVIDENCE_SIZE_BYTES, r2StorageClient } from '../../shared/storage/r2StorageClient';
 import {
   ALLOWED_EXTENSIONS,
@@ -32,6 +33,8 @@ import { extractEvidenceWithOpenAI } from '../copilot/openaiOcr.service';
 import { ApiError } from '../../shared/errors/apiError';
 import { getUdnMemberInstitution, normalizeInstitutionId } from '../institutions/udnMemberInstitutions';
 import { canCityOfficerReadIndividualApplication } from './domainPortal.individual.sync';
+import { isRevisionEvidenceId, isRevisionEvidenceRetained } from '../applicationRevisions/revisionEvidence';
+import { readRevisionEvidenceForViewer, registerRevisionEvidenceRoutes } from '../applicationRevisions/revisionEvidence.routes';
 import {
   assertProgramOwner,
   canEditProgramDeclarations,
@@ -701,6 +704,8 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
   // =========================================================================
   // 4. EVIDENCE UPLOAD / RETRIEVAL & AUDIT LOGS
   // =========================================================================
+  registerRevisionEvidenceRoutes(router, EXT_TO_MIME);
+
   router.post('/evidence/upload', portalProgramHandler(async (req, res) => {
     const {
       id: clientEvidenceId,
@@ -788,6 +793,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       clientEvidenceId && typeof clientEvidenceId === 'string' && clientEvidenceId.trim()
         ? clientEvidenceId.trim()
         : `ev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    if (isRevisionEvidenceId(evidenceId)) throw ApiError.conflict('Mã minh chứng dành cho bản chỉnh sửa.');
 
     const normalizedTrack = program?.track === 'white-bird' ? 'WHITE_BIRD' : program ? 'COLLECTIVE' : 'INDIVIDUAL';
     const priorEvidence = portalState.evidenceIndex.get(evidenceId)
@@ -797,6 +803,12 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       priorEvidence.requirementOrCriterionId.toLowerCase() !== requirementOrCriterionId.toLowerCase()
     )) {
       throw ApiError.conflict('Mã minh chứng đã được liên kết với hồ sơ hoặc tiêu chuẩn khác.');
+    }
+    if (priorEvidence && isNeonDbSyncEnabled() && await isRevisionEvidenceRetained(
+      await dbManager.getClient(),
+      priorEvidence.remoteEvidenceId ? [priorEvidence.id, priorEvidence.remoteEvidenceId] : [priorEvidence.id]
+    )) {
+      throw ApiError.conflict('Minh chứng đã được lưu trong một phiên bản hồ sơ và không thể thay thế.');
     }
     let resolvedR2ObjectKey =
       typeof clientR2ObjectKey === 'string' && clientR2ObjectKey.trim()
@@ -954,8 +966,11 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
 
   router.get('/evidence/:id', portalProgramHandler(async (req, res) => {
     const targetId = req.params.id;
-    let record = portalState.evidenceIndex.get(targetId);
-    if (!record) {
+    const revisionId = isRevisionEvidenceId(targetId);
+    let record = revisionId
+      ? await readRevisionEvidenceForViewer(targetId, requireProgramActor(req))
+      : portalState.evidenceIndex.get(targetId);
+    if (!record && !revisionId) {
       for (const item of portalState.evidenceIndex.values()) {
         if (item.name === targetId || item.remoteEvidenceId === targetId) {
           record = item;
@@ -963,14 +978,14 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         }
       }
     }
-    if (!record || (!record.r2ObjectKey && !record.base64Content)) {
+    if (!revisionId && (!record || (!record.r2ObjectKey && !record.base64Content))) {
       const hydrated = await hydrateEvidenceRecordFromNeonDb(record?.id || targetId);
       if (hydrated) {
         record = hydrated;
       }
     }
     // Fallback to authoritative EvidenceObject table in Neon PostgreSQL (for direct 3-step R2 uploads & portrait photos)
-    if ((!record || (!record.r2ObjectKey && record.remoteEvidenceId)) && isNeonDbSyncEnabled()) {
+    if (!revisionId && (!record || (!record.r2ObjectKey && record.remoteEvidenceId)) && isNeonDbSyncEnabled()) {
       try {
         const { dbManager } = await import('../../shared/database/prismaClient');
         const prisma = await dbManager.getClient();
@@ -1010,6 +1025,11 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         // Ignore DB lookup fallback errors
       }
     }
+
+    // Filename or object-key fallback must apply the same authorization as an exact revision ID.
+    if (!revisionId && record && isRevisionEvidenceId(record.id)) {
+      record = await readRevisionEvidenceForViewer(record.id, requireProgramActor(req));
+    }
     if (!record) {
       res.status(404).json({
         success: false,
@@ -1019,7 +1039,8 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       return;
     }
 
-    await assertProgramEvidenceAccess(req, record);
+    const scoped = isRevisionEvidenceId(record.id);
+    if (!scoped) await assertProgramEvidenceAccess(req, record);
     res.set('Cache-Control', 'private, no-store');
     const fetchDest = String(req.headers['sec-fetch-dest'] || '').toLowerCase();
     const isDirectMediaNavigation =
@@ -1030,7 +1051,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       fetchDest === 'embed' ||
       fetchDest === 'object';
 
-    if (record.r2ObjectKey && r2StorageClient.isConfigured() && isNeonDbSyncEnabled()) {
+    if (record.r2ObjectKey && r2StorageClient.isConfigured() && (scoped || isNeonDbSyncEnabled())) {
       try {
         const presignedGet = await r2StorageClient.createPresignedGetUrl({
           objectKey: record.r2ObjectKey,
@@ -1061,7 +1082,9 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         : record.base64Content;
       const buf = Buffer.from(cleanBase64, 'base64');
       res.setHeader('Content-Type', EXT_TO_MIME[record.fileType] || 'application/pdf');
-      res.setHeader('Content-Disposition', `inline; filename="${record.name.replace(/["\\]/g, '_')}"`);
+      const fallbackName = record.name.replace(/[^\x20-\x7e]|["\\]/g, '_');
+      const name = encodeURIComponent(record.name).replace(/['()]/g, (char) => `%${char.charCodeAt(0).toString(16)}`);
+      res.setHeader('Content-Disposition', `inline; filename="${fallbackName}"; filename*=UTF-8''${name}`);
       res.status(200).send(buf);
       return;
     }
@@ -1071,12 +1094,24 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
 
   router.delete('/evidence/:id', portalProgramHandler(async (req, res) => {
     const { id } = req.params;
+    if (isRevisionEvidenceId(id)) {
+      // Revision files are removed only by editing links. History keeps the original file.
+      res.json({ success: true });
+      return;
+    }
     const existing = portalState.evidenceIndex.get(id) ?? await hydrateEvidenceRecordFromNeonDb(id);
     if (!existing) {
       res.json({ success: true });
       return;
     }
     await assertProgramEvidenceAccess(req, existing, true);
+    if (isRevisionEvidenceId(existing.id) || (isNeonDbSyncEnabled() && await isRevisionEvidenceRetained(
+      await dbManager.getClient(),
+      existing.remoteEvidenceId ? [existing.id, existing.remoteEvidenceId, id] : [existing.id, id]
+    ))) {
+      res.json({ success: true });
+      return;
+    }
     if (existing?.r2ObjectKey && r2StorageClient.isConfigured() && isNeonDbSyncEnabled()) {
       void r2StorageClient.deleteObject(existing.r2ObjectKey).catch(() => {});
     }

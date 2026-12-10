@@ -35,7 +35,7 @@ export interface OfficerReviewAuxiliaryModalsProps {
   isCompleteDialogOpen: boolean;
   simulateCompleteError: boolean;
   onCloseCompleteDialog: () => void;
-  onConfirmCompleteApplicationReview: () => boolean;
+  onConfirmCompleteApplicationReview: () => boolean | Promise<boolean>;
   // History Drawer
   isHistoryDrawerOpen: boolean;
   onCloseHistoryDrawer: () => void;

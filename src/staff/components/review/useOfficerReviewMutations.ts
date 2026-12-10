@@ -60,7 +60,7 @@ export interface UseOfficerReviewMutationsProps {
       prevWorkspace: ApplicationReviewWorkspaceState,
       prevStudentApp: StudentApplicationData
     ) => any
-  ) => void;
+  ) => Promise<boolean>;
   showToast: (msg: string) => void;
 }
 
@@ -78,9 +78,9 @@ export function useOfficerReviewMutations({
   onMutateWorkspaceState,
   showToast,
 }: UseOfficerReviewMutationsProps) {
-  const handleStartReview = useCallback(() => {
+  const handleStartReview = useCallback(async () => {
     if (!effectiveCanMutate) return;
-    onMutateWorkspaceState((prevWs, prevStudentApp) =>
+    const saved = await onMutateWorkspaceState((prevWs, prevStudentApp) =>
       buildStartReviewMutation(
         prevWs,
         prevStudentApp,
@@ -88,6 +88,7 @@ export function useOfficerReviewMutations({
         isSchoolStage
       )
     );
+    if (!saved) return;
     showToast(
       isSchoolStage
         ? 'Đã bắt đầu phiên xét sơ tuyển. Các thao tác đánh giá chuyên môn cấp Trường đã sẵn sàng.'
@@ -206,7 +207,7 @@ export function useOfficerReviewMutations({
   );
 
   const handleUpdateEvidenceStatus = useCallback(
-    (
+    async (
       evidenceId: string,
       nextStatus: StaffEvidenceReviewStatus,
       noteText?: string,
@@ -214,7 +215,7 @@ export function useOfficerReviewMutations({
       considerationReason?: string
     ) => {
       if (!effectiveCanMutate) return;
-      onMutateWorkspaceState((prevWs) =>
+      const saved = await onMutateWorkspaceState((prevWs) =>
         buildUpdateEvidenceStatusMutation(
           prevWs,
           evidenceId,
@@ -228,6 +229,7 @@ export function useOfficerReviewMutations({
           considerationReason
         )
       );
+      if (!saved) return;
       showToast('Đã lưu kết quả kiểm tra cho minh chứng này.');
     },
     [
@@ -298,9 +300,9 @@ export function useOfficerReviewMutations({
   );
 
   const handleSaveConsiderationReason = useCallback(
-    (scope: SelectedReviewScope, reasonText: string) => {
+    async (scope: SelectedReviewScope, reasonText: string) => {
       if (!effectiveCanMutate) return;
-      onMutateWorkspaceState((prevWs) =>
+      const saved = await onMutateWorkspaceState((prevWs) =>
         buildSaveConsiderationReasonMutation(
           prevWs,
           scope,
@@ -308,6 +310,7 @@ export function useOfficerReviewMutations({
           currentUser
         )
       );
+      if (!saved) return;
       showToast(
         'Đã ghi nhận nội dung Cần xem xét thêm để trình Quản lý / Hội đồng.'
       );
@@ -369,6 +372,7 @@ export function useOfficerReviewMutations({
           requiredAction: friendlyActions,
           allowedActions: payload.allowedActions || ['addEvidence'],
           deadlineAt: parsedDeadline,
+          expectedSubmittedRevision: studentApp.submittedRevision ?? 1,
         };
 
         try {
@@ -389,7 +393,7 @@ export function useOfficerReviewMutations({
         }
       }
 
-      onMutateWorkspaceState((prevWs) =>
+      const saved = await onMutateWorkspaceState((prevWs) =>
         buildSendSupplementMutation(
           prevWs,
           payload,
@@ -401,6 +405,7 @@ export function useOfficerReviewMutations({
           createdSupplementId
         )
       );
+      if (!saved) return false;
 
       showToast(
         'Đã gửi yêu cầu bổ sung và gửi email thông báo qua Resend đến sinh viên!'
@@ -421,11 +426,12 @@ export function useOfficerReviewMutations({
   );
 
   const handleContinueReviewAfterSupplement = useCallback(
-    (scope: SelectedReviewScope) => {
+    async (scope: SelectedReviewScope) => {
       if (!effectiveCanMutate) return;
-      onMutateWorkspaceState((prevWs) =>
+      const saved = await onMutateWorkspaceState((prevWs) =>
         buildContinueAfterSupplementMutation(prevWs, scope, currentUser)
       );
+      if (!saved) return;
       showToast(
         'Đã chuyển nội dung sang trạng thái Đang xét. Vui lòng kiểm tra và nhấn "Hoàn tất xét nội dung" khi hoàn tất.'
       );
@@ -434,21 +440,23 @@ export function useOfficerReviewMutations({
   );
 
   const handleCompleteCriterion = useCallback(
-    (critId: CriterionDefinition['id']) => {
+    async (critId: CriterionDefinition['id']) => {
       if (!effectiveCanMutate) return;
-      onMutateWorkspaceState((prevWs) =>
+      const saved = await onMutateWorkspaceState((prevWs) =>
         buildCompleteCriterionMutation(prevWs, critId, currentUser)
       );
+      if (!saved) return;
       showToast(`Đã đánh dấu hoàn tất kiểm tra Tiêu chí ${critId}.`);
     },
     [effectiveCanMutate, onMutateWorkspaceState, currentUser, showToast]
   );
 
-  const handleConfirmCompleteApplicationReview = useCallback((): boolean => {
+  const handleConfirmCompleteApplicationReview = useCallback(async (): Promise<boolean> => {
     if (!effectiveCanMutate || !isCompletionAllowed) return false;
-    onMutateWorkspaceState((prevWs) =>
+    const saved = await onMutateWorkspaceState((prevWs) =>
       buildCompleteApplicationMutation(prevWs, currentUser, isSchoolStage, studentApp)
     );
+    if (!saved) return false;
     showToast(
       isSchoolStage
         ? 'Đã hoàn tất xét sơ tuyển cấp Trường. Hồ sơ đã được cập nhật sang danh sách Chờ đề xuất chuyển cấp Thành phố.'
@@ -466,13 +474,13 @@ export function useOfficerReviewMutations({
   ]);
 
   const handleRecordCriterionConclusion = useCallback(
-    (
+    async (
       critId: CriterionDefinition['id'],
       conclusion: CriterionConclusionOutcome,
       reason?: string
     ) => {
       if (!effectiveCanMutate) return;
-      onMutateWorkspaceState((prevWs) =>
+      const saved = await onMutateWorkspaceState((prevWs) =>
         buildRecordCriterionConclusionMutation(
           prevWs,
           critId,
@@ -482,6 +490,7 @@ export function useOfficerReviewMutations({
           effectiveStage
         )
       );
+      if (!saved) return;
       showToast(
         conclusion === 'pass'
           ? `Đã ghi nhận kết luận: Đạt tiêu chí ${critId}.`
@@ -492,9 +501,9 @@ export function useOfficerReviewMutations({
   );
 
   const handleRevokeCriterionConclusion = useCallback(
-    (critId: CriterionDefinition['id']) => {
+    async (critId: CriterionDefinition['id']) => {
       if (!effectiveCanMutate) return;
-      onMutateWorkspaceState((prevWs) =>
+      const saved = await onMutateWorkspaceState((prevWs) =>
         buildRevokeCriterionConclusionMutation(
           prevWs,
           critId,
@@ -502,16 +511,18 @@ export function useOfficerReviewMutations({
           effectiveStage
         )
       );
+      if (!saved) return;
       showToast(`Đã hoàn tác kết luận tiêu chí. Bạn có thể xét lại tiêu chí này.`);
     },
     [effectiveCanMutate, onMutateWorkspaceState, currentUser, effectiveStage, showToast]
   );
 
-  const handleReopenApplicationReview = useCallback(() => {
+  const handleReopenApplicationReview = useCallback(async () => {
     if (!effectiveCanMutate) return;
-    onMutateWorkspaceState((prevWs) =>
+    const saved = await onMutateWorkspaceState((prevWs) =>
       buildReopenApplicationReviewMutation(prevWs, currentUser, isSchoolStage)
     );
+    if (!saved) return;
     showToast(
       isSchoolStage
         ? 'Đã hoàn tác chốt xét sơ tuyển. Bạn có thể chỉnh sửa lại đánh giá và kết luận tiêu chí.'

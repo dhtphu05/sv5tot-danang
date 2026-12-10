@@ -33,7 +33,7 @@ export const CollectiveResultsTab: React.FC<CollectiveResultsTabProps> = ({
           </h2>
         </div>
         <div className="text-[12px] text-[#607483] font-mono">
-          Mã hồ sơ: <span className="text-[#0B64A0] font-bold">{currentApp.id}</span>
+          Mã hồ sơ: <span className="text-[#0B64A0] font-bold">{currentApp.applicationCode || currentApp.id}</span>
         </div>
       </div>
 

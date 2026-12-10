@@ -102,6 +102,7 @@ export interface StudentPortalPageProps {
   handleConsumeDeepLink: () => void;
   handleApplicationChange: (nextApp: StudentApplicationData) => void;
   handleApplicationSubmitted: (submittedApp: StudentApplicationData) => void;
+  handleApplicationUpdated: (updatedApp: StudentApplicationData) => void;
   handleSupplementBusinessResolved: (
     updatedApp?: StudentApplicationData,
     explanationNote?: string,
@@ -183,6 +184,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
   handleConsumeDeepLink,
   handleApplicationChange,
   handleApplicationSubmitted,
+  handleApplicationUpdated,
   handleSupplementBusinessResolved,
   handleEvidenceBusinessResolved,
   isToolbarHidden,
@@ -337,6 +339,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
             onNavigateToResults={() => handleSidebarNavSelect('results')}
             onApplicationChange={handleApplicationChange}
             onApplicationSubmitted={handleApplicationSubmitted}
+            onApplicationUpdated={handleApplicationUpdated}
             onSupplementBusinessResolved={handleSupplementBusinessResolved}
             onEvidenceBusinessResolved={handleEvidenceBusinessResolved}
             submissionDeadlineText={activeStoreState.submissionDeadlineText}

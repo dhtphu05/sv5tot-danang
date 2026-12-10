@@ -12,7 +12,8 @@
  */
 
 import { isBackendMode } from '../shared/config/executionMode';
-import { apiRequest, hasActiveAuthSession } from '../shared/api/httpClient';
+import { apiRequest, getApiActorContext, hasActiveAuthSession } from '../shared/api/httpClient';
+import { isRevisionEvidenceId } from '../entities/application/revisionEvidence';
 import {
   MAX_EVIDENCE_SIZE_BYTES,
   resolveCanonicalMimeType,
@@ -396,6 +397,29 @@ export async function getEvidenceFileByName(fileName: string): Promise<StoredEvi
  * Returns null if the file has not been stored or IndexedDB is empty.
  */
 export async function getEvidenceBlobUrl(id: string): Promise<string | null> {
+  if (isRevisionEvidenceId(id)) {
+    const actorId = getApiActorContext()?.userId;
+    if (!actorId) return null;
+    try {
+      const { data } = await apiRequest<{
+        data: { id: string; name: string; fileType: string; viewUrl?: string; base64Content?: string };
+      }>(`/api/v2/portal/evidence/${encodeURIComponent(id)}`);
+      if (getApiActorContext()?.userId !== actorId || data.id !== id) return null;
+      if (data.viewUrl) return data.viewUrl;
+      if (data.base64Content && typeof URL?.createObjectURL === 'function') {
+        const existingUrl = activeBlobUrls.get(id);
+        if (existingUrl) return existingUrl;
+        const bytes = base64ToUint8(data.base64Content);
+        const type = resolveCanonicalMimeType(data.name, data.fileType);
+        const blobUrl = URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type }));
+        activeBlobUrls.set(id, blobUrl);
+        return blobUrl;
+      }
+    } catch {
+      // An unpublished file may only be previewed by its authorized preparer.
+    }
+    return null;
+  }
   if (activeBlobUrls.has(id)) {
     return activeBlobUrls.get(id)!;
   }
@@ -489,7 +513,7 @@ export async function getEvidenceBlobUrlByIdOrName(
 ): Promise<string | null> {
   if (fileId) {
     const byId = await getEvidenceBlobUrl(fileId);
-    if (byId) return byId;
+    if (byId || isRevisionEvidenceId(fileId)) return byId;
   }
   if (fileName) {
     const byName = await getEvidenceFileByName(fileName);
@@ -573,6 +597,18 @@ export async function deleteEvidenceFile(id: string): Promise<void> {
  * Triggers a real browser file download for a stored evidence file.
  */
 export async function downloadEvidenceFile(id: string, fallbackName?: string): Promise<boolean> {
+  if (isRevisionEvidenceId(id)) {
+    const url = await getEvidenceBlobUrl(id);
+    if (!url || typeof document === 'undefined') return false;
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fallbackName || 'minh_chung_5tot.pdf';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    return true;
+  }
   const record = await getEvidenceFile(id);
   const fileName = record?.name || fallbackName || 'minh_chung_5tot.pdf';
 

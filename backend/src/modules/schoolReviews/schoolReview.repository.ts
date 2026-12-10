@@ -42,6 +42,7 @@ export interface ISchoolReviewRepository {
     reviewerUserId: string;
     reviewerNameSnapshot: string;
     reviewerNote?: string;
+    expectedSubmittedRevision?: number;
   }): Promise<SchoolCriterionJudgmentDto>;
 
   createSupplementRequest(data: {
@@ -56,6 +57,7 @@ export interface ISchoolReviewRepository {
     requestedByUserId: string;
     requestedByNameSnapshot: string;
     requestedByRole: string;
+    expectedSubmittedRevision?: number;
   }): Promise<SupplementRequestDto>;
 
   listSupplementRequests(
@@ -82,7 +84,7 @@ export interface ISchoolReviewRepository {
     attachedEvidenceIds: string[];
   }): Promise<SupplementResponseDto>;
 
-  saveSchoolRecommendation(applicationId: string, recommendation: SchoolRecommendation, reviewerUserId: string, note?: string): Promise<void>;
+  saveSchoolRecommendation(applicationId: string, recommendation: SchoolRecommendation, reviewerUserId: string, note?: string, expectedSubmittedRevision?: number): Promise<void>;
 
   forwardApplicationToCity(
     applicationId: string,

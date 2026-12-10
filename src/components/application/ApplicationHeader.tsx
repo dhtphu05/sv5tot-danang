@@ -9,6 +9,8 @@ export interface ApplicationHeaderProps {
   isCompact?: boolean;
   submissionState?: ApplicationSubmissionState;
   onSubmitClick?: () => void;
+  onUpdateClick?: () => void;
+  isUpdateDisabled?: boolean;
   onViewSupplement?: () => void;
   onViewResult?: () => void;
   className?: string;
@@ -19,6 +21,8 @@ export const ApplicationHeader: React.FC<ApplicationHeaderProps> = ({
   isCompact = false,
   submissionState = 'draft',
   onSubmitClick,
+  onUpdateClick,
+  isUpdateDisabled = false,
   onViewSupplement,
   onViewResult,
   className = '',
@@ -122,6 +126,17 @@ export const ApplicationHeader: React.FC<ApplicationHeaderProps> = ({
               className="border-[#FDE68A] bg-[#FFFBEB] hover:bg-[#FEF3C7] text-[#92400E]"
             >
               Xem yêu cầu bổ sung
+            </Button>
+          ) : isPostSubmit && onUpdateClick ? (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={onUpdateClick}
+              disabled={isUpdateDisabled}
+              iconLeading={<Send size={13.5} />}
+              className="bg-[#10A37F] hover:bg-[#0D8C6D] text-white"
+            >
+              Cập nhật
             </Button>
           ) : !isPostSubmit ? (
             <Button

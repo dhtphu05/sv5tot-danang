@@ -63,7 +63,8 @@ export class SchoolReviewController {
       id,
       criterionCode as IndividualCriterionCode,
       body.judgmentStatus,
-      body.reviewerNote
+      body.reviewerNote,
+      body.expectedSubmittedRevision
     );
     res.status(200).json({
       success: true,
@@ -137,7 +138,8 @@ export class SchoolReviewController {
       req.actor,
       id,
       body.recommendation,
-      body.note
+      body.note,
+      body.expectedSubmittedRevision
     );
     res.status(200).json({
       success: true,

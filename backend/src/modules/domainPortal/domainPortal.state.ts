@@ -15,6 +15,7 @@ import type { SystemRoleCode } from '../identity/identity.types';
 import { defaultPasswordHasher } from '../auth/passwordHasher';
 import { getEnvironment } from '../../config/environment';
 import { normalizeInstitutionId, normalizeInstitutionName, UDN_MEMBER_INSTITUTIONS } from '../institutions/udnMemberInstitutions';
+import { isProtectedIndividualSnapshot } from '../applicationRevisions/individualRevisionStatus';
 import {
   isNeonDbSyncEnabled,
   schedulePortalStateNeonDbSync,
@@ -1138,6 +1139,7 @@ export function syncStudentProfileInPortalState(
 
   // Sync matching studentApplications & individualStaffRecords
   for (const [appId, app] of Object.entries(portalState.studentApplications)) {
+    if (isProtectedIndividualSnapshot(app)) continue;
     const appEmail = String(
       app.student?.email || app.applicantProfileSnapshot?.email || ''
     )
@@ -1168,6 +1170,7 @@ export function syncStudentProfileInPortalState(
   }
 
   for (const rec of portalState.individualStaffRecords) {
+    if (isProtectedIndividualSnapshot(portalState.studentApplications[rec.applicationId] ?? rec)) continue;
     const recEmail = String(
       rec.student?.email || rec.applicantProfileSnapshot?.email || ''
     )

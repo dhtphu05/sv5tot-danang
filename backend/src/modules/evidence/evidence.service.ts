@@ -23,6 +23,8 @@ import type {
   ApplicationEvidenceLinkDto,
 } from './evidence.types';
 import { ApiError } from '../../shared/errors/apiError';
+import { dbManager } from '../../shared/database/prismaClient';
+import { isRevisionEvidenceId, readPublishedRevisionEvidence } from '../applicationRevisions/revisionEvidence';
 import {
   type IObjectStorageClient,
   r2StorageClient,
@@ -313,6 +315,9 @@ export class EvidenceService {
     evidenceObjectId: string,
     rawBody: Buffer
   ): Promise<{ id: string; sizeBytes: number }> {
+    if (isRevisionEvidenceId(evidenceObjectId)) {
+      throw ApiError.notFound('Không tìm thấy phiên tải lên minh chứng.', 'EVIDENCE_NOT_FOUND');
+    }
     const obj = await this.repo.findById(evidenceObjectId);
     if (!obj) {
       throw ApiError.notFound('Không tìm thấy phiên tải lên minh chứng.', 'EVIDENCE_NOT_FOUND');
@@ -509,6 +514,20 @@ export class EvidenceService {
     obj: EvidenceObjectDto,
     appCache?: Map<string, Promise<IndividualApplicationDto | null>>
   ): Promise<void> {
+    if (isRevisionEvidenceId(obj.id)) {
+      const published = await readPublishedRevisionEvidence(await dbManager.getClient(), obj.id);
+      if (!published) throw ApiError.notFound('Không tìm thấy đối tượng minh chứng.', 'EVIDENCE_NOT_FOUND');
+      const { assertPublishedRevisionEvidenceAccess } = await import('../applicationRevisions/revisionEvidence.routes');
+      await assertPublishedRevisionEvidenceAccess(published, {
+        id: actor.userId,
+        name: actor.fullName,
+        email: actor.email,
+        role: actor.activeRole,
+        unitId: actor.schoolReviewUnitId ?? undefined,
+        authenticated: true,
+      });
+      return;
+    }
     if (obj.track === 'COLLECTIVE') {
       await this.assertCollectiveEvidenceAccess(actor, obj.collectiveAppId);
       return;

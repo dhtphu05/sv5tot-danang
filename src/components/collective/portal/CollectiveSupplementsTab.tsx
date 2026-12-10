@@ -32,7 +32,8 @@ export const CollectiveSupplementsTab: React.FC<CollectiveSupplementsTabProps> =
       {currentApp.status === 'returned_for_correction' && !currentApp.schoolReview && (
         <p className="text-[13px] text-[#92400E]">{currentApp.correctionHistory?.at(-1)?.reason || 'Đơn vị yêu cầu bổ sung hồ sơ.'}</p>
       )}
-      {(currentApp.schoolReview?.status === 'supplement_requested' || currentApp.status === 'returned_for_correction') && (
+      {!currentApp.relationalProjection &&
+        (currentApp.schoolReview?.status === 'supplement_requested' || currentApp.status === 'returned_for_correction') && (
         <Button type="button" variant="primary" onClick={onGoToApplication}>Bổ sung hồ sơ</Button>
       )}
 

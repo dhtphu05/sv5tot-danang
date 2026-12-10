@@ -32,6 +32,7 @@ import type { SystemRoleCode } from '../identity/identity.types';
 import { getEnvironment } from '../../config/environment';
 import { ApiError } from '../../shared/errors/apiError';
 import { dbManager } from '../../shared/database/prismaClient';
+import { lockIndividualRelationalReview } from '../applicationRevisions/individualRevisionProtection';
 import type { PrismaClient } from '@prisma/client';
 
 interface RawSchoolJudgmentRecord {
@@ -348,58 +349,62 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
     reviewerUserId: string;
     reviewerNameSnapshot: string;
     reviewerNote?: string;
+    expectedSubmittedRevision?: number;
   }): Promise<SchoolCriterionJudgmentDto> {
     const prisma = await this.getPrisma();
-    const existing = (await prisma.schoolCriterionReviewJudgment.findUnique({
-      where: {
-        individualApplicationId_criterionCode: {
-          individualApplicationId: data.applicationId,
-          criterionCode: data.criterionCode,
+    return prisma.$transaction(async (tx) => {
+      const applicationId = await lockIndividualRelationalReview(tx, data.applicationId, data.expectedSubmittedRevision);
+      const existing = (await tx.schoolCriterionReviewJudgment.findUnique({
+        where: {
+          individualApplicationId_criterionCode: {
+            individualApplicationId: applicationId,
+            criterionCode: data.criterionCode,
+          },
         },
-      },
-    })) as RawSchoolJudgmentRecord | null;
+      })) as RawSchoolJudgmentRecord | null;
 
-    const revisionNumber = existing ? existing.revisionNumber + 1 : 1;
+      const revisionNumber = existing ? existing.revisionNumber + 1 : 1;
 
-    const saved = (await prisma.schoolCriterionReviewJudgment.upsert({
-      where: {
-        individualApplicationId_criterionCode: {
-          individualApplicationId: data.applicationId,
-          criterionCode: data.criterionCode,
+      const saved = (await tx.schoolCriterionReviewJudgment.upsert({
+        where: {
+          individualApplicationId_criterionCode: {
+            individualApplicationId: applicationId,
+            criterionCode: data.criterionCode,
+          },
         },
-      },
-      create: {
-        individualApplicationId: data.applicationId,
-        criterionCode: data.criterionCode,
-        judgmentStatus: data.judgmentStatus,
-        reviewerUserId: data.reviewerUserId,
-        reviewerNameSnapshot: data.reviewerNameSnapshot,
-        reviewerNote: data.reviewerNote || null,
-        reviewedAt: new Date(),
-        revisionNumber: 1,
-      },
-      update: {
-        judgmentStatus: data.judgmentStatus,
-        reviewerUserId: data.reviewerUserId,
-        reviewerNameSnapshot: data.reviewerNameSnapshot,
-        reviewerNote: data.reviewerNote || null,
-        reviewedAt: new Date(),
-        revisionNumber,
-      },
-    })) as RawSchoolJudgmentRecord;
+        create: {
+          individualApplicationId: applicationId,
+          criterionCode: data.criterionCode,
+          judgmentStatus: data.judgmentStatus,
+          reviewerUserId: data.reviewerUserId,
+          reviewerNameSnapshot: data.reviewerNameSnapshot,
+          reviewerNote: data.reviewerNote || null,
+          reviewedAt: new Date(),
+          revisionNumber: 1,
+        },
+        update: {
+          judgmentStatus: data.judgmentStatus,
+          reviewerUserId: data.reviewerUserId,
+          reviewerNameSnapshot: data.reviewerNameSnapshot,
+          reviewerNote: data.reviewerNote || null,
+          reviewedAt: new Date(),
+          revisionNumber,
+        },
+      })) as RawSchoolJudgmentRecord;
 
-    // Transition application to SCHOOL_IN_REVIEW if currently PENDING_SCHOOL_REVIEW
-    await prisma.individualApplication.updateMany({
-      where: {
-        id: data.applicationId,
-        schoolPreliminaryStatus: 'PENDING_SCHOOL_REVIEW',
-      },
-      data: {
-        schoolPreliminaryStatus: 'SCHOOL_IN_REVIEW',
-      },
+      // Transition application to SCHOOL_IN_REVIEW if currently PENDING_SCHOOL_REVIEW
+      await tx.individualApplication.updateMany({
+        where: {
+          id: applicationId,
+          schoolPreliminaryStatus: 'PENDING_SCHOOL_REVIEW',
+        },
+        data: {
+          schoolPreliminaryStatus: 'SCHOOL_IN_REVIEW',
+        },
+      });
+
+      return this.mapJudgment(saved);
     });
-
-    return this.mapJudgment(saved);
   }
 
   public async createSupplementRequest(data: {
@@ -414,51 +419,47 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
     requestedByUserId: string;
     requestedByNameSnapshot: string;
     requestedByRole: SystemRoleCode;
+    expectedSubmittedRevision?: number;
   }): Promise<SupplementRequestDto> {
     const prisma = await this.getPrisma();
-    const stage = data.requestedByRole === 'CITY_OFFICER' ? 'CITY' : 'SCHOOL';
-    const targetApp = await prisma.individualApplication.findFirst({
-      where: {
-        OR: [{ id: data.applicationId }, { applicationCode: data.applicationId }],
-      },
-      select: { id: true },
+    return prisma.$transaction(async (tx) => {
+      const stage = data.requestedByRole === 'CITY_OFFICER' ? 'CITY' : 'SCHOOL';
+      const resolvedAppId = await lockIndividualRelationalReview(tx, data.applicationId, data.expectedSubmittedRevision);
+      const created = (await tx.supplementRequest.create({
+        data: {
+          track: 'INDIVIDUAL',
+          stage,
+          individualApplicationId: resolvedAppId,
+          criterionOrReqCode: data.criterionOrReqCode,
+          scopeType: data.scopeType,
+          targetDeclarationId: data.targetDeclarationId || null,
+          targetEvidenceLinkId: data.targetEvidenceLinkId || null,
+          requestReason: data.requestReason,
+          requiredAction: data.requiredAction || null,
+          deadlineAt: data.deadlineAt || null,
+          status: 'OPEN',
+          requestedByUserId: data.requestedByUserId,
+          requestedByNameSnapshot: data.requestedByNameSnapshot,
+          requestedByRole: data.requestedByRole,
+        },
+        include: {
+          responses: true,
+        },
+      })) as RawSupplementRequestRecord;
+
+      // Keep the School forwarding state intact when the City requests a supplement.
+      await tx.individualApplication.update({
+        where: { id: resolvedAppId },
+        data: {
+          ...(stage === 'CITY'
+            ? { cityWorkflowStatus: 'CITY_SUPPLEMENT_REQUESTED' }
+            : { schoolPreliminaryStatus: 'SCHOOL_SUPPLEMENT_REQUESTED' }),
+          openSupplementCount: { increment: 1 },
+        },
+      });
+
+      return this.mapSupplementRequest(created);
     });
-    const resolvedAppId = targetApp?.id || data.applicationId;
-
-    const created = (await prisma.supplementRequest.create({
-      data: {
-        track: 'INDIVIDUAL',
-        stage,
-        individualApplicationId: resolvedAppId,
-        criterionOrReqCode: data.criterionOrReqCode,
-        scopeType: data.scopeType,
-        targetDeclarationId: data.targetDeclarationId || null,
-        targetEvidenceLinkId: data.targetEvidenceLinkId || null,
-        requestReason: data.requestReason,
-        requiredAction: data.requiredAction || null,
-        deadlineAt: data.deadlineAt || null,
-        status: 'OPEN',
-        requestedByUserId: data.requestedByUserId,
-        requestedByNameSnapshot: data.requestedByNameSnapshot,
-        requestedByRole: data.requestedByRole,
-      },
-      include: {
-        responses: true,
-      },
-    })) as RawSupplementRequestRecord;
-
-    // Keep the School forwarding state intact when the City requests a supplement.
-    await prisma.individualApplication.update({
-      where: { id: resolvedAppId },
-      data: {
-        ...(stage === 'CITY'
-          ? { cityWorkflowStatus: 'CITY_SUPPLEMENT_REQUESTED' }
-          : { schoolPreliminaryStatus: 'SCHOOL_SUPPLEMENT_REQUESTED' }),
-        openSupplementCount: { increment: 1 },
-      },
-    });
-
-    return this.mapSupplementRequest(created);
   }
 
   public async getSupplementRequestById(id: string): Promise<SupplementRequestDto | null> {
@@ -588,20 +589,24 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
     applicationId: string,
     recommendation: SchoolRecommendation,
     reviewerUserId: string,
-    note?: string
+    note?: string,
+    expectedSubmittedRevision?: number
   ): Promise<void> {
     const prisma = await this.getPrisma();
     const nextStatus =
       recommendation === 'recommended' ? 'ELIGIBLE_FOR_CITY' : 'NOT_ELIGIBLE_AT_SCHOOL';
 
-    await prisma.individualApplication.update({
-      where: { id: applicationId },
-      data: {
-        schoolPreliminaryStatus: nextStatus,
-        schoolReviewedByUserId: reviewerUserId,
-        schoolReviewedAt: new Date(),
-        schoolRecommendationNote: note || null,
-      },
+    await prisma.$transaction(async (tx) => {
+      const resolvedAppId = await lockIndividualRelationalReview(tx, applicationId, expectedSubmittedRevision);
+      await tx.individualApplication.update({
+        where: { id: resolvedAppId },
+        data: {
+          schoolPreliminaryStatus: nextStatus,
+          schoolReviewedByUserId: reviewerUserId,
+          schoolReviewedAt: new Date(),
+          schoolRecommendationNote: note || null,
+        },
+      });
     });
   }
 

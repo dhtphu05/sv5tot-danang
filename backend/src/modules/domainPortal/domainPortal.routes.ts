@@ -31,6 +31,7 @@ import { registerIndividualStudentPortalRoutes } from './domainPortal.individual
 import { registerIndividualReviewPortalRoutes } from './domainPortal.individual.review.routes';
 import { registerCollectiveAndEvidencePortalRoutes } from './domainPortal.collective.routes';
 import { registerProgramSchoolReviewRoutes } from './programSchoolReview.routes';
+import { registerApplicationRevisionRoutes } from '../applicationRevisions/revision.routes';
 
 export {
   resetDomainPortalState,
@@ -61,6 +62,7 @@ export function createDomainPortalRouter(deps: DomainPortalRouterDeps): Router {
   registerIndividualStudentPortalRoutes(router, deps);
   registerIndividualReviewPortalRoutes(router);
   registerProgramSchoolReviewRoutes(router, deps.seasonService, deps.unitService);
+  registerApplicationRevisionRoutes(router);
   registerCollectiveAndEvidencePortalRoutes(router);
 
   return router;

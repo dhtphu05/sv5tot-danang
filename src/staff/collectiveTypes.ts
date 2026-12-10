@@ -603,6 +603,8 @@ export interface CollectiveFinalResultRecord {
 
 export interface CollectiveApplication {
   id: string;
+  applicationCode?: string;
+  relationalProjection?: true;
   cityReviewReadOnly?: boolean;
   applicationType: 'COLLECTIVE';
   collectiveId: string;

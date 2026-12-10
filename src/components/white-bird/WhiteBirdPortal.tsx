@@ -38,6 +38,8 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { StudentProfileDto } from '../../entities/application/studentApplicationTypes';
+import { useApplicationRevision } from '../../entities/application/useApplicationRevision';
+import { uploadRevisionEvidence } from '../../entities/application/revisionEvidence';
 import { ApplicationEvidence } from '../../demo/fixtures/studentApplication';
 import {
   saveEvidenceFile,
@@ -75,23 +77,25 @@ import {
 } from './whiteBirdTypes';
 import {
   getAllWhiteBirdApplications,
+  cacheWhiteBirdApplication,
   hydrateWhiteBirdStore,
   subscribeToWhiteBirdStore,
   createWhiteBirdApplication,
   updateWhiteBirdBasicInfo,
-  updateWhiteBirdWB01,
-  updateWhiteBirdWB02,
-  updateWhiteBirdWB03,
-  addWhiteBirdEvidence,
-  removeWhiteBirdEvidence,
-  updateWhiteBirdEvidenceCategory,
-  updateWhiteBirdEvidenceMetadata,
+  updateWhiteBirdWB01 as writeWhiteBirdWB01,
+  updateWhiteBirdWB02 as writeWhiteBirdWB02,
+  updateWhiteBirdWB03 as writeWhiteBirdWB03,
+  addWhiteBirdEvidence as attachWhiteBirdEvidence,
+  removeWhiteBirdEvidence as unlinkWhiteBirdEvidence,
+  updateWhiteBirdEvidenceCategory as categorizeWhiteBirdEvidence,
+  updateWhiteBirdEvidenceMetadata as annotateWhiteBirdEvidence,
   synthesizeTruyenLuaWb03Summary,
   validateWhiteBirdReadiness,
   sendWhiteBirdApplication,
   canEditWhiteBirdApplication,
   persistWhiteBirdApplication,
   syncApplicationWithProfile,
+  type WhiteBirdRevisionWriter,
 } from './whiteBirdStore';
 import { CreateWhiteBirdModal } from './CreateWhiteBirdModal';
 import { SubmitWhiteBirdModal } from './SubmitWhiteBirdModal';
@@ -226,10 +230,35 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
     return matched;
   }, [storeTick, effectiveEmail, effectiveStudentId]);
 
-  const activeApp: WhiteBirdApplication | null = useMemo(() => {
+  const selectedApp: WhiteBirdApplication | null = useMemo(() => {
     if (userApps.length === 0) return null;
     return userApps.find((a) => a.id === selectedAppId) || userApps[0];
   }, [userApps, selectedAppId]);
+  const revision = useApplicationRevision<WhiteBirdApplication>(
+    'white-bird',
+    selectedApp && !canEditWhiteBirdApplication(selectedApp) ? selectedApp.id : null
+  );
+  const officialApp = revision.official ?? selectedApp;
+  const activeApp = revision.draft && officialApp
+    ? { ...revision.draft, status: officialApp.status, schoolReview: officialApp.schoolReview }
+    : officialApp;
+  const canEditWhiteBird = (criterion?: WhiteBirdRequirementId) =>
+    Boolean(officialApp && (revision.eligible || canEditWhiteBirdApplication(officialApp, criterion)));
+  const writeRevision: WhiteBirdRevisionWriter | undefined = revision.eligible
+    ? (change) => revision.save((draft) => change(draft ?? officialApp))
+    : undefined;
+  const updateWhiteBirdWB01 = (id: string, patch: Parameters<typeof writeWhiteBirdWB01>[1]) =>
+    writeWhiteBirdWB01(id, patch, writeRevision);
+  const updateWhiteBirdWB02 = (id: string, patch: Parameters<typeof writeWhiteBirdWB02>[1]) =>
+    writeWhiteBirdWB02(id, patch, writeRevision);
+  const updateWhiteBirdWB03 = (id: string, patch: Parameters<typeof writeWhiteBirdWB03>[1]) =>
+    writeWhiteBirdWB03(id, patch, writeRevision);
+  const updateWhiteBirdEvidenceCategory = (
+    id: string, criterion: WhiteBirdRequirementId, evidenceId: string, category: WhiteBirdTruyenLuaEvidenceCategory
+  ) => categorizeWhiteBirdEvidence(id, criterion, evidenceId, category, writeRevision);
+  const updateWhiteBirdEvidenceMetadata = (
+    id: string, criterion: WhiteBirdRequirementId, evidenceId: string, patch: Parameters<typeof annotateWhiteBirdEvidence>[3]
+  ) => annotateWhiteBirdEvidence(id, criterion, evidenceId, patch, writeRevision);
 
   const activeAppId = activeApp?.id;
   const activeAppStatus = activeApp?.status;
@@ -327,7 +356,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
   };
 
   const triggerUploadForReq = (reqId: WhiteBirdRequirementId) => {
-    if (!activeApp || !canEditWhiteBirdApplication(activeApp, reqId)) return;
+    if (!activeApp || !canEditWhiteBird(reqId) || revision.submitting) return;
     setUploadTargetReqId(reqId);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -337,13 +366,18 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
 
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files || files.length === 0 || !activeApp || !canEditWhiteBirdApplication(activeApp, uploadTargetReqId)) return;
+    if (!files || files.length === 0 || !activeApp || !canEditWhiteBird(uploadTargetReqId) || revision.submitting) return;
 
     setIsUploading(true);
     try {
-      if (isBackendMode()) await persistWhiteBirdApplication(activeApp);
+      if (isBackendMode() && !writeRevision) await persistWhiteBirdApplication(activeApp);
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
+        if (writeRevision) {
+          const evidence = await uploadRevisionEvidence('white-bird', activeApp.id, uploadTargetReqId, file);
+          attachWhiteBirdEvidence(activeApp.id, uploadTargetReqId, evidence, writeRevision);
+          continue;
+        }
         const newEvidenceId = `ev-cct-${Date.now()}-${i}`;
         const ext = file.name.split('.').pop()?.toLowerCase() || 'pdf';
         const fileTypeMap: Record<string, ApplicationEvidence['fileType']> = {
@@ -378,7 +412,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
           status: 'ready',
           url: `/api/v2/portal/evidence/${encodeURIComponent(newEvidenceId)}`,
         };
-        addWhiteBirdEvidence(activeApp.id, uploadTargetReqId, newItem);
+        attachWhiteBirdEvidence(activeApp.id, uploadTargetReqId, newItem);
       }
       showToast(`Đã tải lên ${files.length} tệp minh chứng cho ${uploadTargetReqId}`);
     } catch {
@@ -392,13 +426,17 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
     reqId: WhiteBirdRequirementId,
     evidenceId: string
   ) => {
-    if (!activeApp || !canEditWhiteBirdApplication(activeApp, reqId)) return;
+    if (!activeApp || !canEditWhiteBird(reqId) || revision.submitting) return;
+    if (writeRevision) {
+      unlinkWhiteBirdEvidence(activeApp.id, reqId, evidenceId, writeRevision);
+      return;
+    }
     try {
       if (isBackendMode()) {
         await apiRequest(`/api/v2/portal/evidence/${encodeURIComponent(evidenceId)}`, { method: 'DELETE' });
       }
       await deleteEvidenceFile(evidenceId);
-      removeWhiteBirdEvidence(activeApp.id, reqId, evidenceId);
+      unlinkWhiteBirdEvidence(activeApp.id, reqId, evidenceId);
       showToast('Đã xóa tệp minh chứng');
     } catch {
       showToast('Không thể xóa tệp minh chứng. Vui lòng thử lại.', 'warn');
@@ -482,6 +520,22 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
 
   // Backwards compatibility alias for submit buttons
   const handleSubmitDossier = handleOpenSubmitModal;
+
+  const handleRevisionUpdate = async () => {
+    if (!activeApp || !revision.eligible || !revision.draft || revision.submitting || isUploading) return;
+    const readiness = validateWhiteBirdReadiness(activeApp);
+    if (!readiness.canSubmit) {
+      showToast(readiness.missingReasons[0] || 'Vui lòng hoàn thiện hồ sơ trước khi cập nhật.', 'warn');
+      return;
+    }
+    try {
+      const updated = await revision.submit();
+      cacheWhiteBirdApplication(updated);
+      showToast('Đã cập nhật hồ sơ Giải thưởng 9/1.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Chưa thể cập nhật hồ sơ. Vui lòng thử lại.', 'warn');
+    }
+  };
 
   // ---------------------------------------------------------------------------
   // EMPTY STATE: NO WHITE BIRD APPLICATION YET
@@ -732,7 +786,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
   const categoryMeta = WHITE_BIRD_CATEGORIES[activeApp.category];
   const readiness = validateWhiteBirdReadiness(activeApp);
   const canSubmitFromCurrentStage = canEditWhiteBirdApplication(activeApp);
-  const isReadOnly = isSubmittingDossier || !canEditWhiteBirdApplication(activeApp, activeReqId);
+  const isReadOnly = isSubmittingDossier || revision.submitting || !canEditWhiteBird(activeReqId);
   const receivingUnit = activeApp.status === 'supplement_requested'
     ? 'Hội Sinh viên Việt Nam Thành phố Đà Nẵng' : activeApp.schoolReviewUnitName;
   const allEvidenceFiles = [
@@ -816,7 +870,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
         </div>
       )}
 
-      {isBackendMode() && canSubmitFromCurrentStage && (
+      {isBackendMode() && canSubmitFromCurrentStage && !revision.eligible && (
         <ProgramDraftSaveStatus
           applicationId={activeApp.id}
           writer={persistWhiteBirdApplication}
@@ -826,6 +880,12 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
             if (latest) void persistWhiteBirdApplication(latest).catch(() => {});
           }}
         />
+      )}
+
+      {revision.enabled && (revision.error || revision.reason) && (
+        <p role="status" className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3 text-[13px] text-[#92400E]">
+          {revision.error || revision.reason}
+        </p>
       )}
 
       {activeApp.schoolReview && (
@@ -1092,7 +1152,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
                       }}
                       className="text-[12px] font-bold text-[#0D78AE] hover:underline cursor-pointer"
                     >
-                      {canEditWhiteBirdApplication(activeApp, card.id) ? 'Kê khai ngay →' : 'Xem chi tiết →'}
+                      {canEditWhiteBird(card.id) ? 'Kê khai ngay →' : 'Xem chi tiết →'}
                     </button>
                   </div>
                 </div>
@@ -1263,7 +1323,21 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
               <p className="text-[11.5px] text-[#607483] leading-relaxed">
                 {!canSubmitFromCurrentStage ? statusBadge.label : `Gửi hồ sơ đến ${receivingUnit}.`}
               </p>
-              {canSubmitFromCurrentStage ? (
+              {revision.eligible ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    className="w-full justify-center"
+                    disabled={!revision.draft || isUploading}
+                    isLoading={revision.submitting}
+                    onClick={() => void handleRevisionUpdate()}
+                  >
+                    Cập nhật
+                  </Button>
+                  {revision.pending && <p role="status" className="text-[12px] text-[#607483]">Đang lưu thay đổi…</p>}
+                </>
+              ) : canSubmitFromCurrentStage ? (
                 <Button
                   type="button"
                   variant="primary"

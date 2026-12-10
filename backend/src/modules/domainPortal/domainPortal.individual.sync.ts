@@ -44,6 +44,31 @@ export function collectCriterionDeclarations(crit: Record<string, any> | undefin
   return Array.from(byId.values());
 }
 
+export function updateIndividualDeclarationSummary(criterion: Record<string, any>): void {
+  const declarations = collectCriterionDeclarations(criterion);
+  const evidenceCount = declarations.reduce((sum, item) => sum + (item.evidenceFiles?.length || 0), 0);
+  criterion.statusLabel = declarations.length > 0 ? 'Đã kê khai' : 'Chưa kê khai';
+  if (criterion.id === 'physical') {
+    const requirements = [
+      ...(Array.isArray(criterion.requirements) ? criterion.requirements : []),
+      ...(Array.isArray(criterion.groups)
+        ? criterion.groups.flatMap((group) => Array.isArray(group?.requirements) ? group.requirements : [])
+        : []),
+    ];
+    const declared = new Set(
+      requirements
+        .filter((item) => Array.isArray(item?.declarations) && item.declarations.length > 0)
+        .map((item) => item.id)
+    );
+    const formCount =
+      Number(declared.has('physical-khoe') || declared.has('TC3.1')) +
+      Number(declared.has('physical-sport') || declared.has('TC3.2'));
+    criterion.shortSummary = `${formCount}/2 hình thức đã kê khai · ${evidenceCount} minh chứng`;
+    return;
+  }
+  criterion.shortSummary = `${declarations.length} nội dung đã kê khai · ${evidenceCount} minh chứng`;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function resolveSchoolMappingForApp(app: Record<string, any>): {
   instId: string;
@@ -183,6 +208,21 @@ export function syncStaffRecordFromStudentApplication(
   }
 
   const existing = existingIdx >= 0 ? portalState.individualStaffRecords[existingIdx] : null;
+  const staffRec = createStaffRecordFromStudentApplication(app, existing, options);
+  if (existingIdx >= 0) {
+    portalState.individualStaffRecords[existingIdx] = staffRec;
+  } else {
+    portalState.individualStaffRecords.unshift(staffRec);
+  }
+  return staffRec;
+}
+
+export function createStaffRecordFromStudentApplication(
+  app: Record<string, any>,
+  existing: Record<string, any> | null,
+  options?: { markSubmitted?: boolean }
+): Record<string, any> {
+  const appId = app.applicationId;
   const mapped = resolveSchoolMappingForApp(app);
   const studentCode =
     app.student?.studentId ||
@@ -329,12 +369,6 @@ export function syncStaffRecordFromStudentApplication(
     staffRec.submittedAt = app.submittedAt || nowFormatted;
     staffRec.submittedDateSortKey = new Date().toISOString();
     staffRec.latestOperationalNote = `Sinh viên đã nộp hồ sơ chính thức về ${staffRec.schoolReviewUnitName}`;
-  }
-
-  if (existingIdx >= 0) {
-    portalState.individualStaffRecords[existingIdx] = staffRec;
-  } else {
-    portalState.individualStaffRecords.unshift(staffRec);
   }
 
   return staffRec;

@@ -123,6 +123,7 @@ export function notifySessionExpired(): void {
 export interface ApiRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
+  binary?: Blob;
   actor?: ApiActorContext;
   headers?: Record<string, string>;
 }
@@ -149,7 +150,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       ? actorToken
       : currentToken || actorToken;
 
-  if (method === 'GET' && options.body === undefined) {
+  if (method === 'GET' && options.body === undefined && !options.binary) {
     const dedupeKey = `${effectiveToken || actor?.userId || 'anon'}:${url}`;
     const existingPromise = inFlightGetRequests.get(dedupeKey);
     if (existingPromise) {
@@ -182,7 +183,9 @@ async function executeApiRequest<T>(
     ...options.headers,
   };
 
-  if (options.body !== undefined) {
+  if (options.binary) {
+    headers['Content-Type'] = 'application/octet-stream';
+  } else if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
 
@@ -214,7 +217,7 @@ async function executeApiRequest<T>(
     response = await fetch(url, {
       method,
       headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body: options.binary ?? (options.body !== undefined ? JSON.stringify(options.body) : undefined),
     });
   } catch (networkErr: unknown) {
     const msg = networkErr instanceof Error ? networkErr.message : 'Không thể kết nối máy chủ Backend';

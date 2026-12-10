@@ -1,6 +1,7 @@
 import { apiRequest, getApiActorContext, getApiBaseUrl, notifySessionExpired } from '../../../shared/api/httpClient';
 import { isBackendMode } from '../../../shared/config/executionMode';
 import { resolveCanonicalMimeType } from '../../../shared/api/r2EvidenceClient';
+import { isRevisionEvidenceId } from '../../../entities/application/revisionEvidence';
 import { cacheWhiteBirdApplication, getAllWhiteBirdApplications } from '../../../components/white-bird/whiteBirdStore';
 import { createDemoProgramReview, type ProgramSchoolReview } from '../../../entities/application/programSchoolReview';
 import { cacheCollectiveApplication, getAllCollectiveApplications } from '../../collectiveStore';
@@ -231,7 +232,7 @@ export async function confirmProgramBatch(scope: SchoolProgramScope, batch: Scho
 }
 
 export async function resolveProgramEvidence(app: Pick<ProgramReviewApplication, 'source'>, id: string): Promise<string> {
-  if (!isBackendMode()) {
+  if (!isBackendMode() || isRevisionEvidenceId(id)) {
     const url = await getEvidenceBlobUrl(id);
     if (url) return url;
   } else if (app.source === 'relational') {

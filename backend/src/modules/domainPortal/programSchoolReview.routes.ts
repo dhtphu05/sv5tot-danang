@@ -5,6 +5,7 @@ import type { AwardSeasonDto } from '../seasons/season.types';
 import { normalizeAcademicYearCode } from '../seasons/seasonTimeline.helper';
 import type { SchoolReviewUnitService } from '../schoolReviewUnits/schoolReviewUnit.service';
 import { getUdnMemberInstitution, normalizeInstitutionId } from '../institutions/udnMemberInstitutions';
+import { hasRelationalCollectiveIdentifier, listRelationalCollectivesForOwner } from '../applicationRevisions/relationalCollectiveRevision';
 import {
   applyProgramSchoolReviewAction,
   assertProgramSchoolReviewOpen,
@@ -130,7 +131,7 @@ function auditChange(track: PortalProgramTrack, app: PortalProgramApplication, a
   });
 }
 
-function validateProgramSubmission(track: PortalProgramTrack, app: PortalProgramApplication): void {
+export function validateProgramSubmission(track: PortalProgramTrack, app: PortalProgramApplication): void {
   if (track === 'collective') {
     if (typeof app.collectiveName !== 'string' || !app.collectiveName.trim()) {
       throw ApiError.badRequest('Vui lòng khai tên tập thể.');
@@ -173,12 +174,27 @@ export function registerProgramSchoolReviewRoutes(
       }
       const apps = candidates.filter((app) => canReadProgram(track, actor, app, req.query.includeWaiting === 'true'))
         .map((app) => projectProgramForRead(track, actor, app));
+      if (track === 'collective' && actor.role === 'COLLECTIVE_PREPARER') {
+        const portalIdentifiers = new Set(candidates.flatMap((app) => [app.id, app.applicationCode]));
+        const relational = await listRelationalCollectivesForOwner(actor);
+        apps.push(...relational.filter((app) => !portalIdentifiers.has(app.id) && !portalIdentifiers.has(app.applicationCode)));
+        if (relational.length) res.set('Cache-Control', 'private, no-store');
+      }
       if (apps.some((app) => app.cityReviewReadOnly)) res.set('Cache-Control', 'private, no-store');
       res.json({ success: true, count: apps.length, data: apps });
     }));
     router.get(`${base}/:id`, portalProgramHandler(async (req, res) => {
       const actor = requireProgramActor(req);
-      let app = await requirePortalProgramApplication(track, req.params.id);
+      let app = await findPortalProgramApplication(track, req.params.id);
+      if (!app && track === 'collective' && actor.role === 'COLLECTIVE_PREPARER') {
+        const [relational] = await listRelationalCollectivesForOwner(actor, req.params.id);
+        if (relational && !(await findPortalProgramApplication(track, relational.applicationCode))) {
+          res.set('Cache-Control', 'private, no-store');
+          res.json({ success: true, data: relational });
+          return;
+        }
+      }
+      if (!app) throw ApiError.notFound('hồ sơ');
       if (track === 'collective' && isLegacySchoolApplication(app) &&
           (actor.role === 'SCHOOL_OFFICER' || canReadProgram(track, actor, app))) {
         app = await upgradeLegacySchoolApplication(app, actor, await seasonService.getSeasons(), unitService);
@@ -215,6 +231,9 @@ export function registerProgramSchoolReviewRoutes(
       } else {
         if (!roleCanCreate(track, actor)) throw ApiError.forbidden();
         if (app) assertProgramOwner(actor, app);
+        if (track === 'collective' && !app && await hasRelationalCollectiveIdentifier(id)) {
+          throw ApiError.conflict('Hồ sơ tập thể đã có trên hệ thống. Vui lòng tải lại danh sách.', 'APPLICATION_VERSION_CONFLICT');
+        }
         if (incoming.status && incoming.status !== (app?.status ?? 'draft')) {
           throw ApiError.conflict('Vui lòng thực hiện chuyển trạng thái bằng thao tác nghiệp vụ.');
         }

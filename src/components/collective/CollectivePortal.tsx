@@ -610,7 +610,7 @@ export const CollectivePortal: React.FC<CollectivePortalProps> = ({
 
         {/* Main Content Area */}
         <div className="flex-1 min-w-0 flex flex-col overflow-y-auto">
-        {isBackendMode() && (
+        {isBackendMode() && !currentApp.relationalProjection && (
           currentApp.status === 'draft' || currentApp.status === 'returned_for_correction' ||
           currentApp.status === 'city_supplement_pending' || currentApp.status === 'city_supplement_requested' ||
           canEditSchoolSupplement(currentApp.schoolReview)

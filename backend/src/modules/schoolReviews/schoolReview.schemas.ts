@@ -25,6 +25,7 @@ export const SchoolQueueQuerySchema = z.object({
 });
 
 export const SaveCriterionJudgmentSchema = z.object({
+  expectedSubmittedRevision: z.number().int().positive().optional(),
   judgmentStatus: z.enum([
     'NOT_REVIEWED',
     'REVIEWING',
@@ -37,6 +38,7 @@ export const SaveCriterionJudgmentSchema = z.object({
 });
 
 export const CreateSupplementRequestSchema = z.object({
+  expectedSubmittedRevision: z.number().int().positive().optional(),
   criterionOrReqCode: z.string().min(1, 'Mã tiêu chí hoặc tiêu chuẩn không được để trống.'),
   scopeType: z
     .enum(['CRITERION_OR_REQUIREMENT', 'DECLARATION_ITEM', 'EVIDENCE_ATTACHMENT', 'MEMBER_ROSTER'])
@@ -69,6 +71,7 @@ export const StudentSupplementResponseSchema = z.object({
 });
 
 export const SchoolRecommendationSchema = z.object({
+  expectedSubmittedRevision: z.number().int().positive().optional(),
   recommendation: z.enum(['recommended', 'not_recommended']),
   note: z.string().max(2000).optional(),
 });

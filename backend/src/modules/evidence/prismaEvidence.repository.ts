@@ -9,10 +9,11 @@
  * Respects BACKEND_DATABASE_MODE="offline" safety gate.
  */
 
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient, PrismaTransactionScope } from '@prisma/client';
 import { getEnvironment } from '../../config/environment';
 import { ApiError } from '../../shared/errors/apiError';
 import { dbManager, executeWithNeonRetry } from '../../shared/database/prismaClient';
+import { isApplicationRevisionEnabled } from '../applicationRevisions/revisionPolicy';
 import type { IEvidenceRepository } from './evidence.repository';
 import type {
   EvidenceObjectDto,
@@ -20,6 +21,44 @@ import type {
   ApplicationEvidenceLinkDto,
   EvidenceScanStatus,
 } from './evidence.types';
+
+async function assertIndividualLinkEditable(tx: PrismaTransactionScope, declarationId: string): Promise<void> {
+  const [app] = await tx.$queryRawUnsafe(
+    `SELECT a."applicationCode", a."seasonId", a."schoolReviewUnitId", a."submittedToSchoolAt",
+            a."schoolPreliminaryStatus"::text, a."cityWorkflowStatus"::text
+     FROM "IndividualDeclarationItem" d JOIN "IndividualApplication" a ON a.id = d."individualApplicationId"
+     WHERE d.id = $1 FOR UPDATE OF a`, declarationId
+  ) as Array<{
+    applicationCode: string;
+    seasonId: string;
+    schoolReviewUnitId: string;
+    submittedToSchoolAt: Date | null;
+    schoolPreliminaryStatus: string;
+    cityWorkflowStatus: string;
+  }>;
+  if (!app?.submittedToSchoolAt || app.schoolPreliminaryStatus === 'SCHOOL_SUPPLEMENT_REQUESTED' ||
+      app.cityWorkflowStatus === 'CITY_SUPPLEMENT_REQUESTED') return;
+  let managed = isApplicationRevisionEnabled('individual', app.seasonId, app.schoolReviewUnitId);
+  if (!managed) {
+    const [{ migrated }] = await tx.$queryRawUnsafe(
+      `SELECT to_regclass('application_revision_history') IS NOT NULL AS migrated`
+    ) as Array<{ migrated: boolean }>;
+    if (migrated) {
+      const rows = await tx.$queryRawUnsafe(
+        `SELECT 1 FROM "application_revision_history"
+          WHERE "track" = 'individual' AND "application_id" = $1 AND "version" > 1 LIMIT 1`,
+        app.applicationCode
+      ) as unknown[];
+      managed = rows.length > 0;
+    }
+  }
+  if (managed) {
+    throw ApiError.conflict(
+      'Minh chứng đã nộp chỉ được cập nhật qua bản chỉnh sửa hoặc theo yêu cầu bổ sung.',
+      'APPLICATION_REVISION_CONFLICT'
+    );
+  }
+}
 
 export class PrismaEvidenceRepository implements IEvidenceRepository {
   private async getPrisma(): Promise<PrismaClient> {
@@ -246,15 +285,9 @@ export class PrismaEvidenceRepository implements IEvidenceRepository {
     linkedByUserId: string;
   }): Promise<ApplicationEvidenceLinkDto> {
     const prisma = await this.getPrisma();
-    const link = await prisma.applicationEvidenceLink.create({
-      data: {
-        evidenceObjectId: data.evidenceObjectId,
-        individualDeclarationItemId: data.individualDeclarationItemId,
-        linkedByUserId: data.linkedByUserId,
-      },
-      include: {
-        evidenceObject: true,
-      },
+    const link = await prisma.$transaction(async (tx) => {
+      await assertIndividualLinkEditable(tx, data.individualDeclarationItemId);
+      return tx.applicationEvidenceLink.create({ data, include: { evidenceObject: true } });
     });
 
     return {
@@ -319,9 +352,16 @@ export class PrismaEvidenceRepository implements IEvidenceRepository {
 
   public async unlink(linkId: string): Promise<void> {
     const prisma = await this.getPrisma();
-    await prisma.applicationEvidenceLink.update({
-      where: { id: linkId },
-      data: { unlinkedAt: new Date() },
+    await prisma.$transaction(async (tx) => {
+      const link = await tx.applicationEvidenceLink.findUnique({
+        where: { id: linkId },
+        select: { individualDeclarationItemId: true },
+      });
+      if (link?.individualDeclarationItemId) await assertIndividualLinkEditable(tx, link.individualDeclarationItemId);
+      await tx.applicationEvidenceLink.update({
+        where: { id: linkId },
+        data: { unlinkedAt: new Date() },
+      });
     });
   }
 

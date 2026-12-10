@@ -28,7 +28,7 @@ export const cityStatuses: Record<PortalProgramTrack, Set<string>> = {
   ]),
 };
 
-function collectionFor(track: PortalProgramTrack): PortalProgramCollection {
+export function collectionFor(track: PortalProgramTrack): PortalProgramCollection {
   return track === 'collective' ? 'collective_application' : 'white_bird_application';
 }
 
@@ -132,10 +132,15 @@ export async function persistPortalProgramApplication(
     ? await compareAndSetPortalProgramRecord(collectionFor(track), next.id, previous, next)
     : (idx < 0 ? !previous : records[idx] === previous);
   if (!saved) throw ApiError.conflict('Hồ sơ đã được cập nhật. Vui lòng tải lại trước khi tiếp tục.', 'APPLICATION_VERSION_CONFLICT');
+  cachePortalProgramApplication(track, next);
+  savePortalStateToDisk();
+}
+
+export function cachePortalProgramApplication(track: PortalProgramTrack, next: PortalProgramApplication): void {
+  const records = cacheFor(track);
   const currentIdx = records.findIndex((record) => record.id === next.id);
   if (currentIdx < 0) records.unshift(next);
   else records[currentIdx] = next;
-  savePortalStateToDisk();
 }
 
 export function portalProgramHandler(

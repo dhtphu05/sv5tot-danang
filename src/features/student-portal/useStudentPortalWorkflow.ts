@@ -349,6 +349,15 @@ export function useStudentPortalWorkflow({
     ]
   );
 
+  const handleApplicationUpdated = useCallback(
+    (updatedApp: StudentApplicationData) => {
+      if (putStudentViewTimerRef.current) clearTimeout(putStudentViewTimerRef.current);
+      setSharedApplication(updatedApp);
+      savePersistedDemoSession({ mutatedApplication: updatedApp });
+    },
+    [setSharedApplication]
+  );
+
   const handleApplicationSubmitted = useCallback(
     (submittedApp: StudentApplicationData) => {
       const cleanStudentId = String(submittedApp.student?.studentId || '').trim();
@@ -968,6 +977,7 @@ export function useStudentPortalWorkflow({
     handleActivateNotification,
     handleMarkAllRead,
     handleApplicationChange,
+    handleApplicationUpdated,
     handleApplicationSubmitted,
     handleSupplementBusinessResolved,
     handleEvidenceBusinessResolved,

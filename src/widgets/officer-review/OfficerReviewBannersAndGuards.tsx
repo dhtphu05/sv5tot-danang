@@ -197,7 +197,7 @@ export const OfficerReviewTopBanners: React.FC<OfficerReviewTopBannersProps> = (
         </div>
       )}
 
-      {!hasStartedReview && (
+      {!hasStartedReview && !isSimulatedStaleState && (
         <div className="mb-5 p-3.5 px-4 rounded-[14px] bg-[#EAF5FC] border border-[#CDE5F6] flex items-center justify-between gap-3 flex-wrap shadow-2xs">
           <div className="flex items-center gap-2.5 text-[#0B64A0] text-[13px]">
             <Info size={18} className="shrink-0 text-[#1680DE]" />

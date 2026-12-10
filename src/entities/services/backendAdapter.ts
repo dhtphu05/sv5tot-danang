@@ -293,6 +293,7 @@ export const backendServicesAdapter: DomainServicesBundle = {
 
     async completeSchoolPreliminaryReview({
       applicationId,
+      expectedSubmittedRevision,
       recommendation,
       summaryNote,
       actor,
@@ -302,13 +303,13 @@ export const backendServicesAdapter: DomainServicesBundle = {
         {
           method: 'POST',
           actor: toActorHeader(actor),
-          body: { recommendation, summaryNote, actor },
+          body: { recommendation, summaryNote, actor, expectedSubmittedRevision },
         }
       );
       return res.data;
     },
 
-    async forwardSchoolApplicationToCity({ applicationId, actor }) {
+    async forwardSchoolApplicationToCity({ applicationId, actor, expectedSubmittedRevision }) {
       const res = await apiRequest<{
         success: boolean;
         message: string;
@@ -316,7 +317,7 @@ export const backendServicesAdapter: DomainServicesBundle = {
       }>(`/api/v2/portal/school-review/applications/${encodeURIComponent(applicationId)}/forward`, {
         method: 'POST',
         actor: toActorHeader(actor),
-        body: { actor },
+        body: { actor, expectedSubmittedRevision },
       });
       return {
         success: res.success,

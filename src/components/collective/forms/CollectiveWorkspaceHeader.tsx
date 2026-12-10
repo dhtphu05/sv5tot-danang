@@ -11,6 +11,7 @@ export interface CollectiveWorkspaceHeaderProps {
   onBackToList?: () => void;
   onOpenResult: () => void;
   onOpenPreSubmit: () => void;
+  revisionAction?: { canUpdate: boolean; submitting: boolean; onUpdate: () => void };
 }
 
 export const CollectiveWorkspaceHeader: React.FC<CollectiveWorkspaceHeaderProps> = ({
@@ -21,6 +22,7 @@ export const CollectiveWorkspaceHeader: React.FC<CollectiveWorkspaceHeaderProps>
   onBackToList,
   onOpenResult,
   onOpenPreSubmit,
+  revisionAction,
 }) => {
   return (
     <header className="bg-white border-b border-[#DCE7EE] px-6 py-4 shrink-0 shadow-2xs">
@@ -77,7 +79,17 @@ export const CollectiveWorkspaceHeader: React.FC<CollectiveWorkspaceHeaderProps>
             </Button>
           )}
 
-          {!isReadOnly && (
+          {revisionAction ? (
+            <Button
+              type="button"
+              variant="primary"
+              disabled={!revisionAction.canUpdate}
+              isLoading={revisionAction.submitting}
+              onClick={revisionAction.onUpdate}
+            >
+              Cập nhật
+            </Button>
+          ) : !isReadOnly && (
             <>
               <Button
                 type="button"
