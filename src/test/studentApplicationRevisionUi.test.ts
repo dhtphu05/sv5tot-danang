@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ApplicationHeader } from '../components/application/ApplicationHeader';
 import { INITIAL_STUDENT_APPLICATION } from '../demo/fixtures/studentApplication';
+import { mergeStaffApplicantSnapshot } from '../features/staff-workflow/useStaffWorkflowCoordination';
 
 test('an eligible submitted dossier shows a single update action with its submitted status', () => {
   const markup = renderToStaticMarkup(createElement(ApplicationHeader, {
@@ -41,4 +42,15 @@ test('new submissions and officer supplement requests keep their existing action
     assert.ok(markup.includes(text));
     assert.doesNotMatch(markup, />Cập nhật<\/span><\/button>/);
   }
+});
+
+test('staff refresh keeps the current revision and honors deleted other achievements', () => {
+  const achievement = { id: 'removed-achievement', value: 'Thành tích đã gỡ', evidenceFiles: [] };
+  const previous = { ...INITIAL_STUDENT_APPLICATION, submittedRevision: 2, otherAchievements: [achievement] };
+  const official = { ...previous, submittedRevision: 3, otherAchievements: [] };
+
+  const latest = mergeStaffApplicantSnapshot(previous, official);
+  assert.equal(latest.submittedRevision, 3);
+  assert.deepEqual(latest.otherAchievements, []);
+  assert.equal(mergeStaffApplicantSnapshot(latest, previous), latest);
 });

@@ -82,11 +82,24 @@ function resolveCanonicalRecordUnitId(record?: Record<string, any> | null): stri
   return undefined;
 }
 
+function isReviewableIndividualRecord(record?: Record<string, any>, application?: Record<string, any>): boolean {
+  const studentApplication = application ?? record?.studentApplication;
+  return studentApplication
+    ? canCityOfficerReadIndividualApplication(studentApplication, record)
+    : Boolean(record);
+}
+
 function assertSchoolOfficerUnitAndMutable(
   req: Request,
   res: Response,
   record: Record<string, any>
 ): boolean {
+  if (!isReviewableIndividualRecord(record, portalState.studentApplications[record.applicationId])) {
+    res.status(409).json({
+      success: false, errorCode: 'APPLICATION_NOT_SUBMITTED', error: 'Hồ sơ chưa được sinh viên nộp.',
+    });
+    return false;
+  }
   const actor = resolveSessionActor(req);
   if (actor.authenticated && actor.role === 'SCHOOL_OFFICER') {
     const actorUnitId = normalizeUnitId(actor.unitId);
@@ -134,7 +147,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
     await refreshIndividualSubmittedRevisions();
     ensureAllSubmittedApplicationsHaveStaffRecords();
     const actor = resolveSessionActor(req);
-    if (actor.role === 'CITY_OFFICER') res.set('Cache-Control', 'private, no-store');
+    res.set('Cache-Control', 'private, no-store');
     const enforceUnitId =
       actor.authenticated && actor.role === 'SCHOOL_OFFICER'
         ? normalizeUnitId(actor.unitId)
@@ -143,6 +156,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       .filter(
         (r) =>
           (!enforceUnitId || resolveCanonicalRecordUnitId(r) === enforceUnitId) &&
+          isReviewableIndividualRecord(r, portalState.studentApplications[r.applicationId]) &&
           (actor.role !== 'CITY_OFFICER' ||
             canCityOfficerReadIndividualApplication(portalState.studentApplications[r.applicationId], r)) &&
           (isTestRuntime() ||
@@ -166,12 +180,12 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
     await refreshIndividualSubmittedRevision(req.params.id);
     ensureAllSubmittedApplicationsHaveStaffRecords();
     const actor = resolveSessionActor(req);
-    if (actor.role === 'CITY_OFFICER') res.set('Cache-Control', 'private, no-store');
+    res.set('Cache-Control', 'private, no-store');
     const record = portalState.individualStaffRecords.find(
       (r) => r.applicationId === req.params.id
     );
     const studentApplication = portalState.studentApplications[req.params.id];
-    if (!record || (actor.role === 'CITY_OFFICER' &&
+    if (!record || !isReviewableIndividualRecord(record, studentApplication) || (actor.role === 'CITY_OFFICER' &&
       !canCityOfficerReadIndividualApplication(studentApplication, record))) {
       res.status(404).json({
         success: false,
@@ -211,7 +225,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
     await refreshIndividualSubmittedRevisions();
     ensureAllSubmittedApplicationsHaveStaffRecords();
     const actor = resolveSessionActor(req);
-    if (actor.role === 'CITY_OFFICER') res.set('Cache-Control', 'private, no-store');
+    res.set('Cache-Control', 'private, no-store');
     const unitId = normalizeUnitId(
       actor.authenticated && actor.role === 'SCHOOL_OFFICER' && actor.unitId
         ? actor.unitId
@@ -226,6 +240,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
     )
       .filter(
         (r) =>
+          isReviewableIndividualRecord(r, portalState.studentApplications[r.applicationId]) &&
           (actor.role !== 'CITY_OFFICER' ||
             canCityOfficerReadIndividualApplication(portalState.studentApplications[r.applicationId], r)) &&
           (isTestRuntime() ||
@@ -304,10 +319,10 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
     await refreshIndividualSubmittedRevision(req.params.id);
     const { id } = req.params;
     const { role } = resolveSessionActor(req);
-    if (role === 'CITY_OFFICER') res.set('Cache-Control', 'private, no-store');
+    res.set('Cache-Control', 'private, no-store');
     const record = portalState.individualStaffRecords.find((r) => r.applicationId === id);
     const studentApplication = portalState.studentApplications[id];
-    if ((!record && !studentApplication) ||
+    if (!isReviewableIndividualRecord(record, studentApplication) ||
       (role === 'CITY_OFFICER' && !canCityOfficerReadIndividualApplication(studentApplication, record))) {
       res.status(404).json({ success: false, error: `Không tìm thấy hồ sơ ${id}` });
       return;

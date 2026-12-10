@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Send, Info, X } from 'lucide-react';
 import { Button } from '../buttons/Button';
 
@@ -32,14 +32,27 @@ export const SubmitConfirmationDialog: React.FC<SubmitConfirmationDialogProps> =
   studentSummary,
 }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const submitting = useRef(false);
 
   if (!isOpen) return null;
 
+  const closeDialog = () => {
+    setSubmissionError(null);
+    onClose();
+  };
+
   const handleConfirm = async () => {
+    if (submitting.current) return;
+    submitting.current = true;
     setIsSubmitting(true);
+    setSubmissionError(null);
     try {
       await onConfirmSubmit();
+    } catch (error) {
+      setSubmissionError(error instanceof Error ? error.message : 'Máy chủ chưa ghi nhận hồ sơ. Vui lòng thử lại.');
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   };
@@ -50,7 +63,7 @@ export const SubmitConfirmationDialog: React.FC<SubmitConfirmationDialogProps> =
       <div
         className="fixed inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity animate-in fade-in duration-150"
         onClick={() => {
-          if (!isSubmitting) onClose();
+          if (!isSubmitting) closeDialog();
         }}
         aria-hidden="true"
       />
@@ -78,7 +91,7 @@ export const SubmitConfirmationDialog: React.FC<SubmitConfirmationDialogProps> =
           {!isSubmitting && (
             <button
               type="button"
-              onClick={onClose}
+              onClick={closeDialog}
               className="p-1 rounded-[8px] text-[#728391] hover:text-[#172A3A] hover:bg-[#F1F6F9] transition-colors cursor-pointer shrink-0"
               aria-label="Đóng hộp thoại"
             >
@@ -141,6 +154,12 @@ export const SubmitConfirmationDialog: React.FC<SubmitConfirmationDialogProps> =
           </div>
         )}
 
+        {submissionError && (
+          <p role="alert" className="rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-[12.5px] text-[#991B1B]">
+            {submissionError}
+          </p>
+        )}
+
         {/* Actions (Section 28 & 30) */}
         <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#E3EBF1]">
           {advisoryCount > 0 ? (
@@ -149,8 +168,10 @@ export const SubmitConfirmationDialog: React.FC<SubmitConfirmationDialogProps> =
                 variant="quiet"
                 size="md"
                 onClick={() => {
-                  if (onCheckFurther) onCheckFurther();
-                  else onClose();
+                  if (onCheckFurther) {
+                    setSubmissionError(null);
+                    onCheckFurther();
+                  } else closeDialog();
                 }}
                 disabled={isSubmitting}
                 className="text-[#466474] hover:text-[#172A3A] font-medium"
@@ -173,7 +194,7 @@ export const SubmitConfirmationDialog: React.FC<SubmitConfirmationDialogProps> =
               <Button
                 variant="quiet"
                 size="md"
-                onClick={onClose}
+                onClick={closeDialog}
                 disabled={isSubmitting}
                 className="text-[#466474] hover:text-[#172A3A] font-medium"
               >

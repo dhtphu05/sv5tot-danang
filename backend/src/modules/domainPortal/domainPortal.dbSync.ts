@@ -6,10 +6,12 @@
  */
 
 import { getEnvironment } from '../../config/environment';
+import { ApiError } from '../../shared/errors/apiError';
 import { dbManager, executeWithNeonRetry } from '../../shared/database/prismaClient';
 import { defaultPasswordHasher } from '../auth/passwordHasher';
 import { normalizeInstitutionId } from '../institutions/udnMemberInstitutions';
 import { rememberIndividualRevisionSeason } from '../applicationRevisions/individualRevisionStatus';
+import type { RevisionTx } from '../applicationRevisions/revisionTypes';
 import {
   portalState,
   SCHOOL_UNIT_MAP,
@@ -81,6 +83,17 @@ async function ensurePortalDbSchema(prisma: any): Promise<void> {
   return schemaReadyPromise;
 }
 
+const portalReviewStageRank = (payload: '"portal_persistent_records"."payload"' | 'EXCLUDED."payload"') => `
+  CASE
+    WHEN ${payload}->>'status' IN ('recognized', 'not_recognized') THEN 4
+    WHEN COALESCE(${payload}->>'reviewStage', ${payload}->>'currentReviewStage') = 'COMPLETED' THEN 4
+    WHEN ${payload}->>'status' = 'all_reviewed'
+      OR COALESCE(${payload}->>'reviewStage', ${payload}->>'currentReviewStage') = 'COMMITTEE' THEN 3
+    WHEN COALESCE(${payload}->>'reviewStage', ${payload}->>'currentReviewStage') = 'CITY'
+      OR ${payload}->>'schoolPreliminaryStatus' = 'forwarded_to_city' THEN 2
+    ELSE 1
+  END`;
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function upsertPersistentRecord(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -116,10 +129,16 @@ async function upsertPersistentRecord(
         END,
         "updated_at" = NOW()
       WHERE EXCLUDED."collection" NOT IN ('student_application', 'staff_record')
-        OR (CASE WHEN "portal_persistent_records"."payload"->>'submittedRevision' ~ '^[0-9]{1,9}$'
+        OR (
+          (NULLIF("portal_persistent_records"."payload"->>'submittedToSchoolAt', '') IS NULL
+            OR "portal_persistent_records"."payload"->>'submittedToSchoolAt' = EXCLUDED."payload"->>'submittedToSchoolAt')
+          AND (${portalReviewStageRank('"portal_persistent_records"."payload"')})
+            <= (${portalReviewStageRank('EXCLUDED."payload"')})
+          AND (CASE WHEN "portal_persistent_records"."payload"->>'submittedRevision' ~ '^[0-9]{1,9}$'
                  THEN ("portal_persistent_records"."payload"->>'submittedRevision')::integer ELSE 1 END)
           <= (CASE WHEN EXCLUDED."payload"->>'submittedRevision' ~ '^[0-9]{1,9}$'
                    THEN (EXCLUDED."payload"->>'submittedRevision')::integer ELSE 1 END)
+        )
     `,
     collection,
     recordKey,
@@ -567,8 +586,17 @@ export async function projectIndividualRevisionToRelationalTables(
   }
 }
 
+export async function lockIndividualPortalWrite(tx: RevisionTx, id: string): Promise<void> {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))::text`;
+  await tx.$queryRaw`SELECT id FROM "IndividualApplication" WHERE "applicationCode" = ${id} FOR UPDATE`;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function syncStudentApplicationToRelationalTables(prisma: any, app: Record<string, any>): Promise<void> {
+export async function syncStudentApplicationToRelationalTables(
+  prisma: any,
+  app: Record<string, any>,
+  firstSubmission?: { at: Date; ownerId: string; staff: Record<string, any> }
+): Promise<void> {
   const appId = String(app?.applicationId || '').trim();
   const studentCode = String(app?.student?.studentId || '').trim();
   if (!appId || !studentCode) return;
@@ -630,15 +658,16 @@ export async function syncStudentApplicationToRelationalTables(prisma: any, app:
       .catch(() => null);
     cachedActiveSeasonId = upsertedSeason?.id || seasonId;
   }
-  const revisedDossier = Number(app.submittedRevision ?? 1) > 1
-    ? await prisma.individualApplication.findUnique({ where: { applicationCode: appId } })
-    : null;
-  const effectiveSeasonId = revisedDossier?.seasonId ?? cachedActiveSeasonId;
+  const byCode = await prisma.individualApplication.findUnique({ where: { applicationCode: appId } });
+  const effectiveSeasonId = byCode?.seasonId ?? cachedActiveSeasonId;
 
   // 2. Ensure Student User exists in PostgreSQL `User` table
-  let user = revisedDossier
-    ? await prisma.user.findUnique({ where: { id: revisedDossier.applicantUserId } })
-    : await prisma.user.findFirst({ where: { OR: [{ studentCode }, { email }] } });
+  const ownerId = firstSubmission?.ownerId ?? byCode?.applicantUserId;
+  let user = ownerId
+    ? await prisma.user.findUnique({ where: { id: ownerId } })
+    : await prisma.user.findFirst({ where: { studentCode } }) ??
+      await prisma.user.findFirst({ where: { email } });
+  if (!user && firstSubmission) throw new Error('Missing individual application owner');
   const wasExistingUser = Boolean(user);
   if (!user) {
     const regStudent =
@@ -673,12 +702,12 @@ export async function syncStudentApplicationToRelationalTables(prisma: any, app:
 
   const { criterionExtracted, declaredCriteriaCount, totalEvidenceCount } = extractIndividualDeclarations(app);
 
-  const staffRec = portalState.individualStaffRecords.find(
+  const staffRec = firstSubmission?.staff ?? portalState.individualStaffRecords.find(
     (r) => r.applicationId === appId
   );
 
   // 4. Upsert IndividualApplication in Neon PostgreSQL
-  const existingByUserSeason = revisedDossier ?? await prisma.individualApplication.findUnique({
+  const existingByUserSeason = byCode ?? await prisma.individualApplication.findUnique({
     where: {
       seasonId_applicantUserId: {
         seasonId: effectiveSeasonId,
@@ -687,12 +716,27 @@ export async function syncStudentApplicationToRelationalTables(prisma: any, app:
     },
   });
 
+  if (existingByUserSeason?.applicationCode && existingByUserSeason.applicationCode !== appId) {
+    if (firstSubmission) {
+      throw ApiError.conflict('Bạn đã có hồ sơ khác trong mùa xét này. Vui lòng mở hồ sơ đã tạo.', 'INDIVIDUAL_APPLICATION_CODE_CONFLICT');
+    }
+    return;
+  }
+
   const isSubmitted = Boolean(existingByUserSeason && (
     existingByUserSeason.submittedToSchoolAt ||
     existingByUserSeason.currentReviewStage !== 'STUDENT_DRAFT' ||
     existingByUserSeason.schoolPreliminaryStatus !== 'NOT_SUBMITTED'
   ));
-  const isIncomingDraft = isDraftAppStatus(app.status, app.schoolPreliminaryStatus, app.submittedAt);
+  const hasRecordedSubmission = Boolean(app.submittedAt || app.submittedToSchoolAt);
+  if (existingByUserSeason?.submittedToSchoolAt && !hasRecordedSubmission) return;
+  const isIncomingDraft = !firstSubmission && !isSubmitted && !hasRecordedSubmission;
+  const reviewStage = isIncomingDraft ? undefined : app.reviewStage || staffRec?.currentReviewStage;
+  const status = isIncomingDraft ? 'draft' : app.status;
+  const preliminaryStatus = isIncomingDraft ? 'school_not_submitted' : app.schoolPreliminaryStatus || staffRec?.schoolPreliminaryStatus;
+  const nextStage = mapReviewStageEnum(status, reviewStage, preliminaryStatus);
+  const stages = ['STUDENT_DRAFT', 'SCHOOL_PRELIMINARY', 'CITY_REVIEW', 'COMMITTEE_FINALIZATION', 'COMPLETED'];
+  if (existingByUserSeason && stages.indexOf(existingByUserSeason.currentReviewStage) > stages.indexOf(nextStage)) return;
   if (wasExistingUser && !isSubmitted && isIncomingDraft && (app.applicantProfileSnapshot || fullName !== user.fullName)) {
     await prisma.user
       .update({
@@ -721,7 +765,6 @@ export async function syncStudentApplicationToRelationalTables(prisma: any, app:
   const dbApp = await prisma.individualApplication.upsert({
     where: { id: targetDbAppId },
     update: {
-      applicationCode: appId,
       ...(isSubmitted ? {} : {
         institutionId: validInstId,
         schoolReviewUnitId: validUnitId,
@@ -737,24 +780,10 @@ export async function syncStudentApplicationToRelationalTables(prisma: any, app:
       declaredCriteriaCount,
       totalEvidenceCount,
       openSupplementCount: activeOpenSuppsCount,
-      currentReviewStage: mapReviewStageEnum(
-        app.status,
-        app.reviewStage || staffRec?.currentReviewStage,
-        app.schoolPreliminaryStatus
-      ),
-      schoolPreliminaryStatus: mapSchoolPrelimEnum(
-        app.schoolPreliminaryStatus || staffRec?.schoolPreliminaryStatus,
-        app.status,
-        app.reviewStage || staffRec?.currentReviewStage
-      ),
-      cityWorkflowStatus: mapCityWorkflowEnum(
-        app.status,
-        app.reviewStage || staffRec?.currentReviewStage,
-        staffRec?.workflowStatus
-      ),
-      submittedToSchoolAt: !existingByUserSeason?.submittedToSchoolAt && !isDraftAppStatus(app.status, app.schoolPreliminaryStatus)
-        ? new Date()
-        : undefined,
+      currentReviewStage: nextStage,
+      schoolPreliminaryStatus: mapSchoolPrelimEnum(preliminaryStatus, status, reviewStage),
+      cityWorkflowStatus: mapCityWorkflowEnum(status, reviewStage, isIncomingDraft ? undefined : staffRec?.workflowStatus),
+      submittedToSchoolAt: !existingByUserSeason?.submittedToSchoolAt ? firstSubmission?.at : undefined,
     },
     create: {
       id: targetDbAppId,
@@ -774,29 +803,15 @@ export async function syncStudentApplicationToRelationalTables(prisma: any, app:
       declaredCriteriaCount,
       totalEvidenceCount,
       openSupplementCount: activeOpenSuppsCount,
-      currentReviewStage: mapReviewStageEnum(
-        app.status,
-        app.reviewStage || staffRec?.currentReviewStage,
-        app.schoolPreliminaryStatus
-      ),
-      schoolPreliminaryStatus: mapSchoolPrelimEnum(
-        app.schoolPreliminaryStatus || staffRec?.schoolPreliminaryStatus,
-        app.status,
-        app.reviewStage || staffRec?.currentReviewStage
-      ),
-      cityWorkflowStatus: mapCityWorkflowEnum(
-        app.status,
-        app.reviewStage || staffRec?.currentReviewStage,
-        staffRec?.workflowStatus
-      ),
-      submittedToSchoolAt: !isDraftAppStatus(app.status, app.schoolPreliminaryStatus)
-        ? new Date()
-        : null,
+      currentReviewStage: nextStage,
+      schoolPreliminaryStatus: mapSchoolPrelimEnum(preliminaryStatus, status, reviewStage),
+      cityWorkflowStatus: mapCityWorkflowEnum(status, reviewStage, isIncomingDraft ? undefined : staffRec?.workflowStatus),
+      submittedToSchoolAt: firstSubmission?.at ?? null,
     },
   });
   rememberIndividualRevisionSeason(appId, dbApp.seasonId);
 
-  await persistIndividualDeclarations(prisma, dbApp.id, criterionExtracted);
+  await persistIndividualDeclarations(prisma, dbApp.id, criterionExtracted, Boolean(firstSubmission));
 
   // 6. Sync Officer Review Judgments if present on staffRec.workspaceState or staffRec.reviewWorkspace
   const workspace = staffRec?.workspaceState || staffRec?.reviewWorkspace;
@@ -993,7 +1008,7 @@ export async function flushPortalStateToNeonDbNow(): Promise<void> {
         await prisma
           .$executeRawUnsafe(
             `DELETE FROM "portal_persistent_records" WHERE "collection" = 'staff_record'
-              AND NOT ("payload" ? 'submittedRevision' OR "payload" ? 'revisionReviewStartedAt')`
+              AND NOT ("payload" ?| ARRAY['submittedRevision', 'revisionReviewStartedAt', 'submittedToSchoolAt'])`
           )
           .catch(() => {});
       }
@@ -1015,10 +1030,7 @@ export async function flushPortalStateToNeonDbNow(): Promise<void> {
           lastSyncedPayloadHash.get(relCacheKey) !== relSnapshot
         ) {
           await prisma.$transaction(async (tx: any) => {
-            await tx.$queryRawUnsafe(
-              'SELECT "id" FROM "IndividualApplication" WHERE "applicationCode" = $1 FOR UPDATE',
-              appId
-            );
+            await lockIndividualPortalWrite(tx, appId);
             const persisted = await tx.$queryRawUnsafe(
               `SELECT "payload"->>'submittedRevision' AS "version"
                  FROM "portal_persistent_records" WHERE "collection" = 'student_application' AND "record_key" = $1`,
@@ -1034,7 +1046,7 @@ export async function flushPortalStateToNeonDbNow(): Promise<void> {
         await prisma
           .$executeRawUnsafe(
             `DELETE FROM "portal_persistent_records" WHERE "collection" = 'student_application'
-              AND NOT ("payload" ? 'submittedRevision' OR "payload" ? 'revisionReviewStartedAt')`
+              AND NOT ("payload" ?| ARRAY['submittedRevision', 'revisionReviewStartedAt', 'submittedToSchoolAt'])`
           )
           .catch(() => {});
       }
@@ -1461,6 +1473,15 @@ export async function ensurePortalStateHydratedFromNeonDb(forceRefresh = false):
 
           const existingApp = portalState.studentApplications[code];
           if (existingApp) {
+            if (relApp.submittedToSchoolAt && !existingApp.submittedToSchoolAt) {
+              existingApp.submittedToSchoolAt = relApp.submittedToSchoolAt.toISOString();
+            }
+            if (relApp.currentReviewStage === 'STUDENT_DRAFT' && !relApp.submittedToSchoolAt &&
+                !existingApp.submittedAt && !existingApp.submittedToSchoolAt) {
+              existingApp.status = 'draft';
+              existingApp.schoolPreliminaryStatus = 'school_not_submitted';
+              existingApp.reviewStage = 'SCHOOL';
+            }
             if (mappedSupplementRequests.length > 0) {
               existingApp.supplementRequests = mappedSupplementRequests;
               const hasActive = mappedSupplementRequests.some((s: any) => s.status === 'active');
@@ -1543,9 +1564,6 @@ export async function ensurePortalStateHydratedFromNeonDb(forceRefresh = false):
 
           const mapped =
             SCHOOL_UNIT_MAP[relApp.institutionId] || SCHOOL_UNIT_MAP['inst-dut'];
-          const hasRelSubmittedOrDecls =
-            Boolean(relApp.submittedToSchoolAt) ||
-            (Array.isArray(relApp.declarations) && relApp.declarations.length > 0);
           const mappedPrelim =
             relApp.schoolPreliminaryStatus === 'FORWARDED_TO_CITY'
               ? 'forwarded_to_city'
@@ -1559,7 +1577,7 @@ export async function ensurePortalStateHydratedFromNeonDb(forceRefresh = false):
               ? 'supplement_returned'
               : relApp.schoolPreliminaryStatus === 'SCHOOL_IN_REVIEW'
               ? 'under_review'
-              : relApp.currentReviewStage === 'STUDENT_DRAFT' && !hasRelSubmittedOrDecls
+              : relApp.currentReviewStage === 'STUDENT_DRAFT' && !relApp.submittedToSchoolAt
               ? 'school_not_submitted'
               : 'pending_intake';
           portalState.studentApplications[code] = {
@@ -1569,9 +1587,9 @@ export async function ensurePortalStateHydratedFromNeonDb(forceRefresh = false):
             submittedAt: relApp.submittedToSchoolAt
               ? new Date(relApp.submittedToSchoolAt).toLocaleDateString('vi-VN')
               : undefined,
-            submittedToSchoolAt: relApp.submittedToSchoolAt || undefined,
+            submittedToSchoolAt: relApp.submittedToSchoolAt?.toISOString(),
             status:
-              relApp.currentReviewStage === 'STUDENT_DRAFT' && !hasRelSubmittedOrDecls
+              relApp.currentReviewStage === 'STUDENT_DRAFT' && !relApp.submittedToSchoolAt
                 ? 'draft'
                 : relApp.schoolPreliminaryStatus === 'SCHOOL_SUPPLEMENT_REQUESTED' ||
                   relApp.cityWorkflowStatus === 'CITY_SUPPLEMENT_REQUESTED'

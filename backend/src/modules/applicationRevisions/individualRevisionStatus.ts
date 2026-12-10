@@ -2,6 +2,19 @@ import { submittedRevisionOf, type RevisionApplication } from './revisionTypes';
 import { isApplicationRevisionEnabled } from './revisionPolicy';
 
 const knownSeasons = new Map<string, string>();
+const individualReviewStages = ['SCHOOL', 'CITY', 'COMMITTEE', 'COMPLETED'];
+
+export function isNewerIndividualSubmission(
+  current: RevisionApplication | undefined,
+  incoming: RevisionApplication
+): boolean {
+  const currentVersion = submittedRevisionOf(current ?? {});
+  const incomingVersion = submittedRevisionOf(incoming);
+  if (incomingVersion !== currentVersion) return incomingVersion > currentVersion;
+  if (!(incoming.submittedToSchoolAt || incoming.submittedAt)) return false;
+  return !(current?.submittedToSchoolAt || current?.submittedAt) ||
+    individualReviewStages.indexOf(incoming.reviewStage) > individualReviewStages.indexOf(current.reviewStage);
+}
 
 export function rememberIndividualRevisionSeason(applicationId: string, seasonId: string): void {
   if (applicationId && seasonId) knownSeasons.set(applicationId, seasonId);

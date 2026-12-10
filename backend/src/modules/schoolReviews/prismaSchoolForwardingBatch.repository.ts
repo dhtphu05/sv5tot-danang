@@ -25,6 +25,12 @@ import {
   isNonUdnInstitutionRecord,
 } from '../domainPortal/domainPortal.state';
 import { ProgramSchoolForwardingBatches } from './prismaProgramSchoolForwardingBatch';
+import { copyAuthoritativeRevision } from '../applicationRevisions/individualRevisionProtection';
+import {
+  forwardIndividualPortalApplication,
+  forwardIndividualPortalStaffRecord,
+  persistIndividualPortalHandoff,
+} from './individualForwardingPortal';
 
 const UDN_EQUIVALENT_UNIT_IDS = new Set([
   'unit-udn',
@@ -250,7 +256,7 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
     const effectiveSeasonId = await this.resolveEffectiveSeasonId(prisma, seasonId);
     const now = new Date();
 
-    const resultDto = await (prisma as any).$transaction(async (tx: any) => {
+    const { resultDto, portalHandoff } = await prisma.$transaction(async (tx) => {
       // 1. Fetch current batch
       const batch = await tx.schoolForwardingBatch.findUnique({
         where: { id: batchId },
@@ -260,7 +266,9 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
         throw new Error('Batch not found or already forwarded.');
       }
 
-      const selectedIds: string[] = (batch.selectedApplicationIds as string[]) || [];
+      const selectedIds = Array.isArray(batch.selectedApplicationIds)
+        ? batch.selectedApplicationIds.filter((id): id is string => typeof id === 'string')
+        : [];
 
       // 2. Lock and transition batch to FORWARDED
       const updatedBatch = await tx.schoolForwardingBatch.update({
@@ -302,88 +310,29 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
         });
       }
 
-      return this.mapToDto(updatedBatch);
+      const resultDto = this.mapToDto(updatedBatch);
+      const portalHandoff = await persistIndividualPortalHandoff(tx, resultDto, userId, now);
+      return { resultDto, portalHandoff };
     });
 
-    // 4. Synchronize portalState in-memory records if present
-    const selectedSet = new Set<string>(resultDto.selectedApplicationIds || []);
-    if (selectedSet.size > 0) {
-      const nowIso = now.toISOString();
-      if (Array.isArray(portalState?.individualStaffRecords)) {
-        portalState.individualStaffRecords = portalState.individualStaffRecords.map((rec: any) => {
-          if (!selectedSet.has(rec.applicationId)) return rec;
-          const nextWorkspaceState = rec.workspaceState
-            ? {
-                ...rec.workspaceState,
-                reviewStage: 'CITY',
-                currentReviewStage: 'CITY',
-                schoolPreliminaryStatus: 'forwarded_to_city',
-                schoolRecommendation: 'recommended',
-                workflowStatus: 'unassigned',
-                assignedOfficer: null,
-                hasStartedReview: false,
-                isReviewCompleted: false,
-                completedAt: undefined,
-                criterionCompletedMap: {},
-                criterionConclusions: {},
-                scopeRecords: {},
-                overallReadinessStatus: 'pending_review',
-              }
-            : rec.workspaceState;
-          return {
-            ...rec,
-            currentReviewStage: 'CITY',
-            schoolPreliminaryStatus: 'forwarded_to_city',
-            schoolRecommendation: 'recommended',
-            workflowStatus: 'unassigned',
-            assignment: null,
-            reviewedCriteriaCount: 0,
-            criteriaReview: Array.isArray(rec.criteriaReview)
-              ? rec.criteriaReview.map((c: any) => ({
-                  ...c,
-                  status: 'not_reviewed',
-                  noteSummary: undefined,
-                }))
-              : rec.criteriaReview,
-            workspaceState: nextWorkspaceState,
-            schoolReviewSummary: {
-              ...(rec.schoolReviewSummary || {}),
-              isForwardedToCity: true,
-              recommendation: 'recommended',
-              forwardedAt: nowIso,
-              forwardedBy: userId,
-              forwardedByName: resultDto.submittedByName || rec.schoolReviewSummary?.forwardedByName,
-              decisionDocumentMetadata: resultDto.decisionFileId
-                ? {
-                    fileId: resultDto.decisionFileId,
-                    fileName: resultDto.decisionFileName || 'van_ban_de_nghi.pdf',
-                    fileSize: resultDto.decisionFileSize || 0,
-                    fileUrl: resultDto.decisionFileUrl,
-                    decisionNumber: resultDto.decisionNumber,
-                    decisionTitle: resultDto.decisionTitle,
-                    decisionDate: resultDto.decisionDate,
-                    signedByName: resultDto.signedByName,
-                    signedByTitle: resultDto.signedByTitle,
-                  }
-                : rec.schoolReviewSummary?.decisionDocumentMetadata,
-            },
-            latestOperationalNote: `Đơn vị xét sơ tuyển đã chính thức chuyển hồ sơ lên cấp Thành phố Đà Nẵng (${resultDto.decisionFileName || resultDto.decisionNumber || 'Đợt chính thức'})`,
-            updatedAt: nowIso,
-            updatedSortKey: Date.now(),
-          };
-        });
+    for (const [id, application] of portalHandoff.applications) {
+      copyAuthoritativeRevision(id, application, portalHandoff.staff.get(id));
+    }
+
+    // A legacy batch can contain records that only existed in the current instance.
+    const remainingIds = new Set<string>(resultDto.selectedApplicationIds.filter(
+      (id) => !portalHandoff.applications.has(id) && !portalHandoff.staff.has(id)
+    ));
+    if (remainingIds.size) {
+      for (const id of remainingIds) {
+        const application = portalState.studentApplications[id];
+        if (application) portalState.studentApplications[id] = forwardIndividualPortalApplication(application);
       }
-      if (portalState?.studentApplications && typeof portalState.studentApplications === 'object') {
-        for (const appId of selectedSet) {
-          const stuApp = portalState.studentApplications[appId];
-          if (stuApp) {
-            stuApp.reviewStage = 'CITY';
-            stuApp.schoolPreliminaryStatus = 'forwarded_to_city';
-            stuApp.schoolRecommendation = 'recommended';
-            stuApp.status = 'under_review';
-          }
-        }
-      }
+      portalState.individualStaffRecords = portalState.individualStaffRecords.map((record) =>
+        remainingIds.has(record.applicationId)
+          ? forwardIndividualPortalStaffRecord(record, resultDto, userId, now, portalState.studentApplications[record.applicationId])
+          : record
+      );
       savePortalStateToDisk();
     }
 

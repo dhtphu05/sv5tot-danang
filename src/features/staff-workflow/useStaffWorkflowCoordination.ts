@@ -87,6 +87,18 @@ import { hydrateWhiteBirdStore } from '../../components/white-bird/whiteBirdStor
 
 const HERO_STAFF_APP_ID = 'APP-2026-DN-102220123';
 
+export function mergeStaffApplicantSnapshot(
+  current: StudentApplicationData | undefined,
+  incoming: StudentApplicationData
+): StudentApplicationData {
+  if (current && (current.submittedRevision ?? 1) > (incoming.submittedRevision ?? 1)) return current;
+  return {
+    ...incoming,
+    criteria: buildCriteriaFromDefinitions(incoming.criteria),
+    otherAchievements: incoming.otherAchievements ?? [],
+  };
+}
+
 const CANONICAL_CRITERIA_META: Array<{
   criterionId: 'ethics' | 'academic' | 'physical' | 'volunteer' | 'integration';
   criterionNumber: string;
@@ -485,12 +497,7 @@ export function useStaffWorkflowCoordination({
             | StudentApplicationData
             | undefined;
           if (inlineStuApp && inlineStuApp.applicationId) {
-            inlineStudentApps[rec.applicationId] = {
-              ...inlineStuApp,
-              criteria: buildCriteriaFromDefinitions(
-                inlineStuApp.criteria as any
-              ),
-            };
+            inlineStudentApps[rec.applicationId] = inlineStuApp;
           }
         });
         const validAppIds = new Set(records.map((r) => r.applicationId));
@@ -500,7 +507,9 @@ export function useStaffWorkflowCoordination({
             for (const [k, v] of Object.entries(prev)) {
               if (validAppIds.has(k)) next[k] = v;
             }
-            Object.assign(next, inlineStudentApps);
+            for (const [id, app] of Object.entries(inlineStudentApps)) {
+              next[id] = mergeStaffApplicantSnapshot(prev[id], app);
+            }
             savePersistedOfficerStudentApps(next);
             return next;
           });
@@ -584,12 +593,7 @@ export function useStaffWorkflowCoordination({
                 rec.applicationId
               );
               if (studentApp && studentApp.applicationId) {
-                fetchedStudentMap[rec.applicationId] = {
-                  ...studentApp,
-                  criteria: buildCriteriaFromDefinitions(
-                    studentApp.criteria as any
-                  ),
-                };
+                fetchedStudentMap[rec.applicationId] = studentApp;
               }
             } catch {
               // Ignore 404 for records without student-view
@@ -602,7 +606,9 @@ export function useStaffWorkflowCoordination({
             for (const [k, v] of Object.entries(prev)) {
               if (validAppIds.has(k)) next[k] = v;
             }
-            Object.assign(next, fetchedStudentMap);
+            for (const [id, app] of Object.entries(fetchedStudentMap)) {
+              next[id] = mergeStaffApplicantSnapshot(prev[id], app);
+            }
             savePersistedOfficerStudentApps(next);
             return next;
           });
@@ -875,10 +881,7 @@ export function useStaffWorkflowCoordination({
       throw new Error('Không thể tải phiên bản hồ sơ SV5T hiện tại.');
     }
     const record = { ...data.record, criteriaReview: normalizeCriteriaReviewArray(data.record.criteriaReview) };
-    const studentApplication = {
-      ...data.studentApplication,
-      criteria: buildCriteriaFromDefinitions(data.studentApplication.criteria),
-    };
+    const studentApplication = data.studentApplication;
     const workspace = data.workspace
       ? sanitizeBackendWorkspace(applicationId, data.workspace, record.currentReviewStage)
       : {
@@ -892,7 +895,7 @@ export function useStaffWorkflowCoordination({
       return next;
     });
     setOfficerStudentAppMap((prev) => {
-      const next = { ...prev, [applicationId]: studentApplication };
+      const next = { ...prev, [applicationId]: mergeStaffApplicantSnapshot(prev[applicationId], studentApplication) };
       savePersistedOfficerStudentApps(next);
       return next;
     });
@@ -920,6 +923,10 @@ export function useStaffWorkflowCoordination({
           }
           setOfficerStudentAppMap((prev) => {
             const existing = prev[applicationId];
+            const inlineApp = (record as StaffApplicationRecord & { studentApplication?: StudentApplicationData }).studentApplication;
+            if (isBackendMode() && inlineApp) {
+              return { ...prev, [applicationId]: mergeStaffApplicantSnapshot(existing, inlineApp) };
+            }
             const baseApp = existing || fallback.studentApp;
             const resolvedOtherAchievements =
               Array.isArray(baseApp?.otherAchievements) &&
@@ -971,27 +978,9 @@ export function useStaffWorkflowCoordination({
           .then((studentApp) => {
             if (studentApp && studentApp.applicationId) {
               setOfficerStudentAppMap((prev) => {
-                const prevOther = prev[applicationId]?.otherAchievements;
-                const recOther = (record as any)?.studentApplication
-                  ?.otherAchievements;
-                const resolvedOther =
-                  Array.isArray(studentApp.otherAchievements) &&
-                  studentApp.otherAchievements.length > 0
-                    ? studentApp.otherAchievements
-                    : Array.isArray(prevOther) && prevOther.length > 0
-                    ? prevOther
-                    : Array.isArray(recOther)
-                    ? recOther
-                    : [];
                 const next = {
                   ...prev,
-                  [applicationId]: {
-                    ...studentApp,
-                    criteria: buildCriteriaFromDefinitions(
-                      studentApp.criteria as any
-                    ),
-                    otherAchievements: resolvedOther,
-                  },
+                  [applicationId]: mergeStaffApplicantSnapshot(prev[applicationId], studentApp),
                 };
                 savePersistedOfficerStudentApps(next);
                 return next;

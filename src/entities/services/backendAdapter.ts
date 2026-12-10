@@ -230,7 +230,7 @@ export const backendServicesAdapter: DomainServicesBundle = {
       return res.data;
     },
 
-    async submitToSchoolReview({ applicationId, actor }) {
+    async submitToSchoolReview({ applicationId, actor, application }) {
       const res = await apiRequest<{
         success: boolean;
         message: string;
@@ -240,7 +240,7 @@ export const backendServicesAdapter: DomainServicesBundle = {
       }>(`/api/v2/portal/individual/applications/${encodeURIComponent(applicationId)}/submit`, {
         method: 'POST',
         actor: toActorHeader(actor),
-        body: { actor },
+        body: { actor, application },
       });
       return {
         success: res.success,

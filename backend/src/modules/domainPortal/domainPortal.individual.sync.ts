@@ -208,6 +208,9 @@ export function syncStaffRecordFromStudentApplication(
   }
 
   const existing = existingIdx >= 0 ? portalState.individualStaffRecords[existingIdx] : null;
+  if (!options?.markSubmitted && !canCityOfficerReadIndividualApplication(app, existing ?? undefined)) {
+    return null;
+  }
   const staffRec = createStaffRecordFromStudentApplication(app, existing, options);
   if (existingIdx >= 0) {
     portalState.individualStaffRecords[existingIdx] = staffRec;
@@ -301,11 +304,9 @@ export function createStaffRecordFromStudentApplication(
 
   const nowFormatted = new Date().toLocaleDateString('vi-VN');
   const hasSubmittedTimestamp = Boolean(app.submittedAt || app.submittedToSchoolAt);
-  const hasDeclaredContent = totalDecl > 0 || totalEv > 0;
   const isDraftApp =
     !options?.markSubmitted &&
     !hasSubmittedTimestamp &&
-    !hasDeclaredContent &&
     isDraftStudentAppStatus(app.status, app.schoolPreliminaryStatus, app.submittedAt || app.submittedToSchoolAt);
   const normalizedSchoolPrelim =
     !app.schoolPreliminaryStatus || app.schoolPreliminaryStatus === 'school_not_submitted'
@@ -352,6 +353,7 @@ export function createStaffRecordFromStudentApplication(
     },
     schoolReviewUnitId: resolvedUnitId,
     schoolReviewUnitName: resolvedUnitName,
+    ...(app.submittedToSchoolAt && { submittedToSchoolAt: app.submittedToSchoolAt }),
     criteriaReview: updatedCriteriaReview,
     totalDeclarations: totalDecl,
     totalEvidence: totalEv,
@@ -416,21 +418,8 @@ export function ensureAllSubmittedApplicationsHaveStaffRecords(): void {
 
   for (const app of Object.values(portalState.studentApplications)) {
     if (!app || !app.applicationId) continue;
-    let totalDecl = 0;
-    for (const c of app.criteria || []) {
-      totalDecl += collectCriterionDeclarations(c).length;
-    }
-    if (Array.isArray(app.otherAchievements)) {
-      totalDecl += app.otherAchievements.length;
-    }
-    const isTrulyEmptyDraft =
-      isDraftStudentAppStatus(
-        app.status,
-        app.schoolPreliminaryStatus,
-        app.submittedAt || app.submittedToSchoolAt
-      ) && totalDecl === 0;
-    if (isTrulyEmptyDraft) continue;
     const existingRec = staffByAppId.get(String(app.applicationId));
+    if (!canCityOfficerReadIndividualApplication(app, existingRec)) continue;
     const mapped = resolveSchoolMappingForApp(app);
     const needsUnitFix =
       existingRec &&

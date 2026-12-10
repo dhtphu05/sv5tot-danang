@@ -1,8 +1,8 @@
 {
   "baselineName": "5TOT_DANANG_GOLDEN_FRONTEND_S487A_R3",
   "version": "2.0.0",
-  "createdAt": "2026-12-10T07:21:43.162Z",
-  "totalProtectedFiles": 567,
+  "createdAt": "2026-12-10T11:55:23.401Z",
+  "totalProtectedFiles": 570,
   "files": [
     {
       "path": "index.html",
@@ -431,8 +431,8 @@
     },
     {
       "path": "src/App.tsx",
-      "sizeBytes": 67366,
-      "sha256": "de47f032b475df316bafced61a6ba6295e08724a38b42226361961bc34ad6b43"
+      "sizeBytes": 65969,
+      "sha256": "e73cc8670a6f32c8ee395fd551efbcb6d537c38a26ba531f4b1b0ada69214307"
     },
     {
       "path": "src/app/routing/initialSessionResolver.ts",
@@ -506,8 +506,8 @@
     },
     {
       "path": "src/components/application/StudentApplicationWorkspace.tsx",
-      "sizeBytes": 42335,
-      "sha256": "12c90d50f7f8c0e487fc4d2bf344fce81d82f8e018d78a7182c32a0fab3fcd6c"
+      "sizeBytes": 42606,
+      "sha256": "54716b03caf9b4074811676e041e44a801160f254a9989931f340d8648a3cb3f"
     },
     {
       "path": "src/components/application/modal/InlineEvidenceSection.tsx",
@@ -1091,8 +1091,8 @@
     },
     {
       "path": "src/components/submission/SubmitConfirmationDialog.tsx",
-      "sizeBytes": 7618,
-      "sha256": "c87a93cd62c1461ae1850a7512b6dcd9ae6be27651304ca3be2875064d175909"
+      "sizeBytes": 8408,
+      "sha256": "d2802ccffe6e6ae8e832cabf7c89e23fe229629ce791f95562d6140367a53a47"
     },
     {
       "path": "src/components/submission/submissionTypes.ts",
@@ -1280,6 +1280,11 @@
       "sha256": "bc6aad4559431b158ff6ec8e539c1479f48cf38d4e0065dd6d6328d92a8ef959"
     },
     {
+      "path": "src/entities/application/individualDraftStatus.ts",
+      "sizeBytes": 829,
+      "sha256": "ac2816fc5dc9ced5110624d7b279d5aca7918c31e4efb42172517825805f9000"
+    },
+    {
       "path": "src/entities/application/programSchoolReview.ts",
       "sizeBytes": 8349,
       "sha256": "e364374d77aa8493ec39e029b169db992ec2d93472d5a31ebc21a5aa487b4e93"
@@ -1296,8 +1301,8 @@
     },
     {
       "path": "src/entities/application/studentApplicationTypes.ts",
-      "sizeBytes": 5345,
-      "sha256": "e068282e608eb936839ce9e9b94c0097c337d8bccb7906e42338771d162026e8"
+      "sizeBytes": 5377,
+      "sha256": "853a97388cbd6590c96ddfe2564d705cc75022988be1ec18f0ffebe9be3a4214"
     },
     {
       "path": "src/entities/application/ui/ApplicationTimeline.tsx",
@@ -1341,13 +1346,13 @@
     },
     {
       "path": "src/entities/services/backendAdapter.ts",
-      "sizeBytes": 28418,
-      "sha256": "ea0fb7b79a4fedf3b9270a4c9850fd1e37b2abcb85fc27b66da49423d2acbfae"
+      "sizeBytes": 28444,
+      "sha256": "1d76da6a5e16b107dc0aabd4a97cd1c6f9636990f7a9a77fe5686eb7a6cb707b"
     },
     {
       "path": "src/entities/services/contracts.ts",
-      "sizeBytes": 13938,
-      "sha256": "f516b5dc85296b4be8606c1a30e907d84ade6b56623ee41760e922ca720f75d7"
+      "sizeBytes": 13980,
+      "sha256": "86717290c81498ca9e758a32be10dcd2d1a84a2c5f98cc899fc5d7d39c712a21"
     },
     {
       "path": "src/entities/services/demoAdapter.ts",
@@ -1571,8 +1576,8 @@
     },
     {
       "path": "src/features/staff-workflow/useStaffWorkflowCoordination.ts",
-      "sizeBytes": 63222,
-      "sha256": "f396549e11ba52546d5f72b6bfec389d618cd3820893aea105efbe14bd2b5e8d"
+      "sizeBytes": 62994,
+      "sha256": "8b540716e1fa8095a1a72e93d8acfb73840485ec13c3752fc49de776402474cd"
     },
     {
       "path": "src/features/student-application/studentRevisionEvidenceUpload.ts",
@@ -1595,9 +1600,14 @@
       "sha256": "31819d69dea4b2bba1423323232c408375a37fecb1ab9b072f568746080a8438"
     },
     {
+      "path": "src/features/student-portal/resolveStudentApplicationDisplayState.ts",
+      "sizeBytes": 1558,
+      "sha256": "efb44694135533c464ec11c5506e2eba7e4a2da81d62242144b84f1775558141"
+    },
+    {
       "path": "src/features/student-portal/useStudentPortalWorkflow.ts",
-      "sizeBytes": 34388,
-      "sha256": "46c2b3ea22d04e70fd2d8028773f947823775112893859a9a68f17ab44a24f87"
+      "sizeBytes": 36677,
+      "sha256": "f4817e9090a82b2b6dd6e08d628f1b548cfec3a64f16855f07d8f08599384367"
     },
     {
       "path": "src/features/supplement-request/SupplementComposers.tsx",
@@ -1656,8 +1666,8 @@
     },
     {
       "path": "src/pages/student-portal/StudentPortalPage.tsx",
-      "sizeBytes": 16391,
-      "sha256": "e480f520a7fcd18af700e8edcdd9022526061fa4947422d9641e7c3a681a418f"
+      "sizeBytes": 16541,
+      "sha256": "66e959ac3dd5eab0af839695500bf299fe7e6f3ceb67a4d77fe884921b5c2c25"
     },
     {
       "path": "src/playground/DesignPlayground.tsx",
@@ -2485,6 +2495,11 @@
       "sha256": "1ea6c1f111e7e6f2b36b0e1c2fa09460b7a668b427e3fa021ca336560f1d1527"
     },
     {
+      "path": "src/test/individualFirstSubmission.test.ts",
+      "sizeBytes": 4067,
+      "sha256": "7700657cf55a655363b686a935f7a352d0baada6afce4b8efc63543ce530a58b"
+    },
+    {
       "path": "src/test/lean1DeclarationSimplification.test.ts",
       "sizeBytes": 38519,
       "sha256": "bb631da09b593b27ae8b04840ea11d0eace6469f107604f0c9614aca0d101cd7"
@@ -2591,8 +2606,8 @@
     },
     {
       "path": "src/test/studentApplicationRevisionUi.test.ts",
-      "sizeBytes": 1763,
-      "sha256": "e548bca8e63e1ebadd695a9c7222dc0760f136502d578426aff655d041d8e5b3"
+      "sizeBytes": 2496,
+      "sha256": "08f47c015fb3b0eaac982809e1be0b6c008ce2fd1b8b179325fb183ce7d349a0"
     },
     {
       "path": "src/test/studentFacultyEntry.test.ts",

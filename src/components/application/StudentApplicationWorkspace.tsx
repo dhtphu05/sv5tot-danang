@@ -40,6 +40,7 @@ import {
   computeCriteriaAdvisoryStatuses,
   computeDynamicPreSubmitAdvisories,
 } from '../../entities/application/studentApplicationMutators';
+import { resolveStudentApplicationDisplayState } from '../../features/student-portal/resolveStudentApplicationDisplayState';
 import { useStudentWorkspaceDeepLink } from '../../features/student-application/useStudentWorkspaceDeepLink';
 import { useStudentSupplementWorkflow } from '../../features/student-application/useStudentSupplementWorkflow';
 import { useStudentDeclarationAndEvidenceModals } from '../../features/student-application/useStudentDeclarationAndEvidenceModals';
@@ -50,6 +51,7 @@ import { isBackendMode } from '../../shared/config/executionMode';
 import { getApiActorContext } from '../../shared/api/httpClient';
 import { resolveDomainServices } from '../../entities/services';
 import { mergeStudentProfileSnapshots } from '../profile/StudentProfileView';
+import { isStudentApplicationDraft } from '../../entities/application/individualDraftStatus';
 import { useApplicationRevision } from '../../entities/application/useApplicationRevision';
 import { uploadRevisionEvidence } from '../../entities/application/revisionEvidence';
 
@@ -65,7 +67,7 @@ export interface StudentApplicationWorkspaceProps {
   onReturnToNotifications?: () => void;
   onNavigateToResults?: () => void;
   onApplicationChange?: (nextApp: StudentApplicationData) => void;
-  onApplicationSubmitted?: (submittedApp: StudentApplicationData) => void;
+  onApplicationSubmitted: (draft: StudentApplicationData) => Promise<StudentApplicationData>;
   onApplicationUpdated?: (updatedApp: StudentApplicationData) => void;
   onSupplementBusinessResolved?: (
     updatedApp?: StudentApplicationData,
@@ -266,18 +268,20 @@ export const StudentApplicationWorkspace: React.FC<
       }, 0) + (appObj.otherAchievements?.length || 0);
 
     setApplication((prev) => {
-      const prevDeclCount = countDecls(prev);
-      const nextDeclCount = countDecls(initialData);
+      const sameApplication = prev.applicationId === initialData.applicationId &&
+        prev.student.studentId === initialData.student.studentId;
+      const adoptOfficialApplication = isBackendMode() && !isStudentApplicationDraft(initialData) &&
+        (initialData.status !== 'supplement_required' || !hasLocalMutationRef.current ||
+          (initialData.submittedRevision ?? 1) > (prev.submittedRevision ?? 1));
 
-      if (
-        prev.applicationId !== initialData.applicationId ||
-        prev.student.studentId !== initialData.student.studentId
-      ) {
+      if (!sameApplication || adoptOfficialApplication) {
         hasLocalMutationRef.current = false;
         pendingOutboundSyncRef.current = false;
         return initialData;
       }
 
+      const prevDeclCount = countDecls(prev);
+      const nextDeclCount = countDecls(initialData);
       const mergedProfileSnapshot =
         prev.applicantProfileSnapshot || initialData.applicantProfileSnapshot
           ? mergeStudentProfileSnapshots(
@@ -643,29 +647,18 @@ export const StudentApplicationWorkspace: React.FC<
   }, [isRevisionWorkspace, officialApplication, onApplicationChange]);
 
   const handleConfirmSubmission = async () => {
-    if (isRevisionWorkspace) return;
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    if (isRevisionWorkspace || submissionState !== 'draft') return;
+    const submittedApp = await onApplicationSubmitted(application);
+    hasLocalMutationRef.current = false;
+    pendingOutboundSyncRef.current = false;
+    setApplication(submittedApp);
     setIsSubmitDialogOpen(false);
     setInspectorMode('none');
     setIsReviewPaused(false);
-    setSubmissionState('under_review');
-
-    const cleanStudentId = String(application.student?.studentId || '').trim();
-    const resolvedAppId =
-      application.applicationId ||
-      (cleanStudentId ? `APP-2026-DN-${cleanStudentId}` : '');
-    const submittedApp: StudentApplicationData = {
-      ...application,
-      applicationId: resolvedAppId,
-      status: 'under_review',
-      reviewStage: 'SCHOOL',
-      schoolPreliminaryStatus: 'pending_intake',
-      submittedAt: application.submittedAt || new Date().toLocaleDateString('vi-VN'),
-    };
-    setApplicationWithMutation(submittedApp);
+    const { submissionState: confirmedState } = resolveStudentApplicationDisplayState(submittedApp);
+    setSubmissionState(confirmedState);
+    if (confirmedState !== 'under_review') return;
     setActivities(HERO_ACTIVITIES);
-
-    onApplicationSubmitted?.(submittedApp);
     setIsSubmissionSuccessOpen(true);
 
     showToast(

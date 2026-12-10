@@ -40,8 +40,12 @@ import {
 import { resolveSchoolReviewUnit } from '../../staff/schoolReviewTypes';
 import { ApplicationReviewWorkspaceState } from '../../staff/reviewTypes';
 import { isBackendMode } from '../../shared/config/executionMode';
-import { apiRequest } from '../../shared/api/httpClient';
+import { apiRequest, getApiActorContext } from '../../shared/api/httpClient';
+import { resolveDomainServices } from '../../entities/services';
+import { isStudentApplicationDraft } from '../../entities/application/individualDraftStatus';
 import { resolveInstitutionFromUniversity } from '../../demo/fixtures/studentApplication';
+
+import { resolveStudentApplicationDisplayState } from './resolveStudentApplicationDisplayState';
 
 const HERO_STAFF_APP_ID = 'APP-2026-DN-102220123';
 
@@ -314,7 +318,8 @@ export function useStudentPortalWorkflow({
           return nextMap;
         });
       }
-      if (isBackendMode() && targetAppId && nextApp.student?.studentId) {
+      if (isBackendMode() && targetAppId && nextApp.student?.studentId &&
+        (isStudentApplicationDraft(nextApp) || nextApp.status === 'supplement_required')) {
         const signature = JSON.stringify({
           applicationId: targetAppId,
           status: nextApp.status,
@@ -328,7 +333,10 @@ export function useStudentPortalWorkflow({
         if (putStudentViewTimerRef.current) {
           clearTimeout(putStudentViewTimerRef.current);
         }
+        const actorId = getApiActorContext()?.userId;
         putStudentViewTimerRef.current = setTimeout(() => {
+          putStudentViewTimerRef.current = null;
+          if (getApiActorContext()?.userId !== actorId) return;
           lastPutStudentViewSignatureRef.current = signature;
           apiRequest(
             `/api/v2/portal/individual/applications/${encodeURIComponent(targetAppId)}/student-view`,
@@ -352,6 +360,7 @@ export function useStudentPortalWorkflow({
   const handleApplicationUpdated = useCallback(
     (updatedApp: StudentApplicationData) => {
       if (putStudentViewTimerRef.current) clearTimeout(putStudentViewTimerRef.current);
+      putStudentViewTimerRef.current = null;
       setSharedApplication(updatedApp);
       savePersistedDemoSession({ mutatedApplication: updatedApp });
     },
@@ -359,29 +368,87 @@ export function useStudentPortalWorkflow({
   );
 
   const handleApplicationSubmitted = useCallback(
-    (submittedApp: StudentApplicationData) => {
-      const cleanStudentId = String(submittedApp.student?.studentId || '').trim();
-      const targetAppId =
-        submittedApp.applicationId ||
-        (cleanStudentId ? `APP-2026-DN-${cleanStudentId}` : HERO_STAFF_APP_ID);
-      const normalizedSubmittedApp: StudentApplicationData = {
-        ...submittedApp,
-        applicationId: targetAppId,
-      };
-      setSharedApplication(normalizedSubmittedApp);
-      setPrototypeScenarioId('under_review');
-      setHomeScenario('state_g_under_review');
-      setAppSubmissionState('under_review');
-
-      if (isBackendMode()) {
-        apiRequest(
-          `/api/v2/portal/individual/applications/${encodeURIComponent(targetAppId)}/submit`,
-          {
-            method: 'POST',
-            body: { application: normalizedSubmittedApp },
+    async (draft: StudentApplicationData): Promise<StudentApplicationData> => {
+      const backend = isBackendMode();
+      const cleanStudentId = String(draft.student?.studentId || '').trim();
+      const targetAppId = draft.applicationId ||
+        (cleanStudentId ? `APP-2026-DN-${cleanStudentId}` : (backend ? '' : HERO_STAFF_APP_ID));
+      const application = { ...draft, applicationId: targetAppId };
+      let submittedApp: StudentApplicationData;
+      if (backend) {
+        if (!targetAppId) throw new Error('Hồ sơ chưa có mã. Vui lòng mở lại để tiếp tục.');
+        const actor = getApiActorContext();
+        const hadPendingAutosave = Boolean(putStudentViewTimerRef.current);
+        if (putStudentViewTimerRef.current) clearTimeout(putStudentViewTimerRef.current);
+        putStudentViewTimerRef.current = null;
+        try {
+          const result = await resolveDomainServices().individual.submitToSchoolReview({
+            applicationId: targetAppId,
+            application,
+            actor: {
+              id: actor?.userId || cleanStudentId,
+              name: actor?.userName || draft.student.fullName,
+              email: actor?.userEmail || draft.student.email,
+              role: 'STUDENT',
+            },
+          });
+          if (getApiActorContext()?.userId !== actor?.userId) {
+            throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng mở lại hồ sơ.');
           }
-        ).catch(() => {});
+          const confirmed = result.application;
+          if (!result.success || confirmed?.applicationId !== targetAppId ||
+            !(confirmed.submittedAt || confirmed.submittedToSchoolAt)) {
+            throw new Error('Máy chủ chưa ghi nhận hồ sơ. Vui lòng thử lại.');
+          }
+          submittedApp = confirmed;
+        } catch (error) {
+          if (hadPendingAutosave && getApiActorContext()?.userId === actor?.userId) {
+            handleApplicationChange(draft);
+          }
+          throw error;
+        }
+      } else {
+        submittedApp = {
+          ...application,
+          status: 'under_review',
+          reviewStage: 'SCHOOL',
+          schoolPreliminaryStatus: 'pending_intake',
+          submittedAt: application.submittedAt || new Date().toLocaleDateString('vi-VN'),
+        };
       }
+
+      const display = resolveStudentApplicationDisplayState(submittedApp);
+      setSharedApplication(submittedApp);
+      setPrototypeScenarioId(display.scenarioId);
+      setHomeScenario(display.homeScenario);
+      setAppSubmissionState(display.submissionState);
+
+      if (display.submissionState !== 'under_review') {
+        savePersistedDemoSession({ scenarioId: display.scenarioId, mutatedApplication: submittedApp });
+        return submittedApp;
+      }
+
+      setNotifications((prev) => {
+        const resolved = prev.map((n) =>
+          n.isActionable ? { ...n, isActionResolved: true, isRead: true } : n
+        );
+        const submittedNotif: StudentNotificationItem = {
+          ...NOTIF_SUBMISSION_RECEIVED,
+          id: `notif-submitted-${Date.now()}`,
+          isRead: false,
+          timeGroup: 'today',
+          timestamp: 'Vừa xong',
+        };
+        const nextNotifs = [submittedNotif, ...resolved];
+        savePersistedDemoSession({
+          scenarioId: 'under_review',
+          mutatedApplication: submittedApp,
+          mutatedNotifications: nextNotifs,
+        });
+        return nextNotifs;
+      });
+
+      if (backend) return submittedApp;
 
       setStaffApplications((prev) => {
         const criteriaReview = submittedApp.criteria.map((crit) => {
@@ -469,9 +536,7 @@ export function useStudentPortalWorkflow({
                   schoolReviewUnitName: unitName,
                   currentReviewStage: 'SCHOOL' as const,
                   schoolPreliminaryStatus: 'pending_intake' as const,
-                  workflowStatus: (isBackendMode()
-                    ? 'unassigned'
-                    : 'assigned_not_started') as StaffApplicationRecord['workflowStatus'],
+                  workflowStatus: 'assigned_not_started',
                   criteriaReview,
                   totalDeclarations,
                   totalEvidence,
@@ -514,19 +579,15 @@ export function useStudentPortalWorkflow({
           internalDeadline: '10/11/2026',
           eligibilityStatus: 'verified',
           eligibilityLabel: 'Đủ điều kiện nộp hồ sơ',
-          workflowStatus: isBackendMode()
-            ? 'unassigned'
-            : 'assigned_not_started',
-          assignment: isBackendMode()
-            ? null
-            : {
-                applicationId: targetAppId,
-                officerId: 'staff-off-nam',
-                officerName: 'Trần Hoàng Nam',
-                assignedAt: 'Vừa xong',
-                assignedBy: 'Hệ thống',
-                status: 'not_started',
-              },
+          workflowStatus: 'assigned_not_started',
+          assignment: {
+            applicationId: targetAppId,
+            officerId: 'staff-off-nam',
+            officerName: 'Trần Hoàng Nam',
+            assignedAt: 'Vừa xong',
+            assignedBy: 'Hệ thống',
+            status: 'not_started',
+          },
           criteriaReview,
           reviewedCriteriaCount: 0,
           totalCriteriaCount: 5,
@@ -575,27 +636,10 @@ export function useStudentPortalWorkflow({
         ...prev,
       ]);
 
-      setNotifications((prev) => {
-        const resolved = prev.map((n) =>
-          n.isActionable ? { ...n, isActionResolved: true, isRead: true } : n
-        );
-        const submittedNotif: StudentNotificationItem = {
-          ...NOTIF_SUBMISSION_RECEIVED,
-          id: `notif-submitted-${Date.now()}`,
-          isRead: false,
-          timeGroup: 'today',
-          timestamp: 'Vừa xong',
-        };
-        const nextNotifs = [submittedNotif, ...resolved];
-        savePersistedDemoSession({
-          scenarioId: 'under_review',
-          mutatedApplication: submittedApp,
-          mutatedNotifications: nextNotifs,
-        });
-        return nextNotifs;
-      });
+      return submittedApp;
     },
     [
+      handleApplicationChange,
       setSharedApplication,
       setPrototypeScenarioId,
       setHomeScenario,

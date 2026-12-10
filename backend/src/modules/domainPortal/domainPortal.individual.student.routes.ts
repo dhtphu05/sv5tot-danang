@@ -5,7 +5,7 @@
  * submission to School Preliminary Review, and supplement responses.
  */
 
-import { type Router, type Request, type Response } from 'express';
+import type { Router, Response } from 'express';
 import type { IIdentityRepository } from '../identity/identity.repository';
 import {
   SCHOOL_UNIT_MAP,
@@ -30,6 +30,7 @@ import {
   collectAddedEvidenceForScope,
 } from './domainPortal.individual.sync';
 import { dbManager } from '../../shared/database/prismaClient';
+import { ApiError } from '../../shared/errors/apiError';
 
 import type { IEmailService } from '../../shared/email/email.types';
 import { getEmailService } from '../../shared/email';
@@ -37,6 +38,9 @@ import { logger } from '../../shared/logging/logger';
 import { portalProgramHandler } from './programSchoolReview.store';
 import { isProtectedIndividualSnapshot } from '../applicationRevisions/individualRevisionStatus';
 import { refreshIndividualSubmittedRevision } from '../applicationRevisions/individualRevisionProtection';
+import { assertIndividualPortalOwner, persistFirstIndividualSubmission } from './domainPortal.individual.submission';
+import { submittedRevisionOf } from '../applicationRevisions/revisionTypes';
+import { isNeonDbSyncEnabled } from './domainPortal.dbSync';
 
 export interface IndividualStudentRouteDeps {
   identityRepo: IIdentityRepository;
@@ -62,7 +66,7 @@ export function registerIndividualStudentPortalRoutes(
     const storedApplication = portalState.studentApplications[req.params.id];
     const actor = resolveSessionActor(req);
     const isCityOfficer = actor.role === 'CITY_OFFICER';
-    if (isCityOfficer) res.set('Cache-Control', 'private, no-store');
+    res.set('Cache-Control', 'private, no-store');
     if (!storedApplication || (isCityOfficer && !canCityOfficerReadIndividualApplication(
       storedApplication,
       portalState.individualStaffRecords.find((record) => record.applicationId === req.params.id)
@@ -225,6 +229,14 @@ export function registerIndividualStudentPortalRoutes(
   router.put('/individual/applications/:id/student-view', requireAllowedRoles('STUDENT'), portalProgramHandler(async (req, res) => {
     const { id } = req.params;
     await refreshIndividualSubmittedRevision(id);
+    const current = portalState.studentApplications[id];
+    if (current?.submittedToSchoolAt && current.status !== 'supplement_required') {
+      res.status(409).json({
+        success: false, errorCode: 'APPLICATION_REVISION_REQUIRED',
+        error: 'Hồ sơ đã nộp. Vui lòng tải lại để xem bản chính thức.',
+      });
+      return;
+    }
     if (!allowLegacyIndividualEdit(portalState.studentApplications[id], res)) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const incoming = (req.body?.application || req.body || {}) as Record<string, any>;
@@ -271,6 +283,7 @@ export function registerIndividualStudentPortalRoutes(
         existing.student?.studentId ||
         id.replace(/^APP-\d{4}-DN-/, '')
     ).trim();
+    await assertIndividualPortalOwner(id, studentCode, resolveSessionActor(req));
     const studentEmail = String(
       incoming.student?.email ||
         incoming.applicantProfileSnapshot?.email ||
@@ -391,6 +404,7 @@ export function registerIndividualStudentPortalRoutes(
 
     const appId = `APP-2026-DN-${studentCode}`;
     await refreshIndividualSubmittedRevision(appId);
+    await assertIndividualPortalOwner(appId, String(studentCode).trim(), resolveSessionActor(req));
     const existingApp = portalState.studentApplications[appId];
     if (!allowLegacyIndividualEdit(existingApp, res)) return;
     const portalSaved = resolveSavedStudentProfileFromPortalState({
@@ -759,22 +773,11 @@ export function registerIndividualStudentPortalRoutes(
     res.status(200).json({ success: true, data: app });
   }));
 
-  router.post('/individual/applications/:id/submit', requireAllowedRoles('STUDENT'), async (req: Request, res: Response): Promise<void> => {
+  router.post('/individual/applications/:id/submit', requireAllowedRoles('STUDENT'), portalProgramHandler(async (req, res) => {
     const { id } = req.params;
+    await refreshIndividualSubmittedRevision(id);
     const existing = portalState.studentApplications[id];
-    if (existing && canCityOfficerReadIndividualApplication(
-      existing,
-      portalState.individualStaffRecords.find((record) => record.applicationId === id)
-    )) {
-      res.status(200).json({
-        success: true,
-        message: 'Hồ sơ đã được nộp.',
-        schoolReviewUnitId: existing.schoolReviewUnitId,
-        schoolReviewUnitName: existing.schoolReviewUnitName,
-        data: existing,
-      });
-      return;
-    }
+    const existingStaff = portalState.individualStaffRecords.find((record) => record.applicationId === id) ?? null;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const incomingApp = (req.body?.application || undefined) as Record<string, any> | undefined;
     const baseApp = existing || {
@@ -812,7 +815,11 @@ export function registerIndividualStudentPortalRoutes(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const app: Record<string, any> = {
       ...baseApp,
-      student: incomingApp?.student || baseApp.student,
+      student: {
+        ...baseApp.student,
+        ...incomingApp?.student,
+        studentId: baseApp.student?.studentId || incomingApp?.student?.studentId,
+      },
       applicantProfileSnapshot: incomingApp?.applicantProfileSnapshot || baseApp.applicantProfileSnapshot,
       criteria: preservedCriteria,
       otherAchievements: preservedOtherAchievements,
@@ -873,21 +880,32 @@ export function registerIndividualStudentPortalRoutes(
 
     const mapped = resolveSchoolMappingForApp(app);
     app.applicationId = id;
-    app.status = 'under_review';
-    app.reviewStage = 'SCHOOL';
-    app.schoolPreliminaryStatus = 'pending_intake';
     app.schoolReviewUnitId = app.schoolReviewUnitId || mapped.unitId;
     app.schoolReviewUnitName = app.schoolReviewUnitName || mapped.unitName;
     app.trainingInstitutionName = app.trainingInstitutionName || mapped.instName;
-    app.submittedAt = app.submittedAt || new Date().toLocaleDateString('vi-VN');
-    portalState.studentApplications[id] = app;
+    const { application, staff, created, submittedAt } = await persistFirstIndividualSubmission(id, app, existing, existingStaff, actor);
+    const cached = portalState.studentApplications[id];
+    if (!cached || submittedRevisionOf(application) > submittedRevisionOf(cached) ||
+        !cached.submittedToSchoolAt && submittedRevisionOf(application) === submittedRevisionOf(cached)) {
+      portalState.studentApplications[id] = application;
+      if (staff) {
+        const index = portalState.individualStaffRecords.findIndex((record) => record.applicationId === id);
+        if (index < 0) portalState.individualStaffRecords.unshift(staff);
+        else portalState.individualStaffRecords[index] = staff;
+      }
+    }
 
-    syncStaffRecordFromStudentApplication(app, {
-      createIfMissing: true,
-      markSubmitted: true,
-    });
+    if (!created) {
+      res.status(200).json({
+        success: true, message: 'Hồ sơ đã được nộp.',
+        schoolReviewUnitId: application.schoolReviewUnitId,
+        schoolReviewUnitName: application.schoolReviewUnitName,
+        data: application,
+      });
+      return;
+    }
+
     savePortalStateToDisk();
-
     appendPortalAuditLog({
       track: 'INDIVIDUAL',
       applicationId: id,
@@ -914,8 +932,8 @@ export function registerIndividualStudentPortalRoutes(
           awardTitle: app.awardTitle || app.title || 'danh hiệu Sinh viên 5 tốt Thành phố Đà Nẵng',
           seasonName: app.seasonName || app.season || 'Năm học 2025 - 2026',
           institutionName: app.trainingInstitutionName || app.student?.university || mapped.instName || 'Thành phố Đà Nẵng',
-          schoolReviewUnitName: app.schoolReviewUnitName || mapped.unitName || 'Đơn vị xét sơ tuyển cấp Trường',
-          submittedAt: new Date(),
+          schoolReviewUnitName: application.schoolReviewUnitName || mapped.unitName || 'Đơn vị xét sơ tuyển cấp Trường',
+          submittedAt,
           statusName: 'Chờ xét sơ tuyển',
         })
         .catch((err: unknown) => {
@@ -931,13 +949,13 @@ export function registerIndividualStudentPortalRoutes(
     res.status(200).json({
       success: true,
       message: 'Đã nộp hồ sơ về Đơn vị xét sơ tuyển thành công.',
-      schoolReviewUnitId: app.schoolReviewUnitId || 'unit-udn',
-      schoolReviewUnitName: app.schoolReviewUnitName || 'Đại học Đà Nẵng',
-      data: app,
+      schoolReviewUnitId: application.schoolReviewUnitId || 'unit-udn',
+      schoolReviewUnitName: application.schoolReviewUnitName || 'Đại học Đà Nẵng',
+      data: application,
     });
-  });
+  }));
 
-  router.post('/individual/applications/:id/supplement', requireAllowedRoles('STUDENT'), (req: Request, res: Response): void => {
+  router.post('/individual/applications/:id/supplement', requireAllowedRoles('STUDENT'), portalProgramHandler(async (req, res) => {
     const { id } = req.params;
     const {
       requestId,
@@ -958,6 +976,27 @@ export function registerIndividualStudentPortalRoutes(
     };
     const explanation = (rawExplanation || note || '').trim();
     const updatedApplication = rawUpdatedApp || application;
+    const actor = resolveSessionActor(req);
+    if (isNeonDbSyncEnabled()) {
+      await refreshIndividualSubmittedRevision(id);
+      const official = portalState.studentApplications[id];
+      const staff = portalState.individualStaffRecords.find((record) => record.applicationId === id);
+      if (!official || !staff || !canCityOfficerReadIndividualApplication(official, staff)) {
+        throw ApiError.conflict('Hồ sơ chưa được nộp.', 'APPLICATION_NOT_SUBMITTED');
+      }
+      await assertIndividualPortalOwner(id, String(official.student?.studentId ?? '').trim(), actor);
+      if (updatedApplication && submittedRevisionOf(updatedApplication) !== submittedRevisionOf(official)) {
+        throw ApiError.conflict('Hồ sơ đã thay đổi. Vui lòng tải lại trước khi gửi bổ sung.', 'APPLICATION_REVISION_CONFLICT');
+      }
+      const requests = [...(official.supplementRequests || []), ...(staff.workspaceState?.supplementRequests || [])];
+      if (!requests.some((request) =>
+        (requestId ? request.id === requestId : rawIsFullyCompleted === true) &&
+        (request.status === 'open' || request.staffStatus === 'waiting_student' ||
+          request.status === 'active' && !['student_returned', 'resumed_review', 'closed'].includes(request.staffStatus))
+      )) {
+        throw ApiError.conflict('Yêu cầu bổ sung đã được xử lý hoặc đã thay đổi.', 'SUPPLEMENT_REQUEST_NOT_OPEN');
+      }
+    }
     const nowStr = new Date().toLocaleDateString('vi-VN');
 
     if (updatedApplication && typeof updatedApplication === 'object') {
@@ -1323,7 +1362,6 @@ export function registerIndividualStudentPortalRoutes(
     portalState.individualStaffRecords[idx] = updated;
     savePortalStateToDisk();
 
-    const actor = resolveSessionActor(req);
     appendPortalAuditLog({
       track: 'INDIVIDUAL',
       applicationId: id,
@@ -1341,15 +1379,9 @@ export function registerIndividualStudentPortalRoutes(
       try {
         const targetDbReq = await prisma.supplementRequest.findFirst({
           where: {
-            OR: [
-              ...(requestId ? [{ id: requestId }] : []),
-              {
-                individualApplication: {
-                  OR: [{ id }, { applicationCode: id }],
-                },
-                status: 'OPEN',
-              },
-            ],
+            ...(requestId ? { id: requestId } : {}),
+            individualApplication: { OR: [{ id }, { applicationCode: id }] },
+            status: 'OPEN',
           },
         });
         if (targetDbReq) {
@@ -1384,5 +1416,5 @@ export function registerIndividualStudentPortalRoutes(
     }).catch(() => {});
 
     res.status(200).json({ success: true, data: updated });
-  });
+  }));
 }

@@ -70,6 +70,7 @@ import {
 } from './components/profile/StudentProfileView';
 import { useStaffWorkflowCoordination } from './features/staff-workflow/useStaffWorkflowCoordination';
 import { useStudentPortalWorkflow } from './features/student-portal/useStudentPortalWorkflow';
+import { resolveStudentApplicationDisplayState } from './features/student-portal/resolveStudentApplicationDisplayState';
 import { usePublicAuthSessionTransition } from './features/public-auth/usePublicAuthSessionTransition';
 import { StaffPortalPage } from './pages/staff-portal/StaffPortalPage';
 import { StudentPortalPage } from './pages/student-portal/StudentPortalPage';
@@ -77,12 +78,14 @@ import { PublicEntryPortalPage } from './pages/public-portal/PublicEntryPortalPa
 import { resolveDomainServices } from './entities/services';
 import {
   AUTH_SESSION_EXPIRED_EVENT,
+  BackendApiError,
   apiRequest,
   getApiActorContext,
   hasActiveAuthSession,
   setApiActorContext,
 } from './shared/api/httpClient';
 import { isBackendMode } from './shared/config/executionMode';
+import { isStudentApplicationDraft } from './entities/application/individualDraftStatus';
 
 export default function App() {
   const initialSession = useMemo(() => resolveInitialRouteAndSession(), []);
@@ -202,7 +205,7 @@ export default function App() {
             mergedSnapshot.institutionName || prev.trainingInstitutionName,
         };
         savePersistedDemoSession({ mutatedApplication: nextApp });
-        if (isBackendMode() && nextApp.student.studentId && nextApp.applicationId) {
+        if (isBackendMode() && nextApp.student.studentId && nextApp.applicationId && isStudentApplicationDraft(nextApp)) {
           apiRequest(
             `/api/v2/portal/individual/applications/${encodeURIComponent(nextApp.applicationId)}/student-view`,
             {
@@ -594,81 +597,33 @@ export default function App() {
     }
 
     const targetAppId = `APP-2026-DN-${studentIdentity.studentId}`;
+    const isCurrentStudentApplication = (app: StudentApplicationData) =>
+      app.applicationId === targetAppId &&
+      app.student?.studentId === studentIdentity.studentId &&
+      !isDemoFixtureApplication(app, studentIdentity.studentId);
 
     // 2. Hydrate student application from /api/v2/portal/individual/applications/:id/student-view
     services.individual
       .getStudentApplication(targetAppId)
       .then((remoteApp) => {
-        if (cancelled || !remoteApp || !remoteApp.applicationId) return;
+        if (cancelled || remoteApp?.applicationId !== targetAppId) return;
         const hydratedCriteria = buildCriteriaFromDefinitions(remoteApp.criteria);
         const hydratedApp: StudentApplicationData = {
           ...remoteApp,
           criteria: hydratedCriteria,
         };
         const st = String(hydratedApp.status || '').trim();
-        const sp = String(hydratedApp.schoolPreliminaryStatus || '').trim();
-        const isDraftApp =
-          !st ||
-          st === 'draft' ||
-          st === 'Đang hoàn thiện' ||
-          st === 'Đang hoàn thiện hồ sơ' ||
-          st === 'Chưa bắt đầu' ||
-          (sp === 'school_not_submitted' &&
-            st !== 'under_review' &&
-            st !== 'submitted' &&
-            st !== 'supplement_required' &&
-            st !== 'supplement_sent' &&
-            st !== 'all_reviewed' &&
-            st !== 'recognized' &&
-            st !== 'not_recognized');
-        const resolvedScenarioId: PrototypeScenarioId =
-          st === 'supplement_required'
-            ? 'supplement_required'
-            : st === 'supplement_sent'
-            ? 'supplement_submitted'
-            : st === 'recognized'
-            ? 'final_recognized'
-            : st === 'not_recognized'
-            ? 'final_not_recognized'
-            : st === 'all_reviewed'
-            ? 'waiting_final'
-            : !isDraftApp
-            ? 'under_review'
-            : 'draft';
-        const resolvedHomeScenario: HomeDevScenarioId =
-          st === 'supplement_required'
-            ? 'state_h_supplement_active'
-            : st === 'supplement_sent'
-            ? 'state_i_supplement_sent'
-            : st === 'recognized'
-            ? 'state_k_recognized'
-            : st === 'not_recognized'
-            ? 'state_l_not_recognized'
-            : st === 'all_reviewed'
-            ? 'state_j_waiting_final'
-            : !isDraftApp
-            ? 'state_g_under_review'
-            : 'state_b_draft_clean';
-        const resolvedSubState: ApplicationSubmissionState =
-          st === 'supplement_required'
-            ? 'supplement_required'
-            : st === 'supplement_sent'
-            ? 'supplement_sent'
-            : st === 'recognized' || st === 'not_recognized'
-            ? 'result_published'
-            : st === 'all_reviewed'
-            ? 'all_reviewed'
-            : !isDraftApp
-            ? 'under_review'
-            : 'draft';
+        const {
+          scenarioId: resolvedScenarioId,
+          homeScenario: resolvedHomeScenario,
+          submissionState: resolvedSubState,
+        } = resolveStudentApplicationDisplayState(hydratedApp);
+        const isDraftApp = resolvedSubState === 'draft';
 
         setSharedApplication((prev) => {
-          const remoteDecls = countAppDeclarations(hydratedApp);
-          const localDecls =
-            prev.student?.studentId === studentIdentity.studentId &&
-            !isDemoFixtureApplication(prev, studentIdentity.studentId)
-              ? countAppDeclarations(prev)
-              : 0;
+          const recoverLocalDraft = isDraftApp && isCurrentStudentApplication(prev) &&
+            isStudentApplicationDraft(prev) && countAppDeclarations(hydratedApp) === 0 &&
+            countAppDeclarations(prev) > 0;
           const cachedProfile = loadPersistedStudentProfile({
             studentId: studentIdentity.studentId,
             email:
@@ -691,14 +646,8 @@ export default function App() {
           });
           const finalApp: StudentApplicationData = {
             ...hydratedApp,
-            criteria:
-              remoteDecls === 0 && localDecls > 0
-                ? prev.criteria
-                : hydratedApp.criteria,
-            otherAchievements:
-              remoteDecls === 0 && localDecls > 0
-                ? prev.otherAchievements
-                : hydratedApp.otherAchievements ?? prev.otherAchievements,
+            criteria: recoverLocalDraft ? prev.criteria : hydratedApp.criteria,
+            otherAchievements: recoverLocalDraft ? prev.otherAchievements : hydratedApp.otherAchievements,
             applicantProfileSnapshot: mergedSnapshot,
             student: {
               ...hydratedApp.student,
@@ -725,7 +674,7 @@ export default function App() {
               mergedSnapshot.institutionName ||
               hydratedApp.trainingInstitutionName,
           };
-          if (remoteDecls === 0 && localDecls > 0) {
+          if (recoverLocalDraft) {
             apiRequest(
               `/api/v2/portal/individual/applications/${encodeURIComponent(targetAppId)}/student-view`,
               {
@@ -850,11 +799,12 @@ export default function App() {
         setHomeScenario(resolvedHomeScenario);
         setAppSubmissionState(resolvedSubState);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        if (cancelled || !(error instanceof BackendApiError) ||
+          error.status !== 404 || error.code !== 'APPLICATION_NOT_FOUND') return;
         setSharedApplication((prev) => {
-          const isSameStudent =
-            prev.student?.studentId === studentIdentity.studentId &&
-            !isDemoFixtureApplication(prev, studentIdentity.studentId);
+          const isSameStudent = isCurrentStudentApplication(prev);
+          if (isSameStudent && !isStudentApplicationDraft(prev)) return prev;
           const basePrev = isSameStudent
             ? prev
             : buildCleanStudentApplication({

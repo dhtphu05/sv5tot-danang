@@ -7,6 +7,7 @@
 import React from 'react';
 import { AppShell } from '../../components/shell/AppShell';
 import { StudentHomeView } from '../../components/home/StudentHomeView';
+import { isBackendMode } from '../../shared/config/executionMode';
 import { StudentApplicationWorkspace } from '../../components/application/StudentApplicationWorkspace';
 import { EvidenceLibraryView } from '../../components/evidence/EvidenceLibraryView';
 import { StudentProfileView, type StudentProfileViewProps } from '../../components/profile/StudentProfileView';
@@ -101,7 +102,7 @@ export interface StudentPortalPageProps {
   pendingDeepLink: ResolvedDeepLinkDestination | null;
   handleConsumeDeepLink: () => void;
   handleApplicationChange: (nextApp: StudentApplicationData) => void;
-  handleApplicationSubmitted: (submittedApp: StudentApplicationData) => void;
+  handleApplicationSubmitted: (draft: StudentApplicationData) => Promise<StudentApplicationData>;
   handleApplicationUpdated: (updatedApp: StudentApplicationData) => void;
   handleSupplementBusinessResolved: (
     updatedApp?: StudentApplicationData,
@@ -324,7 +325,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
           />
         ) : (
           <StudentApplicationWorkspace
-            key={`${homeScenario}-${scenarioResetKey}`}
+            key={`${isBackendMode() ? activeStoreState.application.applicationId : homeScenario}-${scenarioResetKey}`}
             hasApplication={activeStoreState.hasApplication}
             onStartNewApplication={handleStartNewApplication}
             initialData={activeStoreState.application}

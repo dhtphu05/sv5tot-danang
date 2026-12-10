@@ -60,6 +60,7 @@ test('synchronizing a submitted application preserves its legacy institution and
   await syncStudentApplicationToRelationalTables(prisma, {
     applicationId: 'AP-QA-SUBMITTED-UDN',
     status: 'submitted',
+    submittedToSchoolAt: '2026-11-01T00:00:00.000Z',
     schoolPreliminaryStatus: 'school_pending',
     schoolReviewUnitId: 'unit-udn',
     student: { studentId: 'QA-002', fullName: 'Sinh viên kiểm thử' },
@@ -71,4 +72,22 @@ test('synchronizing a submitted application preserves its legacy institution and
   assert.equal(update.schoolReviewUnitId, undefined);
   assert.equal(update.applicantProfileSnapshot, undefined);
   assert.deepEqual(userWrites, []);
+});
+
+test('legacy Portal synchronization cannot replace an existing dossier under a different code', async () => {
+  const { prisma, applicationWrites } = createPrismaFixture({
+    id: 'normalized-dossier',
+    applicationCode: 'HS-2026-CODE',
+    currentReviewStage: 'SCHOOL_PRELIMINARY',
+    schoolPreliminaryStatus: 'PENDING_SCHOOL_REVIEW',
+    submittedToSchoolAt: new Date('2026-11-01T00:00:00Z'),
+  });
+  await syncStudentApplicationToRelationalTables(prisma, {
+    applicationId: 'APP-2026-DN-QA-003',
+    status: 'under_review',
+    submittedToSchoolAt: '2026-11-01T00:00:00.000Z',
+    schoolPreliminaryStatus: 'pending_intake',
+    student: { studentId: 'QA-003' },
+  });
+  assert.deepEqual(applicationWrites, []);
 });

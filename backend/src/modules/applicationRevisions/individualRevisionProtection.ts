@@ -1,7 +1,7 @@
 import { ApiError } from '../../shared/errors/apiError';
 import { dbManager } from '../../shared/database/prismaClient';
 import { isNeonDbSyncEnabled } from '../domainPortal/domainPortal.dbSync';
-import { portalState, resolveSessionActor } from '../domainPortal/domainPortal.state';
+import { portalState, type resolveSessionActor } from '../domainPortal/domainPortal.state';
 import {
   isIndividualPendingRevision,
   lockIndividualRevisionRow,
@@ -9,17 +9,24 @@ import {
 } from './individualRevisionAdapter';
 import { isApplicationRevisionEnabled } from './revisionPolicy';
 import { submittedRevisionOf, type RevisionApplication, type RevisionTx } from './revisionTypes';
-import { rememberIndividualRevisionSeason } from './individualRevisionStatus';
+import { isNewerIndividualSubmission, rememberIndividualRevisionSeason } from './individualRevisionStatus';
 
-function copyAuthoritativeRevision(
+export function copyAuthoritativeRevision(
   id: string,
   application?: RevisionApplication,
   staff?: RevisionApplication
 ): void {
   const current = portalState.studentApplications[id];
-  if (!application || submittedRevisionOf(application) <= submittedRevisionOf(current ?? {})) return;
-  portalState.studentApplications[id] = application;
   const idx = portalState.individualStaffRecords.findIndex((record) => record.applicationId === id);
+  if (!application) return;
+  if (!isNewerIndividualSubmission(current, application)) {
+    if (staff && idx < 0 && current && submittedRevisionOf(application) === submittedRevisionOf(current) &&
+        Boolean(current.submittedToSchoolAt || current.submittedAt)) {
+      portalState.individualStaffRecords.push(staff);
+    }
+    return;
+  }
+  portalState.studentApplications[id] = application;
   if (staff) {
     if (idx < 0) portalState.individualStaffRecords.push(staff);
     else portalState.individualStaffRecords[idx] = staff;
@@ -45,16 +52,25 @@ export async function refreshIndividualSubmittedRevisions(): Promise<void> {
   if (!isNeonDbSyncEnabled()) return;
   const prisma = await dbManager.getClient();
   if (!prisma) return;
+  const knownStaffIds = new Set(portalState.individualStaffRecords.map((record) => record.applicationId));
+  const knownSubmissionStages = Object.entries(portalState.studentApplications)
+    .filter(([id, application]) => knownStaffIds.has(id) && Boolean(application.submittedToSchoolAt || application.submittedAt))
+    .map(([id, application]) => `${id}:${application.reviewStage ?? ''}`);
   const [schema] = await prisma.$queryRawUnsafe(
-    "SELECT to_regclass('application_revision_history') IS NOT NULL AS available"
+    "SELECT to_regclass('portal_persistent_records') IS NOT NULL AS available"
   ) as Array<{ available: boolean }>;
   if (!schema?.available) return;
   const rows = await prisma.$queryRawUnsafe(
     `SELECT record."record_key", record."collection", record."payload"
-       FROM (SELECT DISTINCT application_id FROM application_revision_history
-             WHERE track = 'individual' AND version > 1) published
-       JOIN "portal_persistent_records" record ON record."record_key" = published.application_id
-       WHERE record."collection" IN ('student_application', 'staff_record')`
+       FROM "portal_persistent_records" published
+       JOIN "portal_persistent_records" record ON record."record_key" = published."record_key"
+       WHERE published."collection" = 'student_application'
+         AND (published."payload" ? 'lastResubmittedAt' OR
+              ((published."payload"->>'submittedToSchoolAt' IS NOT NULL OR
+                published."payload"->>'submittedAt' IS NOT NULL) AND
+               CONCAT(published."record_key", ':', published."payload"->>'reviewStage') <> ALL($1::text[])))
+         AND record."collection" IN ('student_application', 'staff_record')`,
+    knownSubmissionStages
   ) as Array<{ record_key: string; collection: string; payload: RevisionApplication }>;
   const staff = new Map(rows.filter((row) => row.collection === 'staff_record')
     .map(({ record_key, payload }) => [record_key, payload]));

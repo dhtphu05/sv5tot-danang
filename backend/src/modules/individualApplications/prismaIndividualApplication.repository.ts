@@ -38,6 +38,7 @@ interface RawEvidenceLinkRecord {
   individualDeclarationItemId: string;
   linkedByUserId: string;
   linkedAt: Date;
+  unlinkedAt?: Date | null;
   evidenceObject?: RawEvidenceObjectRecord | null;
 }
 
@@ -521,7 +522,7 @@ export class PrismaIndividualApplicationRepository implements IIndividualApplica
   ): Promise<ApplicationEvidenceLinkDto[]> {
     const prisma = await this.getPrisma();
     const links = (await prisma.applicationEvidenceLink.findMany({
-      where: { individualDeclarationItemId: declarationItemId },
+      where: { individualDeclarationItemId: declarationItemId, unlinkedAt: null },
       include: {
         evidenceObject: true,
       },
@@ -648,7 +649,7 @@ export class PrismaIndividualApplicationRepository implements IIndividualApplica
       selfStatus: d.selfStatus,
       createdAt: d.createdAt,
       updatedAt: d.updatedAt,
-      evidenceLinks: d.evidenceLinks?.map((l) => this.mapEvidenceLinkToDto(l)),
+      evidenceLinks: d.evidenceLinks?.filter((link) => !link.unlinkedAt).map((link) => this.mapEvidenceLinkToDto(link)),
     };
   }
 

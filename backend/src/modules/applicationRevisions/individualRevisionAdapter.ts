@@ -6,6 +6,7 @@ import {
 } from '../domainPortal/domainPortal.individual.sync';
 import { portalState } from '../domainPortal/domainPortal.state';
 import { projectIndividualRevisionToRelationalTables } from '../domainPortal/domainPortal.dbSync';
+import { isNewerIndividualSubmission } from './individualRevisionStatus';
 import type {
   RevisionAdapter,
   RevisionApplication,
@@ -270,6 +271,7 @@ export const individualRevisionAdapter: RevisionAdapter = {
     return updated;
   },
   afterPublish(target, application) {
+    if (!isNewerIndividualSubmission(portalState.studentApplications[target.id], application)) return;
     const { staff } = target.source as IndividualSource;
     portalState.studentApplications[target.id] = application;
     const idx = portalState.individualStaffRecords.findIndex((record) => record.applicationId === target.id);
