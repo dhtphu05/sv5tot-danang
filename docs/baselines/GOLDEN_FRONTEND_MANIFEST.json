@@ -451,8 +451,8 @@
     },
     {
       "path": "src/components/application/ApplicationHeader.tsx",
-      "sizeBytes": 5653,
-      "sha256": "a2f36b6294d7a3805b01c6d002a546d997a5b7a7e2a020b3c48b37c83eda6ff7"
+      "sizeBytes": 5709,
+      "sha256": "cb364f4422c0aa3defe59e1b3eb8f1f851a89de92953d5cf441b6b2e5015fe64"
     },
     {
       "path": "src/components/application/ApplicationPreSubmitSummary.tsx",
@@ -506,8 +506,8 @@
     },
     {
       "path": "src/components/application/StudentApplicationWorkspace.tsx",
-      "sizeBytes": 43063,
-      "sha256": "1f701bc786cc1dc4a9d7f63703d128d501ddf7101c21a66536c786bab8203e40"
+      "sizeBytes": 43876,
+      "sha256": "641c64ef6f418f18a05de56ee8d11ced605a4cd5c081ade7c2b2abdeefabe0c7"
     },
     {
       "path": "src/components/application/modal/InlineEvidenceSection.tsx",
@@ -566,8 +566,8 @@
     },
     {
       "path": "src/components/collective/CollectiveWorkspace.tsx",
-      "sizeBytes": 21987,
-      "sha256": "b49a55fe29fd872f8c6c4da32f03b6cbee603ea4d36d2fdc153a78fbfb306af5"
+      "sizeBytes": 22580,
+      "sha256": "3ca3d827728775c6a6bdc07ff0e864d34923fbe63ce66406bfc77cf649545c9a"
     },
     {
       "path": "src/components/collective/CreateCollectiveModal.tsx",
@@ -591,8 +591,8 @@
     },
     {
       "path": "src/components/collective/forms/CollectiveWorkspaceHeader.tsx",
-      "sizeBytes": 5022,
-      "sha256": "531f6203a69a9355b75bd8ff50d9089136afc008882c210567ef44347f9bf696"
+      "sizeBytes": 5457,
+      "sha256": "6290a092210e5732fd8e466444002666c2ee70a08a30ede1686ca8c7e6075b0e"
     },
     {
       "path": "src/components/collective/forms/TT01RecognitionForm.tsx",
@@ -616,8 +616,8 @@
     },
     {
       "path": "src/components/collective/hooks/useCollectiveWorkspace.ts",
-      "sizeBytes": 29698,
-      "sha256": "1cf1bd2337ff79284daf7a6cea685a52d4e21e7f7cf9ac0ce39cd524dc48ce47"
+      "sizeBytes": 30831,
+      "sha256": "0668b022c42ed7b47d5f6f9484c7606bf5cfeb0c373be752181a59de795d4326"
     },
     {
       "path": "src/components/collective/portal/CollectiveAccountTab.tsx",
@@ -1186,8 +1186,8 @@
     },
     {
       "path": "src/components/white-bird/WhiteBirdPortal.tsx",
-      "sizeBytes": 265799,
-      "sha256": "66350e32161e4b14aa46573d5614fe77fc942b2e14d0789720d1a5e74d7c13d0"
+      "sizeBytes": 266981,
+      "sha256": "ab156b9b871eb64a9d556ebbcd63e991387c9f367b063efd821cd949e734e87c"
     },
     {
       "path": "src/components/white-bird/whiteBirdStore.ts",
@@ -1326,8 +1326,8 @@
     },
     {
       "path": "src/entities/application/useApplicationRevision.ts",
-      "sizeBytes": 7660,
-      "sha256": "d67ab24b6ac07ea3dc8877705b63ebc729d6f972b5ba32cf6681cbc02aae3224"
+      "sizeBytes": 7711,
+      "sha256": "e24253a9e57e65a456d05edc2a1e647c5c56871cc221e9ba06c7fad2441737c3"
     },
     {
       "path": "src/entities/collective/collectiveCalculations.ts",
@@ -1606,8 +1606,8 @@
     },
     {
       "path": "src/features/student-application/useStudentSupplementWorkflow.ts",
-      "sizeBytes": 15346,
-      "sha256": "990bbfa7257516adb464c7f54f037ddaea5366c359220628e181269be0fe6d30"
+      "sizeBytes": 15794,
+      "sha256": "23b0822a0f5f09aed32353828d8b210c45806514177241ae0b070613e2237ba2"
     },
     {
       "path": "src/features/student-application/useStudentWorkspaceDeepLink.ts",
@@ -1621,8 +1621,8 @@
     },
     {
       "path": "src/features/student-portal/useStudentPortalWorkflow.ts",
-      "sizeBytes": 37159,
-      "sha256": "83c0472fa18f0f9eb92284e503c0d2218dacb79239f6de9d23af38d9a3ae9368"
+      "sizeBytes": 38072,
+      "sha256": "60d71672867b9cdb49e0063839b0adc2ba15b3549fd67135825f2aa3ac87ab02"
     },
     {
       "path": "src/features/supplement-request/SupplementComposers.tsx",
@@ -1681,8 +1681,8 @@
     },
     {
       "path": "src/pages/student-portal/StudentPortalPage.tsx",
-      "sizeBytes": 16557,
-      "sha256": "9e430d7eff442374dbf8cb8d78ef44b258a0fe5afd0f0cc4f73ff1d7b9701563"
+      "sizeBytes": 16607,
+      "sha256": "44ab54f7a2d1671b9f16a1e49b1a33368fdf951604f4cf1b735bdaf1246f5fe8"
     },
     {
       "path": "src/playground/DesignPlayground.tsx",

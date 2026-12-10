@@ -75,7 +75,7 @@ export interface StudentApplicationWorkspaceProps {
     explanationNote?: string,
     requestId?: string,
     isFullyCompleted?: boolean
-  ) => void | Promise<void>;
+  ) => StudentApplicationData | void | Promise<StudentApplicationData | void>;
   onEvidenceBusinessResolved?: (fileId: string) => void;
   submissionDeadlineText?: string;
   reviewStage?: 'SCHOOL' | 'CITY' | 'COMPLETED';
@@ -200,11 +200,13 @@ export const StudentApplicationWorkspace: React.FC<
 
   const [officialApplication, setApplication] =
     useState<StudentApplicationData>(() => initialData);
+  const [supplementRefresh, setSupplementRefresh] = useState(0);
   const canCheckRevision = isBackendMode() && hasApplication &&
-    ['under_review', 'submitted'].includes(initialSubmissionState);
+    ['under_review', 'submitted', 'supplement_required', 'supplement_sent'].includes(initialSubmissionState);
   const revision = useApplicationRevision<StudentApplicationData>(
     'individual',
-    canCheckRevision ? initialData.applicationId : null
+    canCheckRevision ? initialData.applicationId : null,
+    supplementRefresh
   );
   const isRevisionWorkspace = revision.enabled;
   const canEditRevision = revision.eligible && !revision.submitting;
@@ -403,7 +405,7 @@ export const StudentApplicationWorkspace: React.FC<
     recordSupplementEvidenceRemoved,
     recordSupplementExplanation,
     handleApplySupplementScenario,
-    handleConfirmSendSupplement,
+    handleConfirmSendSupplement: sendSupplement,
     handleViewSupplementRequest,
   } = useStudentSupplementWorkflow({
     initialData,
@@ -412,6 +414,12 @@ export const StudentApplicationWorkspace: React.FC<
     submissionState,
     setSubmissionState,
     setApplication: setApplicationWithMutation,
+    acceptSavedApplication: (saved) => {
+      hasLocalMutationRef.current = false;
+      pendingOutboundSyncRef.current = false;
+      setApplication(saved);
+      setSupplementRefresh((value) => value + 1);
+    },
     setActivities,
     setExpandedCriteria,
     setExpandedRowId,
@@ -667,6 +675,14 @@ export const StudentApplicationWorkspace: React.FC<
       'Hồ sơ Sinh viên 5 tốt của bạn đã được gửi thành công đến Hội Sinh viên Thành phố Đà Nẵng!',
       5000
     );
+  };
+
+  const handleConfirmSendSupplement = async (requestId?: string, explanationNote?: string) => {
+    if (revision.eligible && (revision.draft || revision.pending || revision.submitting || revisionUploads > 0)) {
+      showToast('Bấm Cập nhật để gửi phần chỉnh sửa, sau đó gửi yêu cầu bổ sung.');
+      return;
+    }
+    await sendSupplement(requestId, explanationNote);
   };
 
   const handleUpdateApplication = async () => {

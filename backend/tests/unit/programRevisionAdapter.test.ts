@@ -81,6 +81,64 @@ describe('submitted program revisions', () => {
     assert.equal(isUnreviewedProgram(reviewed), false);
   });
 
+  it('keeps an open supplement and only invalidates changed criteria already graded by the unit', () => {
+    const submitted = {
+      ...official,
+      schoolReview: {
+        ...official.schoolReview!,
+        version: 4,
+        startedAt: firstSubmission,
+        status: 'supplement_requested' as const,
+        criteria: { WB01: { status: 'met' as const }, WB02: { status: 'met' as const } },
+        supplement: { criteria: ['WB03'], note: 'Cần bổ sung', requestedAt: firstSubmission },
+      },
+    };
+    const updated = buildPortalProgramRevision('white-bird', submitted, {
+      requirements: { wb02: { reportTitle: 'Báo cáo đã cập nhật' } },
+    }, 2, updatedAt);
+    assert.equal(updated.schoolReview?.version, 5);
+    assert.equal(updated.schoolReview?.status, 'supplement_requested');
+    assert.deepEqual(updated.schoolReview?.supplement, submitted.schoolReview.supplement);
+    assert.deepEqual(updated.schoolReview?.criteria, { WB01: { status: 'met' } });
+    assert.deepEqual(updated.schoolReview?.recheckCriteria, ['WB02']);
+    assert.equal(updated.schoolReview?.submittedAt, firstSubmission);
+    assert.equal(updated.schoolReview?.startedAt, firstSubmission);
+    assert.equal(updated.schoolReview?.lastUnitAmendment, undefined);
+    assert.throws(() => applyProgramSchoolReviewAction(
+      updated.schoolReview!, { action: 'criterion', criterion: 'WB02', judgment: 'met', expectedVersion: 4 },
+      ['WB01', 'WB02'], updatedAt,
+    ), { code: 'VERSION_CONFLICT' });
+  });
+
+  it('invalidates TT02 and TT03 together when a shared total changes', () => {
+    const collective = {
+      ...official,
+      tt02: { totalMembers: 10, participatingCount: 10 },
+      tt03: { recognizedCount: 3 },
+      schoolReview: {
+        ...official.schoolReview!,
+        version: 4,
+        criteria: {
+          TT01: { status: 'met' as const }, TT02: { status: 'met' as const }, TT03: { status: 'met' as const },
+        },
+      },
+    };
+    const updated = buildPortalProgramRevision('collective', collective, {
+      tt02: { totalMembers: 11, participatingCount: 11 },
+    }, 2, updatedAt);
+    assert.deepEqual(updated.schoolReview?.criteria, { TT01: { status: 'met' } });
+    assert.deepEqual(updated.schoolReview?.recheckCriteria, ['TT02', 'TT03']);
+    assert.equal(updated.tt02.totalMembers, 11);
+  });
+
+  it('rejects direct publication after the unit has concluded or forwarded the dossier', () => {
+    for (const status of ['recommended', 'not_recommended', 'forwarded'] as const) {
+      assert.throws(() => buildPortalProgramRevision('white-bird', {
+        ...official, schoolReview: { ...official.schoolReview!, status },
+      }, {}, 2, updatedAt), { code: 'REVISION_REVIEW_STARTED' });
+    }
+  });
+
   it('validates updated declaration fields and preserves the canonical preview of retained evidence', () => {
     assert.throws(() => buildPortalProgramRevision('white-bird', official, {
       requirements: { wb02: { reportTitle: { wrong: 'type' } } },

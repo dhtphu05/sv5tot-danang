@@ -12,6 +12,7 @@ export interface CollectiveWorkspaceHeaderProps {
   onOpenResult: () => void;
   onOpenPreSubmit: () => void;
   revisionAction?: { canUpdate: boolean; submitting: boolean; onUpdate: () => void };
+  supplementAction?: { disabled: boolean };
 }
 
 export const CollectiveWorkspaceHeader: React.FC<CollectiveWorkspaceHeaderProps> = ({
@@ -23,6 +24,7 @@ export const CollectiveWorkspaceHeader: React.FC<CollectiveWorkspaceHeaderProps>
   onOpenResult,
   onOpenPreSubmit,
   revisionAction,
+  supplementAction,
 }) => {
   return (
     <header className="bg-white border-b border-[#DCE7EE] px-6 py-4 shrink-0 shadow-2xs">
@@ -116,6 +118,19 @@ export const CollectiveWorkspaceHeader: React.FC<CollectiveWorkspaceHeaderProps>
                 </span>
               </Button>
             </>
+          )}
+
+          {supplementAction && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={supplementAction.disabled}
+              onClick={onOpenPreSubmit}
+              className="gap-1.5"
+            >
+              <Send size={15} />
+              Gửi bổ sung đến đơn vị
+            </Button>
           )}
 
           {isReadOnly && status !== 'published' && (

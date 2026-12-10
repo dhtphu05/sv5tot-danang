@@ -35,6 +35,7 @@ interface UseStudentSupplementWorkflowParams {
   submissionState: ApplicationSubmissionState;
   setSubmissionState: React.Dispatch<React.SetStateAction<ApplicationSubmissionState>>;
   setApplication: React.Dispatch<React.SetStateAction<StudentApplicationData>>;
+  acceptSavedApplication: (application: StudentApplicationData) => void;
   setActivities: React.Dispatch<React.SetStateAction<TrackingActivity[]>>;
   setExpandedCriteria: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
   setExpandedRowId: React.Dispatch<React.SetStateAction<string | null>>;
@@ -45,7 +46,7 @@ interface UseStudentSupplementWorkflowParams {
     explanationNote?: string,
     requestId?: string,
     isFullyCompleted?: boolean
-  ) => void | Promise<void>;
+  ) => StudentApplicationData | void | Promise<StudentApplicationData | void>;
 }
 
 export function useStudentSupplementWorkflow({
@@ -55,6 +56,7 @@ export function useStudentSupplementWorkflow({
   submissionState,
   setSubmissionState,
   setApplication,
+  acceptSavedApplication,
   setActivities,
   setExpandedCriteria,
   setExpandedRowId,
@@ -272,8 +274,7 @@ export function useStudentSupplementWorkflow({
           }
         : r
     );
-    const remainingActive = updatedRequests.filter((r) => r.status === 'active');
-    const allCompleted = remainingActive.length === 0;
+    const allCompleted = !updatedRequests.some((r) => r.status === 'active');
 
     const buildUpdatedApp = (prevApp: StudentApplicationData): StudentApplicationData => {
       const nextCriteria = prevApp.criteria.map((c) => {
@@ -341,8 +342,9 @@ export function useStudentSupplementWorkflow({
 
     const resolvedNextApp = application ? buildUpdatedApp(application) : undefined;
 
+    let official: StudentApplicationData | void;
     try {
-      await onSupplementBusinessResolved?.(resolvedNextApp, finalExplanation, targetReq.id, allCompleted);
+      official = await onSupplementBusinessResolved?.(resolvedNextApp, finalExplanation, targetReq.id, allCompleted);
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Chưa thể gửi bổ sung. Vui lòng thử lại.', 6000);
       return;
@@ -350,33 +352,34 @@ export function useStudentSupplementWorkflow({
       setIsSupplementSubmitting(false);
     }
 
+    const nextRequests = official?.supplementRequests ?? updatedRequests;
+    const remainingActive = nextRequests.filter((request) => request.status === 'active');
+    const completed = official ? official.status === 'supplement_sent' : allCompleted;
+    const nextActive = completed ? undefined : remainingActive[0];
     setIsSupplementConfirmOpen(false);
-    setSupplementRequests(updatedRequests);
-    if (allCompleted) {
-      setSubmissionState('supplement_sent');
-      setActiveSupplementRequestId(null);
-    } else {
-      const nextActive = remainingActive[0];
-      setSubmissionState('supplement_required');
-      setActiveSupplementRequestId(nextActive.id);
+    setSupplementRequests(nextRequests);
+    setSubmissionState(completed ? 'supplement_sent' : 'supplement_required');
+    setActiveSupplementRequestId(nextActive?.id ?? null);
+    if (nextActive) {
       setExpandedCriteria((prev) => ({ ...prev, [nextActive.criterionId]: true }));
       setExpandedRowId(nextActive.requirementId || null);
       setHighlightedRequirementId(nextActive.requirementId || null);
     }
 
-    setApplication((prevApp) => buildUpdatedApp(prevApp));
+    if (official) acceptSavedApplication(official);
+    else setApplication(buildUpdatedApp);
 
-    if (allCompleted) {
+    if (completed) {
       setActivities(SUPPLEMENT_SENT_ACTIVITIES);
-    }
-    if (allCompleted) {
       showToast(
         'Đã gửi toàn bộ thông tin bổ sung thành công. Hồ sơ đang chờ cán bộ xét lại.',
         4000
       );
     } else {
       showToast(
-        `Đã gửi bổ sung cho mục này. Còn ${remainingActive.length} nội dung cần bổ sung tiếp.`,
+        remainingActive.length > 0
+          ? `Đã gửi bổ sung cho mục này. Còn ${remainingActive.length} nội dung cần bổ sung tiếp.`
+          : 'Đã gửi bổ sung cho mục này.',
         4000
       );
     }

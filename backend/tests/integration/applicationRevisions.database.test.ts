@@ -22,6 +22,7 @@ function configureTestRuntime(url: string, directory: string, seasonId: string) 
     'NODE_ENV', 'NODE_TEST_CONTEXT', 'npm_lifecycle_event', 'DATABASE_URL', 'DIRECT_URL',
     'BACKEND_DATABASE_MODE', 'RESEND_MODE', 'R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID',
     'R2_SECRET_ACCESS_KEY', 'R2_ENDPOINT', 'OPENAI_API_KEY', 'TMPDIR', 'APPLICATION_REVISIONS_ALLOWLIST',
+    'UNIT_AMENDMENTS_ALLOWLIST',
   ];
   const saved = new Map(safeKeys.map((key) => [key, process.env[key]]));
   Object.assign(process.env, {
@@ -32,6 +33,7 @@ function configureTestRuntime(url: string, directory: string, seasonId: string) 
     RESEND_MODE: 'mock',
     TMPDIR: directory,
     APPLICATION_REVISIONS_ALLOWLIST: tracks.map((track) => `${track}:${seasonId}:${unitId}`).join(';'),
+    UNIT_AMENDMENTS_ALLOWLIST: '',
   });
   for (const key of ['NODE_TEST_CONTEXT', 'npm_lifecycle_event', 'R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID',
     'R2_SECRET_ACCESS_KEY', 'R2_ENDPOINT', 'OPENAI_API_KEY']) {
@@ -65,14 +67,24 @@ function buildFixtures(seasonId: string, owner: Actor, studentCode: string, subm
     schoolPreliminaryStatus: 'pending_intake',
     schoolReviewUnitId: unitId,
     student: { studentId: studentCode, fullName: 'Sinh viên kiểm thử', email: owner.email },
-    criteria: [{
-      id: 'ethics',
-      groups: [],
-      requirements: [{
-        id: 'ethics-score',
-        declarations: [{ id: 'entry', value: 'Cũ', evidenceFiles: [] }],
-      }],
-    }],
+    criteria: [
+      {
+        id: 'ethics',
+        groups: [],
+        requirements: [{
+          id: 'ethics-score',
+          declarations: [{ id: 'entry', value: 'Cũ', evidenceFiles: [] }],
+        }],
+      },
+      {
+        id: 'academic',
+        groups: [],
+        requirements: [{
+          id: 'academic-gpa',
+          declarations: [{ id: 'academic-entry', value: '3.42', evidenceFiles: [] }],
+        }],
+      },
+    ],
     otherAchievements: [],
   };
   const staff = {
@@ -84,7 +96,7 @@ function buildFixtures(seasonId: string, owner: Actor, studentCode: string, subm
     schoolReviewUnitId: unitId,
     workflowStatus: 'unassigned',
     reviewedCriteriaCount: 0,
-    criteriaReview: [{ criterionId: 'ethics', status: 'not_reviewed' }],
+    criteriaReview: ['ethics', 'academic'].map((criterionId) => ({ criterionId, status: 'not_reviewed' })),
   };
   const pending = {
     seasonId,
@@ -467,29 +479,109 @@ test('submitted revisions use an isolated PostgreSQL database and keep official 
       }
     });
 
-    await t.test('a completed individual review start preserves the private draft and locks publication', async () => {
+    await t.test('student can update SV5T during unit review and only changed judgments are invalidated', async () => {
       const track = 'individual';
-      const path = `/application-revisions/${track}/${fixtures.ids[track]}`;
+      const id = fixtures.ids[track];
+      const path = `/application-revisions/${track}/${id}`;
+      const reviewUrl = `/individual/applications/${id}/review-workspace`;
       const current = await expectOk(owner, path);
+      const label = 'Kê khai đạo đức sửa trong lúc sơ tuyển';
       const draft = await expectOk(owner, path, 'PUT', {
-        application: editApplication(track, current.application, 'Sửa trước khi cán bộ xử lý'),
+        application: editApplication(track, current.application, label),
         expectedDraftVersion: 0, expectedSubmittedRevision: 2,
       });
-      const reviewUrl = `/individual/applications/${fixtures.ids[track]}/review-workspace`;
-      await expectOk(officer, reviewUrl, 'PUT', { expectedSubmittedRevision: 2, workspaceState: {} });
       assert.equal((await call(officer, reviewUrl, 'PUT', {
         expectedSubmittedRevision: 2, workflowStatus: 'unknown-state', workspaceState: {},
       })).status, 400);
+
+      const request = await db.supplementRequest.create({ data: {
+        track: 'INDIVIDUAL', stage: 'SCHOOL', individualApplicationId: relationalIndividualId,
+        criterionOrReqCode: 'academic-gpa', requestReason: 'Bổ sung bảng điểm',
+        requestedByUserId: officer.sub, requestedByNameSnapshot: 'Cán bộ kiểm thử', requestedByRole: 'SCHOOL_OFFICER',
+      } });
+      await db.individualApplication.update({
+        where: { id: relationalIndividualId },
+        data: { schoolPreliminaryStatus: 'SCHOOL_SUPPLEMENT_REQUESTED', openSupplementCount: 1 },
+      });
+      await db.schoolCriterionReviewJudgment.createMany({ data: ['ETHICS', 'ACADEMIC'].map((criterionCode) => ({
+        individualApplicationId: relationalIndividualId, criterionCode, judgmentStatus: 'SUITABLE' as const,
+        reviewerUserId: officer.sub, reviewerNameSnapshot: 'Cán bộ kiểm thử',
+      })) });
+      const portalRequest = {
+        id: request.id, criterionId: 'academic', requirementId: 'academic-gpa', status: 'active',
+        staffStatus: 'waiting_student', originatingReviewStage: 'SCHOOL', message: request.requestReason,
+      };
+      const rollout = process.env.UNIT_AMENDMENTS_ALLOWLIST;
+      try {
+        process.env.UNIT_AMENDMENTS_ALLOWLIST = `individual:${seasonId}:${unitId}`;
+        await expectOk(officer, reviewUrl, 'PUT', {
+          expectedSubmittedRevision: 2, workflowStatus: 'supplement_requested',
+          schoolPreliminaryStatus: 'supplement_requested', studentSupplementCreated: portalRequest,
+          workspaceState: {
+            hasStartedReview: true, criterionCompletedMap: { ethics: true, academic: true },
+            criterionConclusions: { ethics: { conclusion: 'pass' }, academic: { conclusion: 'pass' } },
+            supplementRequests: [portalRequest],
+          },
+        });
+      } finally {
+        process.env.UNIT_AMENDMENTS_ALLOWLIST = rollout ?? '';
+      }
+
       assert.equal((await expectOk(owner, path)).eligible, true);
-      const started = await review(track, officer, 2);
-      assert.equal(started.status, 200, JSON.stringify(started.json));
-      assert.equal((await call(owner, `${path}/submit`, 'POST', {
-        expectedDraftVersion: draft.version, expectedSubmittedRevision: 2, requestId: randomUUID(),
-      })).status, 409);
-      const reopened = await expectOk(owner, path);
-      assert.equal(reopened.eligible, false);
-      assert.equal(editedField(track, reopened.draft.application), 'Sửa trước khi cán bộ xử lý');
       assert.equal(editedField(track, await readStaff(track)), 'Nội dung đã sửa');
+      const sent = await expectOk(owner, `${path}/submit`, 'POST', {
+        expectedDraftVersion: draft.version, expectedSubmittedRevision: 2, requestId: randomUUID(),
+      });
+      assert.equal(sent.submittedRevision, 3);
+      assert.equal(sent.application.status, 'supplement_required');
+      const view = await expectOk(officer, reviewUrl);
+      assert.equal(editedField(track, view.studentApplication), label);
+      assert.equal(view.record.criteriaReview.find(({ criterionId }: Application) => criterionId === 'ethics')?.status, 'not_reviewed');
+      assert.equal(view.workspaceState.criterionCompletedMap.academic, true);
+      assert.ok(!view.workspaceState.criterionCompletedMap.ethics);
+      assert.ok(view.workspaceState.supplementRequests.some(({ id }: Application) => id === request.id));
+      const normalized = await db.individualApplication.findUniqueOrThrow({ where: { id: relationalIndividualId } });
+      assert.equal(normalized.submittedToSchoolAt?.toISOString(), firstSubmission);
+      assert.equal(normalized.schoolPreliminaryStatus, 'SCHOOL_SUPPLEMENT_REQUESTED');
+      assert.equal(normalized.openSupplementCount, 1);
+      assert.equal((await db.supplementRequest.findUnique({ where: { id: request.id } }))?.status, 'OPEN');
+      const judgments = await db.schoolCriterionReviewJudgment.findMany({
+        where: { individualApplicationId: relationalIndividualId }, select: { criterionCode: true, judgmentStatus: true },
+      }) as Array<{ criterionCode: string; judgmentStatus: string }>;
+      assert.equal(judgments.find(({ criterionCode }) => criterionCode === 'ACADEMIC')?.judgmentStatus, 'SUITABLE');
+      assert.ok(!judgments.some(({ criterionCode, judgmentStatus }) => criterionCode === 'ETHICS' && judgmentStatus === 'SUITABLE'));
+      assert.equal((await review(track, officer, 2)).status, 409, 'a reviewer still looking at the prior dossier must reload');
+    });
+
+    await t.test('the T01 deadline and a terminal SV5T decision prevent publication without discarding a draft', async () => {
+      const path = `/application-revisions/individual/${fixtures.ids.individual}`;
+      const current = await expectOk(owner, path);
+      const label = 'Nội dung chưa gửi khi hồ sơ được kết luận';
+      const draft = await expectOk(owner, path, 'PUT', {
+        application: editApplication('individual', current.application, label),
+        expectedDraftVersion: 0, expectedSubmittedRevision: 3,
+      });
+      const submission = { expectedDraftVersion: draft.version, expectedSubmittedRevision: 3, requestId: randomUUID() };
+      await db.awardSeason.update({ where: { id: seasonId }, data: { individualSubmissionEnd: new Date(now - 30_000) } });
+      assert.equal((await call(owner, `${path}/submit`, 'POST', submission)).status, 409);
+      assert.equal((await expectOk(owner, path)).eligible, false);
+      assert.equal(editedField('individual', (await expectOk(owner, path)).draft.application), label);
+      await db.awardSeason.update({ where: { id: seasonId }, data: { individualSubmissionEnd: closeTime } });
+      await db.individualApplication.update({
+        where: { id: relationalIndividualId },
+        data: { schoolPreliminaryStatus: 'ELIGIBLE_FOR_CITY', schoolReviewedAt: new Date() },
+      });
+      assert.equal((await call(owner, `${path}/submit`, 'POST', submission)).status, 409);
+      const locked = await expectOk(owner, path);
+      assert.equal(locked.eligible, false);
+      assert.equal(editedField('individual', locked.draft.application), label);
+      assert.equal(editedField('individual', await readStaff('individual')), 'Kê khai đạo đức sửa trong lúc sơ tuyển');
+      await db.individualApplication.update({
+        where: { id: relationalIndividualId },
+        data: { currentReviewStage: 'CITY_REVIEW', schoolPreliminaryStatus: 'FORWARDED_TO_CITY', schoolForwardedAt: new Date() },
+      });
+      assert.equal((await expectOk(owner, path)).eligible, false);
+      assert.equal((await call(owner, `${path}/submit`, 'POST', submission)).status, 409);
     });
 
     await t.test('closing the season during edits keeps the saved draft separate after reopening the endpoint', async () => {
@@ -515,27 +607,86 @@ test('submitted revisions use an isolated PostgreSQL database and keep official 
       await db.awardSeason.update({ where: { id: seasonId }, data: { collectiveSubmissionEnd: closeTime } });
     });
 
-    await t.test('school review and publication cannot both commit for the same submitted version', async () => {
-      const track = 'collective';
-      const path = `/application-revisions/${track}/${fixtures.ids[track]}`;
+    await t.test('updating a 9/1 report during review preserves another active supplement and clears only its former judgment', async () => {
+      const track = 'white-bird';
+      const id = fixtures.ids[track];
+      const path = `/application-revisions/${track}/${id}`;
+      const schoolPath = `/${track}/applications/${id}/school-review`;
+      const before = await readStaff(track);
+      const graded = await expectOk(officer, schoolPath, 'POST', {
+        action: 'criterion', criterion: 'WB01', judgment: 'met', expectedVersion: before.schoolReview.version,
+      });
+      const gradedReport = await expectOk(officer, schoolPath, 'POST', {
+        action: 'criterion', criterion: 'WB02', judgment: 'met', expectedVersion: graded.schoolReview.version,
+      });
+      const waiting = await expectOk(officer, schoolPath, 'POST', {
+        action: 'request_supplement', criteria: ['WB03'], note: 'Đề nghị bổ sung', expectedVersion: gradedReport.schoolReview.version,
+      });
       const current = await expectOk(owner, path);
+      assert.equal(current.eligible, true);
+      const label = 'Báo cáo WB02 cập nhật trong lúc xét';
       const draft = await expectOk(owner, path, 'PUT', {
-        application: editApplication(track, current.application, 'Cập nhật trong lúc cán bộ xét'),
-        expectedDraftVersion: 0, expectedSubmittedRevision: 2,
+        application: editApplication(track, current.application, label),
+        expectedDraftVersion: current.draft?.version ?? 0, expectedSubmittedRevision: 2,
+      });
+      assert.equal(editedField(track, await readStaff(track)), 'Nội dung đã sửa');
+      const receipt = await expectOk(owner, `${path}/submit`, 'POST', {
+        expectedDraftVersion: draft.version, expectedSubmittedRevision: 2, requestId: randomUUID(),
+      });
+      assert.equal(receipt.submittedRevision, 3);
+      const official = await readStaff(track);
+      assert.equal(editedField(track, official), label);
+      assert.equal(official.submittedAt, firstSubmission);
+      assert.equal(official.schoolReview.submittedAt, firstSubmission);
+      assert.equal(official.schoolReview.status, 'supplement_requested');
+      assert.deepEqual(official.schoolReview.supplement, waiting.schoolReview.supplement);
+      assert.equal(official.schoolReview.criteria.WB01.status, 'met');
+      assert.equal(official.schoolReview.criteria.WB02, undefined);
+      assert.ok(official.schoolReview.recheckCriteria.includes('WB02'));
+      assert.equal((await call(officer, schoolPath, 'POST', {
+        action: 'criterion', criterion: 'WB02', judgment: 'met', expectedVersion: waiting.schoolReview.version,
+      })).status, 409);
+    });
+
+    await t.test('updating a collective roster during review invalidates the shared TT02 and TT03 judgments', async () => {
+      const track = 'collective';
+      const id = fixtures.ids[track];
+      const path = `/application-revisions/${track}/${id}`;
+      const schoolPath = `/${track}/applications/${id}/school-review`;
+      let graded = await readStaff(track);
+      for (const criterion of ['TT01', 'TT02', 'TT03']) {
+        graded = await expectOk(officer, schoolPath, 'POST', {
+          action: 'criterion', criterion, judgment: 'met', expectedVersion: graded.schoolReview.version,
+        });
+      }
+      const current = await expectOk(owner, path);
+      assert.equal(current.eligible, true);
+      const candidate = structuredClone(current.application);
+      candidate.requirements.tt02.totalMembers = 13;
+      if (candidate.tt02) candidate.tt02.totalMembers = 13;
+      const draft = await expectOk(owner, path, 'PUT', {
+        application: candidate, expectedDraftVersion: 0, expectedSubmittedRevision: 2,
       });
       const next = { expectedDraftVersion: draft.version, expectedSubmittedRevision: 2, requestId: randomUUID() };
       const [publication, reviewer] = await Promise.all([
         call(owner, `${path}/submit`, 'POST', next),
-        review(track, officer, 2),
+        call(officer, schoolPath, 'POST', {
+          action: 'criterion', criterion: 'TT02', judgment: 'met', expectedVersion: graded.schoolReview.version,
+        }),
       ]);
-      assert.deepEqual([publication.status, reviewer.status].sort(), [200, 409]);
+      assert.equal(publication.status, 200, JSON.stringify(publication.json));
+      assert.ok([200, 409].includes(reviewer.status), JSON.stringify(reviewer.json));
       const official = await readStaff(track);
-      assert.equal(editedField(track, official), publication.status === 200 ? 'Cập nhật trong lúc cán bộ xét' : 'Nội dung đã sửa');
-      if (reviewer.status === 200) {
-        const locked = await expectOk(owner, path);
-        assert.equal(locked.eligible, false);
-        assert.equal(editedField(track, locked.draft.application), 'Cập nhật trong lúc cán bộ xét');
-      }
+      assert.equal((official.tt02 ?? official.requirements.tt02).totalMembers, 13);
+      assert.equal(official.submittedAt, firstSubmission);
+      assert.equal(official.schoolReview.criteria.TT01.status, 'met');
+      assert.equal(official.schoolReview.criteria.TT02, undefined);
+      assert.equal(official.schoolReview.criteria.TT03, undefined);
+      assert.ok(official.schoolReview.recheckCriteria.includes('TT02'));
+      assert.ok(official.schoolReview.recheckCriteria.includes('TT03'));
+      assert.equal((await call(officer, schoolPath, 'POST', {
+        action: 'criterion', criterion: 'TT03', judgment: 'met', expectedVersion: graded.schoolReview.version,
+      })).status, 409);
     });
 
     await t.test('relational collective updates its existing row, counters, and authorization', async () => {
@@ -607,19 +758,46 @@ test('submitted revisions use an isolated PostgreSQL database and keep official 
       } finally {
         if (rollout !== undefined) process.env.APPLICATION_REVISIONS_ALLOWLIST = rollout;
       }
+      const supplement = { criteria: ['TT01'], note: 'Kiểm tra minh chứng', requestedAt: new Date().toISOString() };
       await db.collectiveApplication.update({
         where,
-        data: { schoolReview: {
+        data: { openSupplementCount: 1, schoolReview: {
           ...published?.schoolReview, status: 'supplement_requested', version: 3,
-          supplement: { criteria: ['TT01'], note: 'Kiểm tra minh chứng', requestedAt: new Date().toISOString() },
+          criteria: { TT01: { status: 'met' }, TT02: { status: 'met' }, TT03: { status: 'met' } },
+          supplement,
         } },
       });
       const afterStaffAction = await expectOk(preparer, `/collective/applications/${relationalCollectiveId}`);
       assert.equal(afterStaffAction.relationalProjection, true);
       assert.equal(afterStaffAction.schoolReview.status, 'supplement_requested');
       const afterStaffEligibility = await expectOk(preparer, path);
-      assert.equal(afterStaffEligibility.eligible, false);
-      assert.ok(afterStaffEligibility.reason);
+      assert.equal(afterStaffEligibility.eligible, true);
+      const candidate = structuredClone(afterStaffEligibility.application);
+      candidate.tt02.totalMembers = 18;
+      const updatedDraft = await expectOk(preparer, path, 'PUT', {
+        application: candidate, expectedDraftVersion: 0, expectedSubmittedRevision: 2,
+      });
+      const duringReview = await expectOk(preparer, `${path}/submit`, 'POST', {
+        expectedDraftVersion: updatedDraft.version, expectedSubmittedRevision: 2, requestId: randomUUID(),
+      });
+      assert.equal(duringReview.submittedRevision, 3);
+      const updated = await db.collectiveApplication.findUniqueOrThrow({ where });
+      assert.equal(updated.totalMembers, 18);
+      assert.equal(updated.openSupplementCount, 1);
+      assert.equal(updated.schoolReview.submittedAt, firstSubmission);
+      assert.equal(updated.schoolReview.status, 'supplement_requested');
+      assert.deepEqual(updated.schoolReview.supplement, supplement);
+      assert.deepEqual(updated.schoolReview.criteria, { TT01: { status: 'met' } });
+      assert.deepEqual([...updated.schoolReview.recheckCriteria].sort(), ['TT02', 'TT03']);
+      await db.collectiveApplication.update({
+        where,
+        data: { schoolReview: {
+          ...updated.schoolReview, status: 'recommended', version: 5, concludedAt: new Date().toISOString(),
+        } },
+      });
+      const concluded = await expectOk(preparer, path);
+      assert.equal(concluded.eligible, false);
+      assert.ok(concluded.reason);
       await db.collectivePreparerAuthorization.update({ where: { id: grant.id }, data: { isActive: false } });
       assert.ok([403, 404].includes((await call(preparer, path)).status));
     });

@@ -5,6 +5,8 @@ import {
 } from '../domainPortal/domainPortal.individual.sync';
 import type { UnitAmendmentPublication } from './unitAmendmentTypes';
 
+type SchoolReviewRecheck = Omit<UnitAmendmentPublication, 'reason'> & { reason?: string };
+
 const portalSchoolStatuses = new Set([
   'pending_intake', 'school_pending', 'under_review', 'in_review', 'school_reviewing',
   'supplement_requested', 'school_supplement', 'supplement_returned',
@@ -57,7 +59,7 @@ function isWaiting(request: RevisionApplication): boolean {
 }
 
 function closePortalRequests(
-  requests: RevisionApplication[] | undefined, publication: UnitAmendmentPublication,
+  requests: RevisionApplication[] | undefined, publication: SchoolReviewRecheck,
 ): RevisionApplication[] {
   return (requests ?? []).map((request) => {
     if (!publication.closedRequestIds.includes(request.id) || !isOpenIndividualPortalSupplement(request)) return request;
@@ -102,10 +104,11 @@ type ReviewInput = {
   previousApplication?: RevisionApplication;
   supplementalRequests?: RevisionApplication[];
   relationalJudgedCodes?: readonly string[];
+  canonicalSupplementRequests?: boolean;
 };
 
 export function projectIndividualUnitAmendmentReview(
-  edited: RevisionApplication, staff: RevisionApplication, publication: UnitAmendmentPublication, options: ReviewInput = {},
+  edited: RevisionApplication, staff: RevisionApplication, publication: SchoolReviewRecheck, options: ReviewInput = {},
 ) {
   const affected = new Set(publication.affectedCriteria.filter((code) => code !== 'other'));
   const workspace = staff.workspaceState ?? staff.reviewWorkspace;
@@ -115,7 +118,8 @@ export function projectIndividualUnitAmendmentReview(
   const combinedRequests = new Map(
     [...applicationRequests, ...workspaceRequests, ...dbRequests].map((request) => [request.id, request]),
   );
-  const openRequests = [...combinedRequests.values()].filter(isOpenIndividualPortalSupplement);
+  const openRequests = (options.canonicalSupplementRequests ? dbRequests : [...combinedRequests.values()])
+    .filter(isOpenIndividualPortalSupplement);
   const waiting = openRequests.find(isWaiting);
   const returned = openRequests.find((request) => request.staffStatus === 'student_returned' || request.status === 'responded');
   const latestClosed = [...combinedRequests.values()].find((request) =>

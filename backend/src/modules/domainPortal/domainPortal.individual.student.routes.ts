@@ -132,6 +132,7 @@ export function registerIndividualStudentPortalRoutes(
     }
 
     // Authoritative hydration of supplementRequests from Neon DB
+    let supplementDisplay: { status: 'supplement_sent' | 'under_review'; schoolPreliminaryStatus?: 'supplement_returned' } | undefined;
     try {
       const prisma = await dbManager.getClient();
       if (prisma) {
@@ -144,13 +145,36 @@ export function registerIndividualStudentPortalRoutes(
               { individualApplication: { applicationCode: req.params.id } },
             ],
           },
-          include: { responses: true },
+          include: {
+            responses: true,
+            individualApplication: { select: { currentReviewStage: true, schoolPreliminaryStatus: true, cityWorkflowStatus: true } },
+          },
           orderBy: { requestedAt: 'desc' },
         });
 
         if (Array.isArray(dbSups) && dbSups.length > 0) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const activeSups = dbSups.filter((s: any) => s.status === 'OPEN');
+          const dossier = dbSups[0].individualApplication;
+          const stage = app.reviewStage === 'SCHOOL' && dossier?.currentReviewStage === 'SCHOOL_PRELIMINARY' ? 'SCHOOL'
+            : app.reviewStage === 'CITY' && dossier?.currentReviewStage === 'CITY_REVIEW' ? 'CITY' : undefined;
+          const stageRequests = stage ? dbSups.filter((request: { stage: string }) => request.stage === stage) : dbSups;
+          const activeSups = stageRequests.filter((request: { status: string }) => request.status === 'OPEN');
+          const stillWaiting = stage === 'SCHOOL'
+            ? dossier.schoolPreliminaryStatus === 'SCHOOL_SUPPLEMENT_REQUESTED' &&
+              ['supplement_requested', 'school_supplement', 'SCHOOL_SUPPLEMENT_REQUESTED'].includes(app.schoolPreliminaryStatus)
+            : stage === 'CITY' && dossier.cityWorkflowStatus === 'CITY_SUPPLEMENT_REQUESTED';
+          const resumed = stage === 'SCHOOL'
+            ? dossier.schoolPreliminaryStatus === 'SCHOOL_IN_REVIEW' &&
+              ['under_review', 'in_review', 'school_reviewing', 'SCHOOL_IN_REVIEW'].includes(app.schoolPreliminaryStatus)
+            : stage === 'CITY' && dossier.cityWorkflowStatus === 'CITY_IN_REVIEW';
+          if (app.status === 'supplement_required' && activeSups.length === 0 &&
+            stageRequests.some((request: { status: string; responses: unknown[] }) =>
+              request.status === 'RESUBMITTED' && request.responses.length > 0)) {
+            if (stillWaiting) supplementDisplay = {
+              status: 'supplement_sent',
+              ...(stage === 'SCHOOL' && { schoolPreliminaryStatus: 'supplement_returned' as const }),
+            };
+            else if (resumed) supplementDisplay = { status: 'under_review' };
+          }
           if (activeSups.length > 0) {
             app.status = 'supplement_required';
             if (activeSups.some((supplement) => supplement.stage === 'SCHOOL')) {
@@ -240,7 +264,7 @@ export function registerIndividualStudentPortalRoutes(
       // Ignore if offline
     }
 
-    res.status(200).json({ success: true, data: app });
+    res.status(200).json({ success: true, data: supplementDisplay ? { ...app, ...supplementDisplay } : app });
   }));
 
   router.put('/individual/applications/:id/student-view', requireAllowedRoles('STUDENT'), portalProgramHandler(async (req, res) => {
@@ -997,7 +1021,7 @@ export function registerIndividualStudentPortalRoutes(
     const { id } = req.params;
     await refreshIndividualSubmittedRevision(id);
     const actor = resolveSessionActor(req);
-    const write = await captureIndividualUnitWrite(id, actor, req.body?.expectedSubmittedRevision);
+    const write = await captureIndividualUnitWrite(id, actor, req.body?.expectedSubmittedRevision, { studentSupplementResponse: true });
     let workingApplication = write ? structuredClone(write.application) : portalState.studentApplications[id];
     let scopedStaff: Record<string, any> | undefined;
     const {
@@ -1074,6 +1098,7 @@ export function registerIndividualStudentPortalRoutes(
           return {
             ...s,
             status: 'completed',
+            staffStatus: 'student_returned',
             respondedAt: nowStr,
             studentExplanation: explanation || s.studentExplanation,
           };
@@ -1107,6 +1132,7 @@ export function registerIndividualStudentPortalRoutes(
               return {
                 ...s,
                 status: 'completed',
+                staffStatus: 'student_returned',
                 respondedAt: nowStr,
                 studentExplanation: explanation || s.studentExplanation,
               };
@@ -1138,7 +1164,6 @@ export function registerIndividualStudentPortalRoutes(
     const current = scopedStaff ?? write?.staff ?? portalState.individualStaffRecords[idx];
     const isSchoolStage = current.currentReviewStage === 'SCHOOL';
     const stuApp = workingApplication;
-    if (scope && stuApp) stuApp.status = scope.remaining.length ? 'supplement_required' : 'supplement_sent';
 
     const existingWs = current.workspaceState || {
       applicationId: id,
@@ -1159,6 +1184,10 @@ export function registerIndividualStudentPortalRoutes(
     if (scope) for (const entry of [...scope.answered, ...scope.remaining]) {
       workspaceRequests.set(entry.id, { ...workspaceRequests.get(entry.id), ...entry });
     }
+    const stage = isSchoolStage ? 'SCHOOL' : 'CITY';
+    const normalizedRequestIds = new Set<string>(write?.relational.supplementRequests
+      ?.filter((request: { stage: string }) => request.stage === stage)
+      .map((request: { id: string }) => request.id));
     const nextWsSupplementRequests = Array.isArray(existingWs.supplementRequests) || scope
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ? [...workspaceRequests.values()].map((sr: Record<string, any>) => {
@@ -1170,6 +1199,11 @@ export function registerIndividualStudentPortalRoutes(
               studentRespondedAt: nowStr,
               studentExplanation: explanation || sr.studentExplanation,
             };
+          }
+          if (normalizedRequestIds.size && !normalizedRequestIds.has(sr.id) &&
+            (!sr.originatingReviewStage || sr.originatingReviewStage === stage) &&
+            ['active', 'open'].includes(sr.status) && sr.staffStatus === 'waiting_student') {
+            return { ...sr, status: 'completed', staffStatus: 'closed' };
           }
           return sr;
         })
@@ -1372,11 +1406,13 @@ export function registerIndividualStudentPortalRoutes(
 
     const hasRemainingActive = (nextWsSupplementRequests || []).some(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (sr: Record<string, any>) => sr.status === 'active' || sr.staffStatus === 'waiting_student'
+      (sr: Record<string, any>) =>
+        ['active', 'open'].includes(sr.status) && !['student_returned', 'resumed_review', 'closed'].includes(sr.staffStatus)
     );
-    const isCompletedFinal = scope ? scope.remaining.length === 0
-      : rawIsFullyCompleted !== undefined ? Boolean(rawIsFullyCompleted) : !hasRemainingActive;
-    const waiting = Boolean(scope && !isCompletedFinal);
+    const isCompletedFinal = scope ? scope.remaining.length === 0 : !hasRemainingActive &&
+      !stuApp?.supplementRequests?.some((request: { status: string }) => ['active', 'open'].includes(request.status));
+    const waiting = !isCompletedFinal;
+    if (stuApp) stuApp.status = waiting ? 'supplement_required' : 'supplement_sent';
     const schoolStatus = waiting ? 'supplement_requested' : 'supplement_returned';
 
     if (stuApp && isSchoolStage) {
@@ -1453,9 +1489,8 @@ export function registerIndividualStudentPortalRoutes(
             linkedByUserId: actor.id,
             openSupplementCount: scope ? scope.remaining.length : 0,
             ...(write.relational.currentReviewStage === 'SCHOOL_PRELIMINARY'
-              ? { schoolPreliminaryStatus: workingApplication.status === 'supplement_required'
-                ? 'SCHOOL_SUPPLEMENT_REQUESTED' : 'SCHOOL_SUPPLEMENT_RESUBMITTED' }
-              : {}),
+              ? { schoolPreliminaryStatus: waiting ? 'SCHOOL_SUPPLEMENT_REQUESTED' : 'SCHOOL_SUPPLEMENT_RESUBMITTED' }
+              : { cityWorkflowStatus: waiting ? 'CITY_SUPPLEMENT_REQUESTED' : 'CITY_SUPPLEMENT_RESUBMITTED' }),
           });
         },
       });

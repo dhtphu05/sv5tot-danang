@@ -7,7 +7,16 @@ import {
 import { portalState } from '../domainPortal/domainPortal.state';
 import { projectIndividualRevisionToRelationalTables } from '../domainPortal/domainPortal.dbSync';
 import { isNewerIndividualSubmission } from './individualRevisionStatus';
+import {
+  isIndividualUnitAmendmentEligible, projectIndividualUnitAmendmentReview,
+} from '../unitAmendments/individualUnitAmendmentReview';
+import {
+  assertIndividualUnitAmendmentRequestsRemainActionable, changedIndividualCriterionIds, normalizedPortalRequests,
+} from '../unitAmendments/individualUnitAmendmentAdapter';
+import { individualUnitWriteVersion, readIndividualSupplementEvidenceTargets } from '../unitAmendments/individualUnitAmendmentWrites';
+import { randomUUID } from 'node:crypto';
 import type {
+  RevisionActor,
   RevisionAdapter,
   RevisionApplication,
   RevisionTarget,
@@ -17,6 +26,8 @@ import type {
 type IndividualSource = {
   relational: RevisionApplication;
   staff: RevisionApplication;
+  actor: RevisionActor;
+  publishedStaff?: RevisionApplication;
 };
 
 const pendingStatuses = ['pending_intake', 'school_pending'];
@@ -236,6 +247,8 @@ export const individualRevisionAdapter: RevisionAdapter = {
       include: {
         applicant: { select: { email: true } },
         finalResult: { select: { id: true } },
+        schoolJudgments: { orderBy: { criterionCode: 'asc' } },
+        supplementRequests: { where: { stage: 'SCHOOL' }, orderBy: { id: 'asc' } },
         _count: { select: { schoolJudgments: true, cityJudgments: true, supplementRequests: true } },
       },
     });
@@ -254,28 +267,75 @@ export const individualRevisionAdapter: RevisionAdapter = {
       seasonId: relational.seasonId,
       unitId: relational.schoolReviewUnitId,
       submittedAt: relational.submittedToSchoolAt,
-      eligible: application.schoolReviewUnitId === relational.schoolReviewUnitId &&
-        staff.schoolReviewUnitId === relational.schoolReviewUnitId &&
-        isIndividualPendingRevision(application, staff, relational),
+      eligible: isIndividualUnitAmendmentEligible(application, staff, relational),
       application,
-      source: { relational, staff } satisfies IndividualSource,
+      source: { relational, staff, actor } satisfies IndividualSource,
     };
   },
   build: buildIndividualRevision,
   async publish(tx, target, application, info) {
-    const { relational, staff } = target.source as IndividualSource;
+    const source = target.source as IndividualSource;
+    const { relational, staff, actor } = source;
     const updated = { ...application, submittedRevision: info.version, lastResubmittedAt: info.updatedAt };
-    await writePortalApplicationRecord(tx, 'student_application', target.id, updated);
-    await writePortalApplicationRecord(tx, 'staff_record', target.id, projectRevisionStaff(updated, staff));
-    await projectIndividualRevisionToRelationalTables(tx, relational, updated);
-    return updated;
+    if (isIndividualPendingRevision(target.application, staff, relational)) {
+      await writePortalApplicationRecord(tx, 'student_application', target.id, updated);
+      source.publishedStaff = projectRevisionStaff(updated, staff);
+      await writePortalApplicationRecord(tx, 'staff_record', target.id, source.publishedStaff);
+      await projectIndividualRevisionToRelationalTables(tx, relational, updated);
+      return updated;
+    }
+
+    const changedCriteria = changedIndividualCriterionIds(target.application, updated);
+    const normalizedRequests = normalizedPortalRequests(relational.supplementRequests, target.application,
+      await readIndividualSupplementEvidenceTargets(tx, relational));
+    const openRequests = (normalizedRequests.length ? normalizedRequests : target.application.supplementRequests ?? [])
+      .filter((request: RevisionApplication) => request.staffStatus === 'waiting_student');
+    assertIndividualUnitAmendmentRequestsRemainActionable(target.application, updated, openRequests, []);
+    const reviewCodes = changedCriteria.filter((code) => code !== 'other').map((code) => code.toUpperCase());
+    const priorJudgments = (relational.schoolJudgments as RevisionApplication[])
+      .filter((judgment) => reviewCodes.includes(judgment.criterionCode));
+    const version = individualUnitWriteVersion(target.application) + 1;
+    const projected = projectIndividualUnitAmendmentReview(
+      { ...updated, unitPortalWriteVersion: version },
+      { ...staff, unitPortalWriteVersion: version },
+      { actor, ...info, affectedCriteria: changedCriteria, closedRequestIds: [] },
+      {
+        previousApplication: target.application,
+        supplementalRequests: normalizedRequests,
+        canonicalSupplementRequests: normalizedRequests.length > 0,
+        relationalJudgedCodes: priorJudgments.filter((judgment) => judgment.judgmentStatus !== 'NOT_REVIEWED')
+          .map((judgment) => judgment.criterionCode),
+      },
+    );
+    if (reviewCodes.length) {
+      await tx.schoolCriterionReviewJudgment.deleteMany({
+        where: { individualApplicationId: relational.id, criterionCode: { in: reviewCodes } },
+      });
+    }
+    await tx.auditLogEvent.create({ data: {
+      requestId: randomUUID(), actorUserId: actor.id, actorRole: actor.role, actorUnitId: relational.schoolReviewUnitId,
+      track: 'INDIVIDUAL', applicationId: relational.id, entityType: 'IndividualApplication', entityId: relational.id,
+      actionCode: 'INDIVIDUAL_REVISION_SUBMITTED_DURING_REVIEW',
+      previousState: { schoolJudgments: JSON.parse(JSON.stringify(priorJudgments)), submittedRevision: info.version - 1 },
+      nextState: { submittedRevision: info.version, changedCriteria,
+        criteriaNeedingRecheck: projected.staff.unitAmendmentNeedsRecheck },
+    } });
+    source.publishedStaff = projected.staff;
+    await writePortalApplicationRecord(tx, 'student_application', target.id, projected.application);
+    await writePortalApplicationRecord(tx, 'staff_record', target.id, projected.staff);
+    await projectIndividualRevisionToRelationalTables(tx, relational, projected.application, {
+      linkedByUserId: actor.id, openSupplementCount: projected.openWaitingCount,
+      schoolPreliminaryStatus: projected.waiting ? 'SCHOOL_SUPPLEMENT_REQUESTED'
+        : projected.returned ? 'SCHOOL_SUPPLEMENT_RESUBMITTED' : 'SCHOOL_IN_REVIEW',
+    });
+    return projected.application;
   },
   afterPublish(target, application) {
     if (!isNewerIndividualSubmission(portalState.studentApplications[target.id], application)) return;
-    const { staff } = target.source as IndividualSource;
+    const source = target.source as IndividualSource;
     portalState.studentApplications[target.id] = application;
     const idx = portalState.individualStaffRecords.findIndex((record) => record.applicationId === target.id);
-    const staffRecord = projectRevisionStaff(application, staff);
+    const staffRecord = source.publishedStaff ?? projectRevisionStaff(application, source.staff);
     if (idx >= 0) portalState.individualStaffRecords[idx] = staffRecord;
     else portalState.individualStaffRecords.unshift(staffRecord);
   },

@@ -96,7 +96,11 @@ function drain<T extends object>(session: Session<T>): Promise<void> {
   return writing;
 }
 
-export function useApplicationRevision<T extends object>(track: RevisionTrack, applicationId?: string | null) {
+export function useApplicationRevision<T extends object>(
+  track: RevisionTrack,
+  applicationId?: string | null,
+  refreshKey?: string | number,
+) {
   const actorId = isBackendMode() ? getApiActorContext()?.userId : undefined;
   const path = actorId && applicationId
     ? `/api/v2/portal/application-revisions/${track}/${encodeURIComponent(applicationId)}` : null;
@@ -132,7 +136,7 @@ export function useApplicationRevision<T extends object>(track: RevisionTrack, a
       mounted = false;
       if (current.current === session) current.current = null;
     };
-  }, [actorId, key, path]);
+  }, [actorId, key, path, refreshKey]);
 
   const save = useCallback((change: DraftChange<T>) => {
     const session = current.current;

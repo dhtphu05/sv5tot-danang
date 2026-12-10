@@ -391,6 +391,18 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       if (!assertSchoolOfficerUnitAndMutable(req, res, current)) {
         return;
       }
+      const schoolRequests = (write?.relational.supplementRequests ?? [])
+        .filter((request: { stage: string }) => request.stage === 'SCHOOL') as Array<{ status: string }>;
+      const waitingInWorkspace = Array.isArray(workspaceReview?.supplementRequests) &&
+        workspaceReview.supplementRequests.some((request: { status: string; staffStatus?: string }) =>
+          request.status === 'active' && request.staffStatus === 'waiting_student');
+      if (current.currentReviewStage === 'SCHOOL' && current.schoolPreliminaryStatus === 'supplement_returned' &&
+        (waitingInWorkspace || requestedWorkflowStatus === 'supplement_requested' ||
+          schoolPreliminaryStatus === 'supplement_requested' || schoolPreliminaryStatus === 'school_supplement') &&
+        schoolRequests.some((request) => request.status === 'RESUBMITTED') &&
+        !schoolRequests.some((request) => request.status === 'OPEN')) {
+        throw ApiError.conflict('Sinh viên đã gửi bổ sung. Vui lòng tải lại hồ sơ trước khi xét tiếp.', 'SUPPLEMENT_STATE_CHANGED');
+      }
       const isAtCity = isIndividualPortalDossierAtCity(current);
       if ((actor.role === 'CITY_OFFICER' || actor.role === 'CITY_MANAGER') &&
         !isAtCity) {

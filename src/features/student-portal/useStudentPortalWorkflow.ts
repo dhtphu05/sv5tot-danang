@@ -22,7 +22,7 @@ import {
   HOME_COHERENT_SCENARIOS,
   CoherentStudentStoreState,
 } from '../../demo/fixtures/homeScenarios';
-import { StudentApplicationData } from '../../demo/fixtures/studentApplication';
+import { buildCriteriaFromDefinitions, StudentApplicationData } from '../../demo/fixtures/studentApplication';
 import { SupplementRequest } from '../../components/supplement/supplementTypes';
 import { ApplicationSubmissionState } from '../../components/submission/submissionTypes';
 import {
@@ -364,10 +364,15 @@ export function useStudentPortalWorkflow({
     (updatedApp: StudentApplicationData) => {
       if (putStudentViewTimerRef.current) clearTimeout(putStudentViewTimerRef.current);
       putStudentViewTimerRef.current = null;
-      setSharedApplication(updatedApp);
-      savePersistedDemoSession({ mutatedApplication: updatedApp });
+      const saved = { ...updatedApp, criteria: buildCriteriaFromDefinitions(updatedApp.criteria) };
+      setSharedApplication(saved);
+      const display = resolveStudentApplicationDisplayState(saved);
+      setPrototypeScenarioId(display.scenarioId);
+      setHomeScenario(display.homeScenario);
+      setAppSubmissionState(display.submissionState);
+      savePersistedDemoSession({ mutatedApplication: saved });
     },
-    [setSharedApplication]
+    [setSharedApplication, setPrototypeScenarioId, setHomeScenario, setAppSubmissionState]
   );
 
   const handleApplicationSubmitted = useCallback(
@@ -668,7 +673,7 @@ export function useStudentPortalWorkflow({
         effectiveApp?.applicationId || HERO_STAFF_APP_ID;
       if (isBackendMode()) {
         const userId = getApiActorContext()?.userId;
-        const response = await apiRequest<{ success: boolean }>(
+        const response = await apiRequest<{ success: boolean; data?: { studentApplication?: StudentApplicationData } }>(
           `/api/v2/portal/individual/applications/${encodeURIComponent(targetAppId)}/supplement`,
           {
             method: 'POST',
@@ -681,8 +686,16 @@ export function useStudentPortalWorkflow({
             },
           }
         );
-        if (!response?.success) throw new Error('Máy chủ chưa xác nhận gửi bổ sung.');
+        const saved = response?.data?.studentApplication;
+        if (!response?.success || !saved) throw new Error('Máy chủ chưa xác nhận gửi bổ sung.');
         if (getApiActorContext()?.userId !== userId) throw new Error('Phiên đăng nhập đã thay đổi.');
+        const official = { ...saved, criteria: buildCriteriaFromDefinitions(saved.criteria) };
+        const display = resolveStudentApplicationDisplayState(official);
+        setSharedApplication(official);
+        setPrototypeScenarioId(display.scenarioId);
+        setHomeScenario(display.homeScenario);
+        setAppSubmissionState(display.submissionState);
+        return official;
       }
       if (effectiveApp) {
         setSharedApplication(effectiveApp);

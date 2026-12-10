@@ -549,6 +549,7 @@ export async function projectIndividualRevisionToRelationalTables(
   amendment?: {
     linkedByUserId: string;
     schoolPreliminaryStatus?: 'SCHOOL_IN_REVIEW' | 'SCHOOL_SUPPLEMENT_REQUESTED' | 'SCHOOL_SUPPLEMENT_RESUBMITTED';
+    cityWorkflowStatus?: 'CITY_SUPPLEMENT_REQUESTED' | 'CITY_SUPPLEMENT_RESUBMITTED';
     openSupplementCount: number;
   }
 ): Promise<void> {
@@ -561,6 +562,7 @@ export async function projectIndividualRevisionToRelationalTables(
       totalEvidenceCount,
       ...(amendment && {
         schoolPreliminaryStatus: amendment.schoolPreliminaryStatus,
+        cityWorkflowStatus: amendment.cityWorkflowStatus,
         openSupplementCount: amendment.openSupplementCount,
       }),
     },

@@ -58,11 +58,13 @@ function conflict(): ApiError {
 
 export async function captureIndividualUnitWrite(
   id: string, actor: RevisionActor, expected: unknown,
+  options?: { studentSupplementResponse: boolean },
 ): Promise<IndividualUnitWrite | undefined> {
   if (!isNeonDbSyncEnabled() || !['SCHOOL_OFFICER', 'ADMIN', 'STUDENT'].includes(actor.role)) return;
   const configured = process.env.UNIT_AMENDMENTS_ALLOWLIST;
+  const studentSupplementResponse = options?.studentSupplementResponse && actor.role === 'STUDENT';
   const cached = portalState.studentApplications[id];
-  if (!configured?.includes('individual:') && !cached?.lastUnitAmendment && !individualUnitWriteVersion(cached ?? {})) return;
+  if (!studentSupplementResponse && !configured?.includes('individual:') && !cached?.lastUnitAmendment && !individualUnitWriteVersion(cached ?? {})) return;
   const prisma = await dbManager.getClient();
   return prisma.$transaction(async (tx) => {
     const idInDatabase = await lockIndividualRevisionRow(tx, id);
@@ -76,7 +78,7 @@ export async function captureIndividualUnitWrite(
     if (!relational?.submittedToSchoolAt) return;
     const { application, staff } = await readIndividualRevisionRecords(tx, id, true);
     if (!application || !staff) return;
-    if (!application.lastUnitAmendment && !individualUnitWriteVersion(application) &&
+    if (!studentSupplementResponse && !application.lastUnitAmendment && !individualUnitWriteVersion(application) &&
       !canUseApplicationRevision(configured, {
         track: 'individual', seasonId: relational.seasonId, unitId: relational.schoolReviewUnitId,
       })) return;
@@ -89,6 +91,9 @@ export async function captureIndividualUnitWrite(
         email !== (application.student?.email || application.applicantProfileSnapshot?.email)?.trim().toLowerCase()) {
         throw ApiError.forbidden();
       }
+    }
+    if (studentSupplementResponse && !['SCHOOL_PRELIMINARY', 'CITY_REVIEW'].includes(relational.currentReviewStage)) {
+      throw ApiError.conflict('Hồ sơ đã chuyển sang giai đoạn khác, vui lòng tải lại.', 'SUPPLEMENT_STAGE_CHANGED');
     }
     const revision = submittedRevisionOf(application);
     if ((revision > 1 || application.lastUnitAmendment || expected !== undefined) && expected !== revision) {

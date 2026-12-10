@@ -11,7 +11,9 @@ import {
   updateTT03Schema,
   updateTT04Schema,
 } from '../collectiveApplications/collectiveApplication.schemas';
-import { isUnreviewedProgram, markProgramResubmitted, type ProgramSchoolReview } from '../schoolReviews/programSchoolReview.policy';
+import type { ProgramSchoolReview } from '../schoolReviews/programSchoolReview.policy';
+import { isOpenProgramUnitReview } from '../unitAmendments/programUnitAmendmentPolicy';
+import { changedProgramRevisionCriteria, projectProgramStudentRevision } from './programRevisionReview';
 import { mapCollectiveSectionsToRelational, projectRelationalCollective } from './relationalCollectiveProjection';
 import { isApplicationRevisionEnabled } from './revisionPolicy';
 import type { RevisionActor, RevisionApplication, RevisionTarget, RevisionTx } from './revisionTypes';
@@ -124,8 +126,8 @@ export async function loadRelationalCollective(
   return {
     id, application: projectRelationalCollective(detail, actor), seasonId: app.seasonId, unitId: app.schoolReviewUnitId,
     eligible: app.workflowStatus === 'SCHOOL_REVIEW' && !row.forwardingBatchId &&
-      !app.submittedToCityAt && !app.assignedCityOfficerId && !app.openSupplementCount &&
-      app.officerOverallJudgment === 'NOT_REVIEWED' && isUnreviewedProgram(review) &&
+      !app.submittedToCityAt && !app.assignedCityOfficerId &&
+      app.officerOverallJudgment === 'NOT_REVIEWED' && isOpenProgramUnitReview(review) &&
       review?.seasonId === app.seasonId && review?.unitId === app.schoolReviewUnitId &&
       Object.keys(requirementSchemas).every((code) =>
         detail.requirements.some((requirement) => requirement.requirementCode === code)),
@@ -335,7 +337,9 @@ export async function publishRelationalCollective(
   await tx.collectiveApplication.update({
     where: { id: target.id, version: app.version },
     data: {
-      schoolReview: amendment?.review ?? markProgramResubmitted(app.schoolReview, info.version, now),
+      schoolReview: amendment?.review ?? projectProgramStudentRevision(
+        app.schoolReview, changedProgramRevisionCriteria('collective', target.application, next), info.version, now,
+      ),
       version: { increment: 1 },
       collectiveNameSnapshot: nextDetail.application.collectiveNameSnapshot,
       totalMembers, participatingMembers, recognizedMembers, totalEvidenceCount,

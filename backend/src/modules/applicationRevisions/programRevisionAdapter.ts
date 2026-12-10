@@ -8,7 +8,8 @@ import {
   type PortalProgramTrack,
 } from '../domainPortal/programSchoolReview.store';
 import { validateProgramSubmission } from '../domainPortal/programSchoolReview.routes';
-import { isUnreviewedProgram, markProgramResubmitted } from '../schoolReviews/programSchoolReview.policy';
+import { isOpenProgramUnitReview } from '../unitAmendments/programUnitAmendmentPolicy';
+import { changedProgramRevisionCriteria, programRevisionRequirementKeys, projectProgramStudentRevision } from './programRevisionReview';
 import {
   isRelationalCollectiveSource,
   loadRelationalCollective,
@@ -16,8 +17,7 @@ import {
 } from './relationalCollectiveRevision';
 import type { RevisionAdapter, RevisionApplication } from './revisionTypes';
 
-const whiteBirdKeys = ['wb01', 'wb02', 'wb03'] as const;
-const collectiveKeys = ['tt01', 'tt02', 'tt03', 'tt04'] as const;
+const { 'white-bird': whiteBirdKeys, collective: collectiveKeys } = programRevisionRequirementKeys;
 const programFields = {
   collective: ['facultyName', 'contactPhone', 'collectiveName', 'representative'],
   'white-bird': ['facultyName', 'contactPhone', 'nominationTitle', 'nomineeName', 'className'],
@@ -153,9 +153,12 @@ export function buildPortalProgramRevision(
   now: Date
 ): PortalProgramApplication {
   if (!official.schoolReview) throw ApiError.conflict('Hồ sơ thiếu thông tin sơ tuyển.', 'REVISION_REVIEW_STARTED');
+  const application = applyPortalDraft(track, official, candidate);
   return {
-    ...applyPortalDraft(track, official, candidate),
-    schoolReview: markProgramResubmitted(official.schoolReview, version, now),
+    ...application,
+    schoolReview: projectProgramStudentRevision(
+      official.schoolReview, changedProgramRevisionCriteria(track, official, application), version, now,
+    ),
     submittedRevision: version,
     lastResubmittedAt: now.toISOString(),
     updatedAt: now.toISOString(),
@@ -163,12 +166,11 @@ export function buildPortalProgramRevision(
 }
 
 function isPortalEligible(app: PortalProgramApplication): boolean {
-  return app.status === 'school_review' && isUnreviewedProgram(app.schoolReview) &&
+  return app.status === 'school_review' && isOpenProgramUnitReview(app.schoolReview) &&
     app.schoolReviewUnitId === app.schoolReview?.unitId &&
     Number.isFinite(Date.parse(app.submittedAt)) &&
     !app.finalResult && !app.assignedOfficerId && !app.reviewedAt && !app.institutionalSignOff &&
-    !app.submittedDirectlyToCityAt && !app.supplementRequestedAt && !app.committeeSubmittedAt &&
-    !app.correctionHistory?.length && !app.supplementRequests?.length &&
+    !app.submittedDirectlyToCityAt && !app.committeeSubmittedAt &&
     [app.wb01Judgment, app.wb02Judgment, app.wb03Judgment].every((value) => !value || value === 'not_reviewed') &&
     Object.keys(app.cityRequirementReviews ?? {}).length === 0;
 }

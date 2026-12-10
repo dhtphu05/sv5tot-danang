@@ -560,11 +560,19 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
       await tx.supplementRequest.update({
         where: { id: data.supplementRequestId }, data: { status: 'RESUBMITTED' },
       });
+      const openRequests = await tx.supplementRequest.findMany({
+        where: { individualApplicationId: applicationId, status: 'OPEN' },
+        select: { stage: true },
+      }) as Array<{ stage: string }>;
+      const waiting = openRequests.some(({ stage }) => stage === current.stage);
       await tx.individualApplication.update({
         where: { id: applicationId },
-        data: current.stage === 'CITY'
-          ? { cityWorkflowStatus: 'CITY_SUPPLEMENT_RESUBMITTED' }
-          : { schoolPreliminaryStatus: 'SCHOOL_SUPPLEMENT_RESUBMITTED' },
+        data: {
+          openSupplementCount: openRequests.length,
+          ...(current.stage === 'CITY'
+            ? { cityWorkflowStatus: waiting ? 'CITY_SUPPLEMENT_REQUESTED' : 'CITY_SUPPLEMENT_RESUBMITTED' }
+            : { schoolPreliminaryStatus: waiting ? 'SCHOOL_SUPPLEMENT_REQUESTED' : 'SCHOOL_SUPPLEMENT_RESUBMITTED' }),
+        },
       });
       return {
         id: created.id,

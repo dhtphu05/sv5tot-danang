@@ -66,13 +66,14 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
   const [isSubmissionSuccessOpen, setIsSubmissionSuccessOpen] = useState(false);
   const canUseExistingWorkflow = !storedApp.relationalProjection && (
     storedApp.status === 'draft' || storedApp.status === 'returned_for_correction' ||
-    storedApp.status === 'city_supplement_pending' || storedApp.status === 'city_supplement_requested' ||
-    canEditSchoolSupplement(storedApp.schoolReview));
+    storedApp.status === 'city_supplement_pending' || storedApp.status === 'city_supplement_requested');
   const revision = useApplicationRevision<CollectiveApplication>(
-    'collective', canUseExistingWorkflow ? null : storedApp.id
+    'collective', canUseExistingWorkflow ? null : storedApp.id, storedApp.schoolReview?.version,
   );
   const officialApp = revision.official ?? storedApp;
-  const currentApp = revision.draft
+  const canSendSchoolSupplement = officialApp.status === 'school_review' && canEditSchoolSupplement(officialApp.schoolReview);
+  const revisionNeedsPublication = revision.eligible && Boolean(revision.draft || revision.pending || revision.submitting);
+  const currentApp = revision.draft && (revision.eligible || !canSendSchoolSupplement)
     ? { ...revision.draft, status: officialApp.status, schoolReview: officialApp.schoolReview }
     : officialApp;
 
@@ -215,7 +216,10 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
         revisionAction={revision.eligible ? {
           canUpdate: Boolean(revision.draft) && !isUploading,
           submitting: isSubmitting || revision.submitting,
-          onUpdate: () => void handleConfirmSubmit(),
+          onUpdate: () => void handleConfirmSubmit(true),
+        } : undefined}
+        supplementAction={canSendSchoolSupplement && (revision.eligible || officialApp.relationalProjection) ? {
+          disabled: revisionNeedsPublication || isUploading || isSubmitting,
         } : undefined}
       />
 
@@ -488,9 +492,11 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
         isOpen={isPreSubmitOpen}
         onClose={() => setIsPreSubmitOpen(false)}
         application={currentApp}
-        onConfirmSubmit={handleConfirmSubmit}
+        onConfirmSubmit={() => {
+          if (!revisionNeedsPublication) void handleConfirmSubmit();
+        }}
         isSubmitting={isSubmitting}
-        disableSubmit={isUploading}
+        disableSubmit={isUploading || revisionNeedsPublication}
         onSelectRequirement={(reqId) => {
           if (reqId !== activeReqId) handleCancelEdit();
           setActiveReqId(reqId);

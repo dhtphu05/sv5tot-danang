@@ -237,10 +237,13 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
   }, [userApps, selectedAppId]);
   const revision = useApplicationRevision<WhiteBirdApplication>(
     'white-bird',
-    selectedApp && !canEditWhiteBirdApplication(selectedApp) ? selectedApp.id : null
+    selectedApp && (selectedApp.status === 'school_review' || !canEditWhiteBirdApplication(selectedApp))
+      ? selectedApp.id : null,
+    selectedApp?.schoolReview?.version,
   );
   const officialApp = revision.official ?? selectedApp;
-  const activeApp = revision.draft && officialApp
+  const activeApp = revision.draft && officialApp &&
+    (revision.eligible || !canEditWhiteBirdApplication(officialApp))
     ? { ...revision.draft, status: officialApp.status, schoolReview: officialApp.schoolReview }
     : officialApp;
   const canEditWhiteBird = (criterion?: WhiteBirdRequirementId) =>
@@ -486,15 +489,16 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
   const [isConfirmSubmitOpen, setIsConfirmSubmitOpen] = useState(false);
   const [isSubmittingDossier, setIsSubmittingDossier] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const revisionNeedsPublication = revision.eligible && Boolean(revision.draft || revision.pending || revision.submitting);
 
   const handleOpenSubmitModal = () => {
-    if (!activeApp || isUploading || !canEditWhiteBirdApplication(activeApp)) return;
+    if (!activeApp || isUploading || revisionNeedsPublication || !canEditWhiteBirdApplication(activeApp)) return;
     setSubmissionError(null);
     setIsConfirmSubmitOpen(true);
   };
 
   const handleConfirmSubmitDossier = async () => {
-    if (!activeApp || isSubmittingDossier || isUploading) return;
+    if (!activeApp || isSubmittingDossier || isUploading || revisionNeedsPublication) return;
     if (!readiness.canSubmit) {
       setSubmissionError(
         readiness.missingReasons[0] || 'Hồ sơ chưa hoàn thiện đủ các thành phần bắt buộc theo quy định.'
@@ -505,6 +509,16 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
     setSubmissionError(null);
     try {
       const wasCitySupplement = activeApp.status === 'supplement_requested';
+      if (revision.eligible && officialApp?.schoolReview?.status === 'supplement_requested') {
+        const result = await apiRequest<{ success: boolean; data: WhiteBirdApplication }>(
+          `/api/v2/portal/white-bird/applications/${encodeURIComponent(officialApp.id)}/school-review`,
+          { method: 'POST', body: { action: 'resubmit', expectedVersion: officialApp.schoolReview.version } },
+        );
+        cacheWhiteBirdApplication(result.data);
+        setIsConfirmSubmitOpen(false);
+        showToast('Đã gửi hồ sơ bổ sung đến đơn vị.');
+        return;
+      }
       const res = await sendWhiteBirdApplication(activeApp.id);
       if (!res.success) {
         setSubmissionError(res.error || 'Chưa đủ điều kiện nộp hồ sơ, vui lòng kiểm tra lại.');
@@ -1207,12 +1221,13 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
                 <Button
                   type="button"
                   variant="primary"
+                  disabled={revisionNeedsPublication}
                   onClick={handleSubmitDossier}
                 >
                   {readiness.canSubmit ? (
                     <>
                       <Send size={15} className="mr-1.5" />
-                      <span>{`Nộp hồ sơ Giải thưởng (${readiness.readyCount}/${readiness.totalRequired})`}</span>
+                      <span>{activeApp.status === 'draft' ? 'Nộp hồ sơ Giải thưởng' : 'Gửi lại hồ sơ bổ sung'} ({readiness.readyCount}/{readiness.totalRequired})</span>
                     </>
                   ) : readiness.readyCount === 0 ? (
                     <>
@@ -1330,7 +1345,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
               <p className="text-[11.5px] text-[#607483] leading-relaxed">
                 {!canSubmitFromCurrentStage ? statusBadge.label : `Gửi hồ sơ đến ${receivingUnit}.`}
               </p>
-              {revision.eligible ? (
+              {revision.eligible && (
                 <>
                   <Button
                     type="button"
@@ -1344,11 +1359,13 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
                   </Button>
                   {revision.pending && <p role="status" className="text-[12px] text-[#607483]">Đang lưu thay đổi…</p>}
                 </>
-              ) : canSubmitFromCurrentStage ? (
+              )}
+              {canSubmitFromCurrentStage ? (
                 <Button
                   type="button"
-                  variant="primary"
+                  variant={revision.eligible ? 'secondary' : 'primary'}
                   className="w-full justify-center"
+                  disabled={revisionNeedsPublication}
                   onClick={handleSubmitDossier}
                 >
                   {readiness.canSubmit ? (
@@ -1368,7 +1385,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
                     </>
                   )}
                 </Button>
-              ) : (
+              ) : !revision.eligible && (
                 <div className="p-2.5 rounded-lg bg-[#E0F2FE] text-[#0369A1] text-[12px] font-bold text-center">
                   Hồ sơ đã được nộp ngày{' '}
                   {activeApp.submittedAt

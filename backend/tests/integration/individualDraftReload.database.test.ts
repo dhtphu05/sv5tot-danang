@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -75,6 +75,7 @@ test('only explicit SV5T submission changes the first-submission state and revie
   const previousCode = 'HS-RELOAD-' + previousStudentCode;
   const previousAppId = 'APP-2026-DN-' + previousStudentCode;
   const previousNormalizedId = 'individual-existing-' + suffix;
+  const supplementEvidenceId = 'supplement-evidence-' + suffix;
   const stubActor = (name: string, activeRole: Role, schoolReviewUnitId?: string): Actor => ({
     sub: name + '-' + suffix, activeRole, schoolReviewUnitId, email: name + '-' + suffix + '@example.test',
   });
@@ -297,7 +298,7 @@ test('only explicit SV5T submission changes the first-submission state and revie
       });
       assert.equal(receipt.submittedRevision, 4);
       assert.equal(entry(await ok(student, studentPath)).value, amendedValue);
-      assert.equal((await ok(student, revisionPath)).eligible, false);
+      assert.equal((await ok(student, revisionPath)).eligible, true);
       assert.equal((await stored()).submittedToSchoolAt?.getTime(), firstSubmission.getTime());
 
       const preview = await ok(city, detailPath);
@@ -315,6 +316,7 @@ test('only explicit SV5T submission changes the first-submission state and revie
       }
       await ok(officer, `/school-review/applications/${appId}/complete`, 'POST',
         { expectedSubmittedRevision: 4, recommendation: 'recommended' });
+      assert.equal((await ok(student, revisionPath)).eligible, false);
       const previousApplication = structuredClone(portalState.studentApplications[appId]);
       const previousStaff = structuredClone(portalState.individualStaffRecords.find((record) => record.applicationId === appId));
       assert.equal(previousApplication.reviewStage, 'SCHOOL');
@@ -391,6 +393,192 @@ test('only explicit SV5T submission changes the first-submission state and revie
       assert.equal(preserved.submittedToSchoolAt?.getTime(), earlierSubmission.getTime());
       assert.equal(await db.individualApplication.count({ where: { applicantUserId: previousStudent.sub } }), 1);
     });
+
+    const supplementPath = `/individual/applications/${previousCode}`;
+    const supplementIds = ['first', 'last'].map((part) => `supplement-${part}-${suffix}`);
+    const originalDeclarations = [
+      { id: 'first-supplement-entry', value: 'Kê khai đầu', evidenceFiles: [] },
+      { id: 'last-supplement-entry', value: 'Kê khai cuối', evidenceFiles: [] },
+    ];
+    const supplementEvidence = {
+      id: supplementEvidenceId, name: 'Minh chứng bổ sung.pdf', fileType: 'pdf', size: '1 KB',
+    };
+
+    async function seedSupplementDossier(includeStaleAlias: boolean) {
+      const requestedAt = new Date();
+      await flushPortalStateToNeonDbNow();
+      await db.supplementRequest.deleteMany({ where: { individualApplicationId: previousNormalizedId } });
+      await db.individualApplication.update({ where: { id: previousNormalizedId }, data: {
+        schoolPreliminaryStatus: 'SCHOOL_SUPPLEMENT_REQUESTED', openSupplementCount: 2,
+      } });
+      const requests = supplementIds.map((id, i) => ({
+        id, criterionId: 'ethics', criterionName: 'Đạo đức tốt', requirementId: 'ethics-score',
+        declarationId: originalDeclarations[i].id, scopeLevel: 'declaration',
+        requestedAt: requestedAt.toISOString(), originatingReviewStage: 'SCHOOL',
+        status: 'active', staffStatus: 'waiting_student', message: `Bổ sung mục ${i + 1}`,
+      }));
+      await db.supplementRequest.createMany({ data: requests.map((request) => ({
+        id: request.id, track: 'INDIVIDUAL', stage: 'SCHOOL', individualApplicationId: previousNormalizedId,
+        criterionOrReqCode: 'ethics-score', scopeType: 'DECLARATION_ITEM',
+        targetDeclarationId: `${previousNormalizedId}__${request.declarationId}`,
+        requestReason: request.message, requestedAt,
+        requestedByUserId: officer.sub, requestedByNameSnapshot: 'Cán bộ kiểm thử', requestedByRole: 'SCHOOL_OFFICER',
+      })) });
+      // Legacy workspace entries for the same request may use a Portal-generated ID.
+      const workspaceRequests = includeStaleAlias
+        ? [...requests, { ...requests[1], id: `portal-alias-${suffix}` }]
+        : requests;
+      const submittedAt = (await db.individualApplication.findUniqueOrThrow({
+        where: { id: previousNormalizedId }, select: { submittedToSchoolAt: true },
+      })).submittedToSchoolAt?.toISOString();
+      const application = {
+        applicationId: previousCode, status: 'supplement_required', reviewStage: 'SCHOOL',
+        submittedAt, submittedToSchoolAt: submittedAt, submittedRevision: 1,
+        schoolPreliminaryStatus: 'supplement_requested', schoolReviewUnitId: unitId,
+        student: { studentId: previousStudentCode, email: previousStudent.email, fullName: 'Sinh viên bổ sung' },
+        criteria: [{ id: 'ethics', requirements: [{ id: 'ethics-score', declarations: originalDeclarations }] }],
+        otherAchievements: [], supplementRequests: requests,
+      };
+      const staff = {
+        applicationId: previousCode, studentApplication: application, workflowStatus: 'supplement_requested',
+        currentReviewStage: 'SCHOOL', schoolPreliminaryStatus: 'supplement_requested',
+        schoolReviewUnitId: unitId, submittedToSchoolAt: submittedAt,
+        supplementSummary: { requestCount: 2, activeStatus: 'waiting_student', latestRequest: requests[0] },
+        workspaceState: { supplementRequests: workspaceRequests },
+      };
+      for (const [collection, payload] of [['student_application', application], ['staff_record', staff]]) {
+        await db.$executeRaw`
+          INSERT INTO portal_persistent_records (collection, record_key, payload)
+          VALUES (${collection}, ${previousCode}, ${JSON.stringify(payload)}::jsonb)
+          ON CONFLICT (collection, record_key) DO UPDATE SET payload = EXCLUDED.payload
+        `;
+      }
+      delete portalState.studentApplications[previousCode];
+      portalState.individualStaffRecords = portalState.individualStaffRecords.filter((record) => record.applicationId !== previousCode);
+      assert.equal(await ensurePortalStateHydratedFromNeonDb(true), true);
+    }
+
+    await db.evidenceObject.create({ data: {
+      id: supplementEvidenceId, ownerUserId: previousStudent.sub, track: 'INDIVIDUAL',
+      individualAppId: previousNormalizedId, originalFileName: supplementEvidence.name,
+      mimeType: 'application/pdf', extension: 'pdf', sizeBytes: 1024, sha256Checksum: '0'.repeat(64),
+      bucketName: 'local-test', objectKey: supplementEvidenceId, scanStatus: 'CLEAN', isFinalized: true,
+    } });
+
+    for (const protectedByAmendments of [false, true]) {
+      await t.test(`the last SV5T supplement updates both views with unit amendments ${protectedByAmendments ? 'on' : 'off'}`, async () => {
+        process.env.UNIT_AMENDMENTS_ALLOWLIST = protectedByAmendments ? `individual:${seasonId}:${unitId}` : '';
+        await seedSupplementDossier(protectedByAmendments);
+
+        const submit = async (i: number) => {
+          const application = await ok(previousStudent, `${supplementPath}/student-view`);
+          const declaration = application.criteria[0].requirements[0].declarations[i];
+          declaration.value = `Kê khai bổ sung ${i + 1}`;
+          if (i === 1) declaration.evidenceFiles = [supplementEvidence];
+          return ok(previousStudent, `${supplementPath}/supplement`, 'POST', {
+            requestId: supplementIds[i], updatedApplication: application, expectedSubmittedRevision: 1,
+            isFullyCompleted: false, explanation: 'Bổ sung minh chứng và nội dung đã kê khai',
+          });
+        };
+
+        const first = await submit(0);
+        assert.equal(first.workflowStatus, 'supplement_requested');
+        assert.equal(first.schoolPreliminaryStatus, 'supplement_requested');
+        assert.equal(first.studentApplication.status, 'supplement_required');
+        assert.equal(await db.supplementRequest.count({
+          where: { individualApplicationId: previousNormalizedId, status: 'OPEN' },
+        }), 1);
+        const last = await submit(1);
+        assert.equal(last.workflowStatus, 'supplement_returned');
+        assert.equal(last.schoolPreliminaryStatus, 'supplement_returned');
+        assert.equal(last.studentApplication.status, 'supplement_sent');
+        const staleReview = await call(officer, `${supplementPath}/review-workspace`, 'PUT', {
+          workspaceState: first.workspaceState,
+          workflowStatus: 'supplement_requested',
+          schoolPreliminaryStatus: 'supplement_requested',
+          expectedSubmittedRevision: 1,
+        });
+        assert.equal(staleReview.status, 409, JSON.stringify(staleReview.json));
+        assert.equal(staleReview.json.code, 'SUPPLEMENT_STATE_CHANGED');
+        const normalized = await db.individualApplication.findUniqueOrThrow({
+          where: { id: previousNormalizedId }, include: { supplementRequests: { include: { responses: true } } },
+        });
+        assert.equal(normalized.openSupplementCount, 0);
+        assert.equal(normalized.schoolPreliminaryStatus, 'SCHOOL_SUPPLEMENT_RESUBMITTED');
+        assert.ok(normalized.supplementRequests.every((request: { status: string; responses: unknown[] }) =>
+          request.status === 'RESUBMITTED' && request.responses.length === 1));
+
+        const studentView = await ok(previousStudent, `${supplementPath}/student-view`);
+        assert.equal(studentView.status, 'supplement_sent');
+        const unitQueue = await ok(officer, '/school-review/applications');
+        assert.equal(unitQueue.find((record: Application) => record.applicationId === previousCode)?.schoolPreliminaryStatus,
+          'supplement_returned');
+        const unitView = await ok(officer, supplementPath);
+        assert.equal(unitView.workflowStatus, 'supplement_returned');
+        assert.ok(unitView.workspaceState.supplementRequests.every((request: Application) => request.staffStatus !== 'waiting_student'));
+        const declarations = unitView.studentApplication.criteria[0].requirements[0].declarations;
+        assert.deepEqual(declarations.map((declaration: Application) => declaration.value), ['Kê khai bổ sung 1', 'Kê khai bổ sung 2']);
+        assert.equal(declarations[1].evidenceFiles[0].id, supplementEvidenceId);
+        assert.ok(await db.applicationEvidenceLink.findFirst({
+          where: { evidenceObjectId: supplementEvidenceId, unlinkedAt: null,
+            individualDeclarationItem: { individualApplicationId: previousNormalizedId } },
+        }));
+      });
+    }
+
+    await t.test('the migration corrects a stale waiting status only after the last confirmed response', async () => {
+      await seedSupplementDossier(true);
+      const migration = await readFile(new URL(
+        '../../prisma/migrations/20261210020000_reconcile_individual_supplement_returns/migration.sql',
+        import.meta.url,
+      ), 'utf8');
+      const recordResponse = async (requestId: string, openSupplementCount: number) => {
+        await db.supplementRequest.update({ where: { id: requestId }, data: {
+          status: 'RESUBMITTED', responses: { create: {
+            responderUserId: previousStudent.sub, responderNameSnapshot: 'Sinh viên bổ sung',
+            explanationNote: 'Đã gửi bổ sung', attachedEvidenceIds: [],
+          } },
+        } });
+        return db.individualApplication.update({
+          where: { id: previousNormalizedId }, data: { openSupplementCount },
+        });
+      };
+      const partial = await recordResponse(supplementIds[0], 1);
+      await db.$executeRawUnsafe(migration);
+      const waiting = await db.individualApplication.findUniqueOrThrow({ where: { id: previousNormalizedId } });
+      assert.equal(waiting.version, partial.version);
+      assert.equal(waiting.schoolPreliminaryStatus, 'SCHOOL_SUPPLEMENT_REQUESTED');
+      assert.equal(waiting.openSupplementCount, 1);
+
+      await recordResponse(supplementIds[1], 0);
+      await db.$executeRaw`
+        UPDATE portal_persistent_records
+        SET payload = jsonb_set(payload, '{criteria,0,requirements,0,declarations,1,value}', to_jsonb('Nội dung bổ sung mới nhất'::text))
+        WHERE collection = 'student_application' AND record_key = ${previousCode}
+      `;
+      const studentView = await ok(previousStudent, `${supplementPath}/student-view`);
+      assert.equal(studentView.status, 'supplement_sent');
+      assert.equal(studentView.schoolPreliminaryStatus, 'supplement_returned');
+      assert.ok(studentView.supplementRequests.every((request: Application) =>
+        request.staffStatus === 'student_returned' && request.responses.length === 1));
+
+      await db.$executeRawUnsafe(migration);
+      const returned = await db.individualApplication.findUniqueOrThrow({ where: { id: previousNormalizedId } });
+      assert.equal(returned.schoolPreliminaryStatus, 'SCHOOL_SUPPLEMENT_RESUBMITTED');
+      assert.equal(returned.openSupplementCount, 0);
+      const unitQueue = await ok(officer, '/school-review/applications');
+      assert.equal(unitQueue.find((record: Application) => record.applicationId === previousCode)?.schoolPreliminaryStatus,
+        'supplement_returned');
+      const unitView = await ok(officer, supplementPath);
+      assert.equal(unitView.workflowStatus, 'supplement_returned');
+      assert.ok(unitView.workspaceState.supplementRequests.every((request: Application) => request.staffStatus !== 'waiting_student'));
+      assert.equal(unitView.studentApplication.status, 'supplement_sent');
+      assert.equal(unitView.studentApplication.criteria[0].requirements[0].declarations[1].value, 'Nội dung bổ sung mới nhất');
+
+      await db.$executeRawUnsafe(migration);
+      const replayed = await db.individualApplication.findUniqueOrThrow({ where: { id: previousNormalizedId } });
+      assert.equal(replayed.version, returned.version);
+    });
   } finally {
     if (server) {
       server.closeAllConnections();
@@ -401,6 +589,7 @@ test('only explicit SV5T submission changes the first-submission state and revie
     await db.$executeRaw`DELETE FROM application_revision_history WHERE application_id = ${appId}`;
     await db.$executeRaw`DELETE FROM portal_persistent_records WHERE record_key IN (${appId}, ${previousAppId}, ${previousCode})`;
     await db.individualApplication.deleteMany({ where: { id: { in: [normalizedId, previousNormalizedId] } } });
+    await db.evidenceObject.deleteMany({ where: { id: supplementEvidenceId } });
     await db.userRoleAssignment.deleteMany({ where: { userId: officer.sub } });
     await db.user.deleteMany({ where: { id: { in: [student.sub, previousStudent.sub, officer.sub] } } });
     if (existingSeason) {

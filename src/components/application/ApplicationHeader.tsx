@@ -117,7 +117,8 @@ export const ApplicationHeader: React.FC<ApplicationHeaderProps> = ({
             >
               Xem kết quả
             </Button>
-          ) : isSupplementRequired ? (
+          ) : null}
+          {isSupplementRequired ? (
             <Button
               variant="secondary"
               size="sm"
@@ -127,7 +128,8 @@ export const ApplicationHeader: React.FC<ApplicationHeaderProps> = ({
             >
               Xem yêu cầu bổ sung
             </Button>
-          ) : isPostSubmit && onUpdateClick ? (
+          ) : null}
+          {!isResultPublished && isPostSubmit && onUpdateClick ? (
             <Button
               variant="primary"
               size="sm"

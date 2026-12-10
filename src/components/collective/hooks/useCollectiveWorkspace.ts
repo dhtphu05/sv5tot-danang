@@ -539,14 +539,32 @@ export function useCollectiveWorkspace({
     }
   };
 
-  const handleConfirmSubmit = async () => {
-    if (isReadOnly || isSubmitting || isUploading) return;
+  const handleConfirmSubmit = async (publishRevision = false) => {
+    const schoolReview = application.schoolReview;
+    const sendOfficialSupplement = !publishRevision && isBackendMode() &&
+      (revision || application.relationalProjection) && schoolReview?.status === 'supplement_requested';
+    if ((isReadOnly && !sendOfficialSupplement) || isSubmitting || isUploading) return;
     setIsSubmitting(true);
     try {
-      if (revision) {
+      if (publishRevision && revision) {
         const updated = await revision.submit();
         cacheCollectiveApplication(updated);
         showToast('Đã cập nhật hồ sơ Tập thể Sinh viên 5 tốt.');
+        return;
+      }
+      if (sendOfficialSupplement && schoolReview) {
+        const path = application.relationalProjection
+          ? '/api/v2/collective-applications'
+          : '/api/v2/portal/collective/applications';
+        const result = await apiRequest<{ data: { schoolReview: typeof schoolReview; updatedAt: string } }>(
+          `${path}/${encodeURIComponent(application.id)}/school-review`,
+          { method: 'POST', body: { action: 'resubmit', expectedVersion: schoolReview.version } },
+        );
+        const updated = { ...application, schoolReview: result.data.schoolReview, updatedAt: result.data.updatedAt };
+        cacheCollectiveApplication(updated);
+        onApplicationUpdated?.(updated);
+        setIsPreSubmitOpen(false);
+        showToast('Đã gửi hồ sơ bổ sung đến đơn vị.');
         return;
       }
       const result = await submitCollectiveApplication(application.id, {

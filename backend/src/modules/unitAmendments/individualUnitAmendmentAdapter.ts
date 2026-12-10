@@ -46,6 +46,16 @@ function criterionContent(criterion: RevisionApplication) {
   ];
 }
 
+export function changedIndividualCriterionIds(before: RevisionApplication, after: RevisionApplication): string[] {
+  const prior = new Map(list(before.criteria).map((criterion) => [criterion.id, criterionContent(criterion)]));
+  const affected = list(after.criteria)
+    .filter((criterion) => !isDeepStrictEqual(prior.get(criterion.id), criterionContent(criterion)))
+    .map(({ id }) => id);
+  if (!isDeepStrictEqual(list(before.otherAchievements).map(declarationFields),
+    list(after.otherAchievements).map(declarationFields))) affected.push('other');
+  return affected;
+}
+
 export function prepareIndividualUnitAmendment(target: UnitAmendmentTarget, incoming: RevisionApplication) {
   const original = target.application;
   if (!Array.isArray(incoming.criteria) || incoming.criteria.some((criterion) => !criterion || typeof criterion !== 'object')) {
@@ -117,7 +127,7 @@ function normalizedCriterionCode(request: RevisionApplication, application: Revi
   })?.id;
 }
 
-function normalizedPortalRequests(rows: RevisionApplication[], application: RevisionApplication, evidenceTargets?: Map<string, string>) {
+export function normalizedPortalRequests(rows: RevisionApplication[], application: RevisionApplication, evidenceTargets?: Map<string, string>) {
   return rows.map((request) => {
     const criterionId = normalizedCriterionCode(request, application);
     const declarationId = portalDeclarationId(request, application);
@@ -149,14 +159,19 @@ function normalizedPortalRequests(rows: RevisionApplication[], application: Revi
 
 export function getIndividualStudentOpenRequests(write: IndividualUnitWrite): RevisionApplication[] {
   const workspace = write.staff.workspaceState ?? write.staff.reviewWorkspace;
-  const stage = write.relational.currentReviewStage === 'SCHOOL_PRELIMINARY' ? 'SCHOOL' : 'CITY';
+  const stage = write.relational.currentReviewStage === 'SCHOOL_PRELIMINARY' ? 'SCHOOL'
+    : write.relational.currentReviewStage === 'CITY_REVIEW' ? 'CITY' : undefined;
+  if (!stage) return [];
   const relationalRequests = normalizedPortalRequests(list(write.relational.supplementRequests)
     .filter((item) => item.stage === stage), write.application, write.evidenceTargets);
   const merged = new Map<string, RevisionApplication>();
-  for (const item of [...list(write.application.supplementRequests), ...list(workspace?.supplementRequests), ...relationalRequests]) {
+  for (const item of [...list(write.application.supplementRequests), ...list(workspace?.supplementRequests)]) {
     merged.set(item.id, { ...merged.get(item.id), ...item });
   }
-  return [...merged.values()].filter((item) =>
+  const requests = relationalRequests.length
+    ? relationalRequests.map((item) => ({ ...merged.get(item.id), ...item, resolvedByUnit: item.resolvedByUnit }))
+    : [...merged.values()];
+  return requests.filter((item) =>
     (!item.originatingReviewStage || item.originatingReviewStage === stage) &&
     (item.status === 'active' || item.status === 'open') &&
     !['closed', 'student_returned', 'resumed_review'].includes(item.staffStatus) && !item.resolvedByUnit

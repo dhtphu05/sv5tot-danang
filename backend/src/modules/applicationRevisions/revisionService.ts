@@ -18,7 +18,7 @@ const messages = {
   INACTIVE_SEASON: 'Mùa xét của hồ sơ hiện không mở cập nhật.',
   INDIVIDUAL_SUBMISSION_WINDOW_CLOSED: 'Hồ sơ đã ngoài thời gian cập nhật T01.',
   COLLECTIVE_SUBMISSION_WINDOW_CLOSED: 'Hồ sơ đã ngoài thời gian cập nhật T04.',
-  REVIEW_ALREADY_STARTED: 'Hồ sơ đã bắt đầu được xử lý. Bạn vẫn có thể xem phần chỉnh sửa đã lưu.',
+  REVIEW_ALREADY_STARTED: 'Hồ sơ đang ở giai đoạn không cho phép cập nhật. Bạn vẫn có thể xem phần chỉnh sửa đã lưu.',
 } as const;
 
 type RevisionLockReason = keyof typeof messages;
