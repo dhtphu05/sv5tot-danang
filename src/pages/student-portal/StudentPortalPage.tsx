@@ -109,7 +109,7 @@ export interface StudentPortalPageProps {
     explanationNote?: string,
     requestId?: string,
     isFullyCompleted?: boolean
-  ) => void;
+  ) => void | Promise<void>;
   handleEvidenceBusinessResolved: (fileId: string) => void;
   isToolbarHidden: boolean;
   setIsToolbarHidden: React.Dispatch<React.SetStateAction<boolean>>;

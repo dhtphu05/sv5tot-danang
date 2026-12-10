@@ -381,7 +381,8 @@ export class EvidenceService {
   public async linkToDeclaration(
     actor: AuthenticatedActor,
     evidenceObjectId: string,
-    declarationItemId: string
+    declarationItemId: string,
+    expectedSubmittedRevision?: string
   ): Promise<ApplicationEvidenceLinkDto> {
     assertIndividualEvidenceOwnerRole(actor);
     const obj = await this.repo.findById(evidenceObjectId);
@@ -397,13 +398,14 @@ export class EvidenceService {
       evidenceObjectId,
       individualDeclarationItemId: declarationItemId,
       linkedByUserId: actor.userId,
-    });
+    }, expectedSubmittedRevision);
   }
 
   public async linkToCollectiveRequirement(
     actor: AuthenticatedActor,
     evidenceObjectId: string,
-    collectiveRequirementId: string
+    collectiveRequirementId: string,
+    expectedSubmittedRevision?: string
   ): Promise<ApplicationEvidenceLinkDto> {
     const obj = await this.repo.findById(evidenceObjectId);
     if (!obj) throw ApiError.notFound('Không tìm thấy đối tượng minh chứng.');
@@ -420,10 +422,10 @@ export class EvidenceService {
       collectiveRequirementId,
       collectiveAppId: obj.collectiveAppId,
       linkedByUserId: actor.userId,
-    });
+    }, expectedSubmittedRevision);
   }
 
-  public async unlink(actor: AuthenticatedActor, linkId: string): Promise<void> {
+  public async unlink(actor: AuthenticatedActor, linkId: string, expectedSubmittedRevision?: string): Promise<void> {
     const link = await this.repo.findLinkAccess(linkId);
     if (!link) throw ApiError.notFound('liên kết minh chứng');
     if (link.ownerUserId !== actor.userId && actor.activeRole !== 'ADMIN') {
@@ -434,7 +436,7 @@ export class EvidenceService {
     } else {
       assertIndividualEvidenceOwnerRole(actor);
     }
-    await this.repo.unlink(linkId);
+    await this.repo.unlink(linkId, expectedSubmittedRevision);
   }
 
   private async assertCollectiveEvidenceAccess(

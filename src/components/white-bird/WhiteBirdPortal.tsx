@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import { StudentProfileDto } from '../../entities/application/studentApplicationTypes';
 import { useApplicationRevision } from '../../entities/application/useApplicationRevision';
+import { UnitAmendmentNotice } from '../../entities/application/ui/UnitAmendmentNotice';
 import { uploadRevisionEvidence } from '../../entities/application/revisionEvidence';
 import { ApplicationEvidence } from '../../demo/fixtures/studentApplication';
 import {
@@ -401,6 +402,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
           reqId: uploadTargetReqId,
           applicationId: activeApp.id,
           ownerTrack: 'WHITE_BIRD',
+          expectedSubmittedRevision: activeApp.schoolReview?.submittedRevision,
         });
 
         const newItem: ApplicationEvidence = {
@@ -433,7 +435,11 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
     }
     try {
       if (isBackendMode()) {
-        await apiRequest(`/api/v2/portal/evidence/${encodeURIComponent(evidenceId)}`, { method: 'DELETE' });
+        const revision = activeApp.schoolReview?.submittedRevision;
+        await apiRequest(`/api/v2/portal/evidence/${encodeURIComponent(evidenceId)}`, {
+          method: 'DELETE',
+          ...(revision === undefined ? {} : { headers: { 'X-Submitted-Revision': String(revision) } }),
+        });
       }
       await deleteEvidenceFile(evidenceId);
       unlinkWhiteBirdEvidence(activeApp.id, reqId, evidenceId);
@@ -891,6 +897,7 @@ export const WhiteBirdPortal: React.FC<WhiteBirdPortalProps> = ({
       {activeApp.schoolReview && (
         <ProgramSchoolReviewNotice review={activeApp.schoolReview} unitName={activeApp.schoolReviewUnitName} />
       )}
+      <UnitAmendmentNotice amendment={officialApp?.lastUnitAmendment} />
       {activeApp.status === 'draft' && (
         <ProgramInstitutionSelector institutionId={activeApp.institutionId}
           onSelect={(institution) => updateWhiteBirdBasicInfo(activeApp.id, institution)} />

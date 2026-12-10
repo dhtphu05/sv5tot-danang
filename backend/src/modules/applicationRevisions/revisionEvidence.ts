@@ -6,6 +6,18 @@ import type { RevisionApplication, RevisionTrack, RevisionTx } from './revisionT
 export type PublishedRevisionEvidence = StoredEvidenceRecord & {
   revisionTrack: RevisionTrack;
   revisionOwnerUserId: string;
+  uploadedByUserId?: string;
+  uploadedByUnitId?: string;
+};
+
+export type UnitAmendmentEvidenceStage = { seasonId: string; unitId: string };
+
+export type UnitAmendmentEvidenceScope = UnitAmendmentEvidenceStage & {
+  track: RevisionTrack;
+  applicationId: string;
+  actorUserId: string;
+  applicationOwnerId: string;
+  relationalApplicationId?: string;
 };
 
 type StagedRevisionEvidence = {
@@ -14,6 +26,7 @@ type StagedRevisionEvidence = {
   sizeBytes: number;
   checksum: string;
   mimeType: string;
+  unitAmendment?: UnitAmendmentEvidenceStage;
   record: StoredEvidenceRecord;
 };
 
@@ -65,7 +78,16 @@ export async function readStagedRevisionEvidence(
 ): Promise<StoredEvidenceRecord | undefined> {
   if (!isRevisionEvidenceId(id)) return;
   const [row] = await stageRows(db, [id], actorId, true);
-  return row?.payload.ownerUserId === actorId ? row.payload.record : undefined;
+  return row?.payload.ownerUserId === actorId && !row.payload.unitAmendment ? row.payload.record : undefined;
+}
+
+export async function readStagedUnitAmendmentEvidence(db: RevisionTx, id: string, actorId: string) {
+  if (!isRevisionEvidenceId(id)) return;
+  const [row] = await stageRows(db, [id], actorId, true);
+  const stage = row?.payload;
+  if (stage?.ownerUserId === actorId && stage.unitAmendment) {
+    return { track: stage.track, record: stage.record, ...stage.unitAmendment };
+  }
 }
 
 function findRelationalApplication(
@@ -86,7 +108,8 @@ function findRelationalApplication(
 async function promoteToEvidenceObject(
   tx: RevisionTx,
   staged: StagedRevisionEvidence,
-  relationalId: string
+  relationalId: string,
+  ownerUserId: string,
 ): Promise<void> {
   const { record } = staged;
   const individual = staged.track === 'individual';
@@ -104,7 +127,7 @@ async function promoteToEvidenceObject(
   await tx.evidenceObject.create({
     data: {
       id: record.id,
-      ownerUserId: staged.ownerUserId,
+      ownerUserId,
       track: individual ? 'INDIVIDUAL' : 'COLLECTIVE',
       ...(individual ? { individualAppId: relationalId } : { collectiveAppId: relationalId }),
       ...version,
@@ -123,14 +146,18 @@ async function authorizedNewEvidence(
   ownerUserId: string,
   nextEvidenceIds: string[],
   previousEvidenceIds: string[],
-  includeBytes: boolean
+  includeBytes: boolean,
+  unitAmendment?: UnitAmendmentEvidenceStage
 ): Promise<StagedRevisionEvidence[]> {
   const previous = new Set(previousEvidenceIds);
   const newIds = [...new Set(nextEvidenceIds)].filter((id) => !previous.has(id));
   if (!newIds.length) return [];
   const staged = (await stageRows(tx, newIds, ownerUserId, includeBytes)).map((row) => row.payload);
   const authorized = staged.filter(({ record, ...entry }) =>
-    entry.track === track && entry.ownerUserId === ownerUserId && record.applicationId === applicationId
+    entry.track === track && entry.ownerUserId === ownerUserId && record.applicationId === applicationId &&
+    (unitAmendment
+      ? entry.unitAmendment?.unitId === unitAmendment.unitId && entry.unitAmendment.seasonId === unitAmendment.seasonId
+      : !entry.unitAmendment)
   );
   if (authorized.length !== newIds.length || newIds.some((id) => !isRevisionEvidenceId(id))) {
     throw ApiError.badRequest('Minh chứng mới không thuộc bản chỉnh sửa của hồ sơ.', 'INVALID_REVISION_EVIDENCE');
@@ -147,15 +174,18 @@ const editableAttachmentFields = ['documentReference', 'academicYear', 'notes', 
 
 function mapAttachmentLists(
   application: RevisionApplication,
-  map: (file: RevisionApplication) => RevisionApplication
+  map: (file: RevisionApplication, criterion?: string) => RevisionApplication,
+  criterion?: string
 ): RevisionApplication {
   if (!application || typeof application !== 'object') return application;
   return Object.fromEntries(Object.entries(application).map(([key, value]) => {
-    if (attachmentLists.has(key) && Array.isArray(value)) return [key, value.map(map)];
+    if (attachmentLists.has(key) && Array.isArray(value)) return [key, value.map((file) => map(file, criterion))];
     if (!attachmentContainers.has(key) || !value || typeof value !== 'object') return [key, value];
+    const current = /^(?:tt|wb)0[1-4]$/.test(key) ? key : key === 'otherAchievements' ? 'other-achievements' : criterion;
     return [key, Array.isArray(value)
-      ? value.map((entry) => mapAttachmentLists(entry, map))
-      : mapAttachmentLists(value, map)];
+      ? value.map((entry) => mapAttachmentLists(entry, map,
+        key === 'criteria' ? entry?.id : current ?? entry?.requirementCode))
+      : mapAttachmentLists(value, map, current)];
   }));
 }
 
@@ -192,6 +222,14 @@ export async function normalizeRevisionEvidence(
   previousEvidenceIds: string[]
 ): Promise<RevisionApplication> {
   const authorized = await authorizedNewEvidence(tx, track, applicationId, ownerUserId, nextEvidenceIds, previousEvidenceIds, false);
+  return normalizeAttachments(candidate, baseline, authorized);
+}
+
+function normalizeAttachments(
+  candidate: RevisionApplication,
+  baseline: RevisionApplication,
+  authorized: StagedRevisionEvidence[]
+): RevisionApplication {
   const staged = new Map(authorized.map((entry) => [entry.record.id, entry]));
   const original = new Map<string, RevisionApplication>();
   mapAttachmentLists(baseline, (file) => {
@@ -214,6 +252,40 @@ export async function normalizeRevisionEvidence(
   });
 }
 
+function requireStagedCriterion(application: RevisionApplication, authorized: StagedRevisionEvidence[]): void {
+  if (!authorized.length) return;
+  const staged = new Map(authorized.map(({ record }) => [record.id, record.requirementOrCriterionId.toLowerCase()]));
+  const found = new Set<string>();
+  mapAttachmentLists(application, (file, criterion) => {
+    const id = evidenceReference(file);
+    const scope = staged.get(id);
+    if (scope) {
+      if (typeof criterion !== 'string' || scope !== criterion.toLowerCase()) {
+        throw ApiError.badRequest('Minh chứng mới không thuộc tiêu chí đã chọn.', 'INVALID_REVISION_EVIDENCE');
+      }
+      found.add(id);
+    }
+    return file;
+  });
+  if (found.size !== staged.size) {
+    throw ApiError.badRequest('Tệp tải lên chưa được gắn với tiêu chí.', 'INVALID_REVISION_EVIDENCE');
+  }
+}
+
+export async function normalizeUnitAmendmentEvidence(
+  tx: RevisionTx,
+  scope: UnitAmendmentEvidenceScope,
+  candidate: RevisionApplication,
+  baseline: RevisionApplication,
+  nextEvidenceIds: string[],
+  previousEvidenceIds: string[]
+): Promise<RevisionApplication> {
+  const { track, applicationId, actorUserId } = scope;
+  const authorized = await authorizedNewEvidence(tx, track, applicationId, actorUserId, nextEvidenceIds, previousEvidenceIds, false, scope);
+  requireStagedCriterion(candidate, authorized);
+  return normalizeAttachments(candidate, baseline, authorized);
+}
+
 export async function publishRevisionEvidence(
   tx: RevisionTx,
   track: RevisionTrack,
@@ -225,11 +297,39 @@ export async function publishRevisionEvidence(
   const authorized = await authorizedNewEvidence(tx, track, applicationId, ownerUserId, nextEvidenceIds, previousEvidenceIds, true);
   if (!authorized.length) return;
   const relational = track === 'white-bird' ? null : await findRelationalApplication(tx, track, applicationId, ownerUserId);
+  await publishStagedEvidence(tx, authorized, ownerUserId, relational?.id);
+}
+
+export async function publishUnitAmendmentEvidence(
+  tx: RevisionTx,
+  scope: UnitAmendmentEvidenceScope,
+  nextEvidenceIds: string[],
+  previousEvidenceIds: string[],
+  application: RevisionApplication
+): Promise<void> {
+  const { track, applicationId, actorUserId, applicationOwnerId, relationalApplicationId, unitId } = scope;
+  const authorized = await authorizedNewEvidence(tx, track, applicationId, actorUserId, nextEvidenceIds, previousEvidenceIds, true, scope);
+  if (!authorized.length) return;
+  if (!applicationOwnerId) {
+    throw ApiError.conflict('Chưa xác định được người sở hữu hồ sơ để lưu minh chứng.', 'INVALID_REVISION_EVIDENCE');
+  }
+  requireStagedCriterion(application, authorized);
+  await publishStagedEvidence(tx, authorized, applicationOwnerId, relationalApplicationId, unitId);
+}
+
+async function publishStagedEvidence(
+  tx: RevisionTx,
+  authorized: StagedRevisionEvidence[],
+  ownerUserId: string,
+  relationalId?: string,
+  uploadedByUnitId?: string
+): Promise<void> {
   for (const entry of authorized) {
     const published: PublishedRevisionEvidence = {
       ...entry.record,
-      revisionTrack: track,
+      revisionTrack: entry.track,
       revisionOwnerUserId: ownerUserId,
+      ...(uploadedByUnitId ? { uploadedByUserId: entry.ownerUserId, uploadedByUnitId } : {}),
     };
     await tx.$executeRawUnsafe(
       `INSERT INTO "portal_persistent_records" ("collection", "record_key", "payload")
@@ -237,7 +337,7 @@ export async function publishRevisionEvidence(
       published.id,
       JSON.stringify(published)
     );
-    if (relational) await promoteToEvidenceObject(tx, entry, relational.id);
+    if (relationalId) await promoteToEvidenceObject(tx, entry, relationalId, ownerUserId);
     await tx.$executeRawUnsafe(
       `DELETE FROM "portal_persistent_records" WHERE "collection" = 'revision_evidence' AND "record_key" = $1`,
       published.id

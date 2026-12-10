@@ -14,7 +14,7 @@ import {
 } from '../schoolReviews/programSchoolReview.policy';
 import { appendPortalAuditLog } from './domainPortal.state';
 import {
-  assertProgramOwner, canEditProgramDeclarations, canReadProgram, cityStatuses, findPortalProgramApplication,
+  assertProgramOwner, assertProgramSupplementWriteVersion, canEditProgramDeclarations, canReadProgram, cityStatuses, findPortalProgramApplication,
   isLegacySchoolApplication, isProgramAwaitingCityTransfer, isProgramCityActor, isProgramCityEligible, listPortalProgramApplications, persistPortalProgramApplication,
   portalProgramHandler, requirePortalProgramApplication, requireProgramActor,
   type PortalActor, type PortalProgramApplication, type PortalProgramTrack,
@@ -240,6 +240,8 @@ export function registerProgramSchoolReviewRoutes(
         if (app && !canEditProgramDeclarations(app)) {
           throw ApiError.conflict('Hồ sơ đang xét duyệt và đã khóa chỉnh sửa.');
         }
+        if (app) assertProgramSupplementWriteVersion(app, req.body?.expectedSubmittedRevision ??
+          req.get('x-submitted-revision') ?? incoming.submittedRevision ?? incoming.schoolReview?.submittedRevision);
         next = {
           ...app, ...applicantFields(track, incoming, app), id,
           ...(track === 'collective' && !app ? {

@@ -10,16 +10,29 @@ export interface ProgramSchoolReview {
   status: 'pending' | 'supplement_requested' | 'supplement_returned' | 'recommended' | 'not_recommended' | 'forwarded';
   version: number;
   criteria: Record<string, { status: 'met' | 'not_met'; note?: string }>;
+  recheckCriteria?: string[];
   submittedAt: string;
   startedAt?: string;
+  concludedAt?: string;
   submittedRevision?: number;
   lastResubmittedAt?: string;
+  lastUnitAmendment?: {
+    criteria: string[];
+    publishedAt: string;
+    unitName: string;
+    closedRequestIds: string[];
+  };
   supplement?: {
     criteria: string[];
     note: string;
     requestedAt: string;
     respondedAt?: string;
     responseNote?: string;
+    resolvedAt?: string;
+    resolvedByUserId?: string;
+    resolvedByUnitId?: string;
+    resolvedByUnitName?: string;
+    resolvedByName?: string;
   };
   summaryNote?: string;
   forwardingBatchId?: string;
@@ -128,7 +141,14 @@ export function applyProgramSchoolReviewAction(
   if (review.status === 'forwarded') {
     throw ApiError.conflict('Hồ sơ đã được cấp đơn vị chuyển lên Thành phố.', 'SCHOOL_REVIEW_FORWARDED');
   }
-  const next = { ...review, version: review.version + 1, startedAt: review.startedAt ?? now.toISOString() };
+  const nowIso = now.toISOString();
+  const concludedAt = review.concludedAt ?? (
+    review.status === 'recommended' || review.status === 'not_recommended' ? nowIso : undefined
+  );
+  const next = {
+    ...review, version: review.version + 1, startedAt: review.startedAt ?? nowIso,
+    ...(concludedAt ? { concludedAt } : {}),
+  };
   if (action.action === 'resubmit') {
     if (review.status !== 'supplement_requested' || !review.supplement) {
       throw ApiError.conflict('Hồ sơ hiện không chờ người lập bổ sung.', 'INVALID_WORKFLOW_STATE');
@@ -153,6 +173,7 @@ export function applyProgramSchoolReviewAction(
         ...next,
         status: review.status === 'supplement_returned' ? 'supplement_returned' : 'pending',
         criteria: { ...review.criteria, [action.criterion]: { status: action.judgment, note: action.note } },
+        ...(review.recheckCriteria ? { recheckCriteria: review.recheckCriteria.filter((code) => code !== action.criterion) } : {}),
         summaryNote: undefined,
       };
     case 'request_supplement':
@@ -166,10 +187,10 @@ export function applyProgramSchoolReviewAction(
         summaryNote: undefined,
       };
     case 'complete':
-      if (requiredCriteria.some((code) => !review.criteria[code])) {
+      if (review.recheckCriteria?.length || requiredCriteria.some((code) => !review.criteria[code])) {
         throw ApiError.badRequest('Cần đánh giá đầy đủ các tiêu chuẩn bắt buộc trước khi kết luận.', 'SCHOOL_REVIEW_INCOMPLETE');
       }
-      return { ...next, status: action.recommendation, summaryNote: action.note };
+      return { ...next, status: action.recommendation, summaryNote: action.note, concludedAt: concludedAt ?? nowIso };
   }
 }
 

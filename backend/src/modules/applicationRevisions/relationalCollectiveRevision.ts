@@ -11,7 +11,7 @@ import {
   updateTT03Schema,
   updateTT04Schema,
 } from '../collectiveApplications/collectiveApplication.schemas';
-import { isUnreviewedProgram, markProgramResubmitted } from '../schoolReviews/programSchoolReview.policy';
+import { isUnreviewedProgram, markProgramResubmitted, type ProgramSchoolReview } from '../schoolReviews/programSchoolReview.policy';
 import { mapCollectiveSectionsToRelational, projectRelationalCollective } from './relationalCollectiveProjection';
 import { isApplicationRevisionEnabled } from './revisionPolicy';
 import type { RevisionActor, RevisionApplication, RevisionTarget, RevisionTx } from './revisionTypes';
@@ -28,7 +28,7 @@ type RequirementCode = keyof typeof requirementSchemas;
 
 type RelationalCollectiveSource = {
   kind: 'relational-collective';
-  actor: RevisionActor;
+  actor: Pick<RevisionActor, 'email' | 'name'>;
   detail: RevisionApplication;
 };
 
@@ -77,24 +77,20 @@ export async function listRelationalCollectivesForOwner(actor: RevisionActor, id
   ).map((detail) => projectRelationalCollective(detail, actor));
 }
 
-export async function loadRelationalCollective(
-  tx: RevisionTx,
-  id: string,
-  actor: RevisionActor
-): Promise<RevisionTarget | null> {
+async function lockRelationalCollective(tx: RevisionTx, id: string) {
   const rows = await tx.$queryRawUnsafe(
-    `SELECT id, "applicationCode", "seasonId", "collectiveUnitId", "preparerUserId", "forwardingBatchId"
+    `SELECT id, "applicationCode", "seasonId", "collectiveUnitId", "preparerUserId",
+       "schoolReviewUnitId", "forwardingBatchId"
      FROM "CollectiveApplication" WHERE id = $1 FOR UPDATE`,
     id,
   ) as Array<{
     id: string; applicationCode: string; seasonId: string; collectiveUnitId: string;
-    preparerUserId: string; forwardingBatchId: string | null;
+    preparerUserId: string; schoolReviewUnitId: string; forwardingBatchId: string | null;
   }>;
-  const row = rows[0];
-  if (!row) return null;
-  if (actor.role !== 'COLLECTIVE_PREPARER' || row.preparerUserId !== actor.id) {
-    throw ApiError.forbidden('Chỉ người đại diện lập hồ sơ mới có quyền chỉnh sửa hồ sơ này.');
-  }
+  return rows[0] ?? null;
+}
+
+async function assertUnambiguousCollective(tx: RevisionTx, row: { id: string; applicationCode: string }) {
   if (row.applicationCode !== row.id) {
     const portalAlias = await tx.$queryRawUnsafe(
       "SELECT 1 FROM portal_persistent_records WHERE collection = 'collective_application' AND record_key = $1",
@@ -102,6 +98,19 @@ export async function loadRelationalCollective(
     ) as unknown[];
     if (portalAlias.length) throw ApiError.conflict('Hồ sơ có dữ liệu từ nhiều nguồn. Vui lòng tải lại danh sách.', 'APPLICATION_VERSION_CONFLICT');
   }
+}
+
+export async function loadRelationalCollective(
+  tx: RevisionTx,
+  id: string,
+  actor: RevisionActor
+): Promise<RevisionTarget | null> {
+  const row = await lockRelationalCollective(tx, id);
+  if (!row) return null;
+  if (actor.role !== 'COLLECTIVE_PREPARER' || row.preparerUserId !== actor.id) {
+    throw ApiError.forbidden('Chỉ người đại diện lập hồ sơ mới có quyền chỉnh sửa hồ sơ này.');
+  }
+  await assertUnambiguousCollective(tx, row);
   const activeGrants = await tx.$queryRawUnsafe(
     `SELECT id FROM "CollectivePreparerAuthorization"
      WHERE "collectiveUnitId"=$1 AND "userId"=$2 AND "seasonId"=$3 AND "isActive"=TRUE AND "revokedAt" IS NULL
@@ -121,6 +130,36 @@ export async function loadRelationalCollective(
       Object.keys(requirementSchemas).every((code) =>
         detail.requirements.some((requirement) => requirement.requirementCode === code)),
     source: { kind: 'relational-collective', actor, detail: JSON.parse(JSON.stringify(detail)) } satisfies RelationalCollectiveSource,
+  };
+}
+
+export async function loadRelationalCollectiveForUnit(tx: RevisionTx, id: string, actor: RevisionActor) {
+  const row = await lockRelationalCollective(tx, id);
+  if (!row) return null;
+  if (actor.role !== 'SCHOOL_OFFICER' || !actor.unitId || actor.unitId !== row.schoolReviewUnitId) {
+    throw ApiError.forbidden('Hồ sơ thuộc đơn vị xét sơ tuyển khác.');
+  }
+  await assertUnambiguousCollective(tx, row);
+  const detail = await readDetail(tx, id, row.preparerUserId);
+  const app = detail.application;
+  const review = app.schoolReview;
+  const owner = await tx.user.findUnique({
+    where: { id: row.preparerUserId }, select: { email: true, fullName: true },
+  });
+  const ownerContact = {
+    name: owner?.fullName ?? app.preparerName ?? '',
+    email: owner?.email ?? '',
+  };
+  return {
+    id, application: projectRelationalCollective(detail, ownerContact), seasonId: app.seasonId, unitId: app.schoolReviewUnitId,
+    unitName: app.schoolReviewUnitName ?? '', ownerUserId: app.preparerUserId,
+    reviewVersion: `${app.version}:${review?.version ?? 0}`, submittedAt: review?.submittedAt,
+    eligible: app.workflowStatus === 'SCHOOL_REVIEW' && !row.forwardingBatchId &&
+      !app.submittedToCityAt && !app.assignedCityOfficerId &&
+      review?.seasonId === app.seasonId && review?.unitId === app.schoolReviewUnitId &&
+      Object.keys(requirementSchemas).every((code) =>
+        detail.requirements.some((requirement) => requirement.requirementCode === code)),
+    source: { kind: 'relational-collective', actor: ownerContact, detail: JSON.parse(JSON.stringify(detail)) } satisfies RelationalCollectiveSource,
   };
 }
 
@@ -269,6 +308,7 @@ export async function publishRelationalCollective(
   target: RevisionTarget,
   next: RevisionApplication,
   info: { version: number; updatedAt: string },
+  amendment?: { review: ProgramSchoolReview; uploaderId: string },
 ): Promise<RevisionApplication> {
   if (!isRelationalCollectiveSource(target.source)) throw ApiError.internal();
   const official = target.source.detail;
@@ -281,17 +321,21 @@ export async function publishRelationalCollective(
   if (rosterChanged) await publishRoster(tx, target.id, oldRoster, roster);
   let totalEvidenceCount = 0;
   for (let index = 0; index < official.requirements.length; index++) {
-    totalEvidenceCount += await publishRequirement(tx, official.requirements[index], nextDetail.requirements[index], app.preparerUserId, now);
+    totalEvidenceCount += await publishRequirement(tx, official.requirements[index], nextDetail.requirements[index],
+      amendment?.uploaderId ?? app.preparerUserId, now);
   }
   const participatingMembers = rosterChanged ? roster.filter((member) => member.isParticipatingMovement).length : nextDetail.application.participatingMembers;
   const recognizedMembers = rosterChanged ? roster.filter((member) => member.isSchoolSv5tRecognized).length : nextDetail.application.recognizedMembers;
   const totalMembers = nextDetail.application.totalMembers;
+  if (amendment && (participatingMembers > totalMembers || recognizedMembers > totalMembers)) {
+    throw ApiError.badRequest('Số thành viên tham gia hoặc được công nhận không thể vượt quá tổng số thành viên.', 'INVALID_MEMBER_COUNT');
+  }
   const tt01 = nextDetail.requirements.find((record: RevisionApplication) => record.requirementCode === 'TT01');
   const tt04 = nextDetail.requirements.find((record: RevisionApplication) => record.requirementCode === 'TT04');
   await tx.collectiveApplication.update({
     where: { id: target.id, version: app.version },
     data: {
-      schoolReview: markProgramResubmitted(app.schoolReview, info.version, now),
+      schoolReview: amendment?.review ?? markProgramResubmitted(app.schoolReview, info.version, now),
       version: { increment: 1 },
       collectiveNameSnapshot: nextDetail.application.collectiveNameSnapshot,
       totalMembers, participatingMembers, recognizedMembers, totalEvidenceCount,

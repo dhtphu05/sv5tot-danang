@@ -37,6 +37,7 @@ test('offline submission uses the existing official snapshot on a retry', async 
   };
   const submitted = await persistFirstIndividualSubmission(applicationId, draft, draft, null, actor);
   assert.equal(submitted.created, true);
+  assert.ok(submitted.staff);
   assert.equal(submitted.application.status, 'under_review');
   assert.equal(submitted.application.submittedToSchoolAt, submitted.submittedAt.toISOString());
   const retried = await persistFirstIndividualSubmission(applicationId, draft, submitted.application, submitted.staff, actor);

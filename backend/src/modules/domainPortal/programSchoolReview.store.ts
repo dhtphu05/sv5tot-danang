@@ -97,6 +97,16 @@ export function canEditProgramDeclarations(
   return false;
 }
 
+export function assertProgramSupplementWriteVersion(app: PortalProgramApplication, expected: unknown): void {
+  const review = app.schoolReview;
+  if (app.status !== 'school_review' || review?.status !== 'supplement_requested' ||
+      !(app.lastUnitAmendment || review.lastUnitAmendment)) return;
+  const supplied = typeof expected === 'string' && /^[1-9]\d*$/.test(expected) ? Number(expected) : expected;
+  if (supplied !== (app.submittedRevision ?? review.submittedRevision ?? 1)) {
+    throw ApiError.conflict('Hồ sơ vừa được đơn vị bổ sung. Vui lòng tải lại trước khi tiếp tục.', 'APPLICATION_REVISION_CONFLICT');
+  }
+}
+
 export async function listPortalProgramApplications(track: PortalProgramTrack): Promise<PortalProgramApplication[]> {
   if (!isNeonDbSyncEnabled()) return cacheFor(track);
   const rows = await loadPortalProgramRecords(collectionFor(track));

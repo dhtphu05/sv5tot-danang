@@ -91,7 +91,7 @@ export async function readIndividualRevisionRecords(tx: RevisionTx, id: string, 
   };
 }
 
-async function writePortalApplicationRecord(
+export async function writePortalApplicationRecord(
   tx: RevisionTx,
   collection: 'student_application' | 'staff_record',
   id: string,

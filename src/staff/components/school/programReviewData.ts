@@ -237,7 +237,7 @@ export function getRelationalCollectiveCriteria(record: {
 
 export function eligibleProgramSelection(records: ProgramReviewApplication[], selectedIds: string[]): string[] {
   const eligible = new Set(records.filter(({ schoolReview }) => schoolReview.status === 'recommended' && (
-    !schoolReview.supplement || Boolean(schoolReview.supplement.respondedAt)
+    !schoolReview.supplement || Boolean(schoolReview.supplement.respondedAt || schoolReview.supplement.resolvedAt)
   )).map(({ id }) => id));
   return [...new Set(selectedIds)].filter((id) => eligible.has(id));
 }

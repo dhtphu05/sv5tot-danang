@@ -189,6 +189,7 @@ export interface StaffSupplementSummary {
   latestRequest?: SupplementRequest & {
     staffStatus: StaffSupplementStatus;
     returnedAt?: string;
+    resolutionLabel?: string;
   };
 }
 
@@ -208,6 +209,8 @@ export interface StaffCommitteeSummary {
 export interface StaffApplicationRecord {
   applicationId: string;
   submittedRevision?: number;
+  unitAmendmentNeedsRecheck?: string[];
+  lastUnitAmendment?: unknown;
   student: {
     fullName: string;
     studentCode: string;

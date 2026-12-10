@@ -118,7 +118,7 @@ function reviseEvidenceFiles(candidate: unknown, original: unknown): RevisionApp
   });
 }
 
-function applyPortalDraft(
+export function applyPortalDraft(
   track: PortalProgramTrack,
   official: PortalProgramApplication,
   candidate: RevisionApplication
@@ -173,7 +173,7 @@ function isPortalEligible(app: PortalProgramApplication): boolean {
     Object.keys(app.cityRequirementReviews ?? {}).length === 0;
 }
 
-function portalEvidenceIds(app: RevisionApplication): string[] {
+export function portalEvidenceIds(app: RevisionApplication): string[] {
   const evidenceIds = [...collectiveKeys, ...whiteBirdKeys].flatMap((key) => {
     const requirement = app[key] ?? app.requirements?.[key];
     if (requirement?.evidenceFiles === undefined) return [];

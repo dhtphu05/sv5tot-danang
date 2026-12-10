@@ -138,6 +138,10 @@ async function upsertPersistentRecord(
                  THEN ("portal_persistent_records"."payload"->>'submittedRevision')::integer ELSE 1 END)
           <= (CASE WHEN EXCLUDED."payload"->>'submittedRevision' ~ '^[0-9]{1,9}$'
                    THEN (EXCLUDED."payload"->>'submittedRevision')::integer ELSE 1 END)
+          AND (CASE WHEN "portal_persistent_records"."payload"->>'unitPortalWriteVersion' ~ '^[0-9]{1,9}$'
+                    THEN ("portal_persistent_records"."payload"->>'unitPortalWriteVersion')::integer ELSE 0 END)
+           <= (CASE WHEN EXCLUDED."payload"->>'unitPortalWriteVersion' ~ '^[0-9]{1,9}$'
+                    THEN (EXCLUDED."payload"->>'unitPortalWriteVersion')::integer ELSE 0 END)
         )
     `,
     collection,
@@ -541,7 +545,12 @@ async function persistIndividualDeclarations(
 export async function projectIndividualRevisionToRelationalTables(
   prisma: any,
   current: Record<string, any>,
-  app: Record<string, any>
+  app: Record<string, any>,
+  amendment?: {
+    linkedByUserId: string;
+    schoolPreliminaryStatus?: 'SCHOOL_IN_REVIEW' | 'SCHOOL_SUPPLEMENT_REQUESTED' | 'SCHOOL_SUPPLEMENT_RESUBMITTED';
+    openSupplementCount: number;
+  }
 ): Promise<void> {
   const { criterionExtracted, declaredCriteriaCount, totalEvidenceCount } = extractIndividualDeclarations(app);
   await prisma.individualApplication.update({
@@ -550,6 +559,10 @@ export async function projectIndividualRevisionToRelationalTables(
       version: { increment: 1 },
       declaredCriteriaCount,
       totalEvidenceCount,
+      ...(amendment && {
+        schoolPreliminaryStatus: amendment.schoolPreliminaryStatus,
+        openSupplementCount: amendment.openSupplementCount,
+      }),
     },
   });
   await persistIndividualDeclarations(prisma, current.id, criterionExtracted, true);
@@ -579,7 +592,8 @@ export async function projectIndividualRevisionToRelationalTables(
       const added = ids.filter((id) => !linkedIds.has(id));
       if (added.length) await prisma.applicationEvidenceLink.createMany({
         data: added.map((evidenceObjectId) => ({
-          evidenceObjectId, individualDeclarationItemId: declarationId, linkedByUserId: current.applicantUserId,
+          evidenceObjectId, individualDeclarationItemId: declarationId,
+          linkedByUserId: amendment?.linkedByUserId ?? current.applicantUserId,
         })),
       });
     }
@@ -1032,11 +1046,12 @@ export async function flushPortalStateToNeonDbNow(): Promise<void> {
           await prisma.$transaction(async (tx: any) => {
             await lockIndividualPortalWrite(tx, appId);
             const persisted = await tx.$queryRawUnsafe(
-              `SELECT "payload"->>'submittedRevision' AS "version"
+              `SELECT "payload"->>'submittedRevision' AS "version", "payload"->>'unitPortalWriteVersion' AS "unitWriteVersion"
                  FROM "portal_persistent_records" WHERE "collection" = 'student_application' AND "record_key" = $1`,
               appId
-            ) as Array<{ version?: string }>;
-            if (Number(persisted[0]?.version ?? 1) > Number(app.submittedRevision ?? 1)) return;
+            ) as Array<{ version?: string; unitWriteVersion?: string }>;
+            if (Number(persisted[0]?.version ?? 1) > Number(app.submittedRevision ?? 1) ||
+              Number(persisted[0]?.unitWriteVersion ?? 0) > Number(app.unitPortalWriteVersion ?? 0)) return;
             await syncStudentApplicationToRelationalTables(tx, app);
           }, { timeout: 20000 }).catch(() => {});
           lastSyncedPayloadHash.set(relCacheKey, relSnapshot);

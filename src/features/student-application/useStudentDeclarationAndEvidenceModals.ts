@@ -51,6 +51,7 @@ function syncSingleDeclarationToBackend(
       criterionId: criterion.id,
       requirementId: reqId,
       declaration: decl,
+      expectedSubmittedRevision: nextApp.submittedRevision ?? 1,
       actor: {
         id: nextApp.student?.studentId || 'student',
         name: nextApp.student?.fullName || 'Sinh viên',

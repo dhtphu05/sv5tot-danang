@@ -29,6 +29,7 @@ function configureTestRuntime(url: string, directory: string) {
     RESEND_MODE: 'mock',
     TMPDIR: directory,
     APPLICATION_REVISIONS_ALLOWLIST: `individual:${seasonId}:${unitId}`,
+    UNIT_AMENDMENTS_ALLOWLIST: '',
   };
   const cleared = [
     'NODE_TEST_CONTEXT', 'npm_lifecycle_event', 'R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID',
@@ -152,6 +153,13 @@ test('only explicit SV5T submission changes the first-submission state and revie
       id: student.sub, email: student.email, fullName: 'Sinh viên kiểm thử tải lại', studentCode,
       institutionId, passwordHash: randomUUID(), status: 'ACTIVE',
     } });
+    await db.user.create({ data: {
+      id: officer.sub, email: officer.email, fullName: 'Cán bộ kiểm thử', institutionId,
+      passwordHash: randomUUID(), status: 'ACTIVE',
+    } });
+    await db.userRoleAssignment.create({ data: {
+      userId: officer.sub, roleCode: 'SCHOOL_OFFICER', schoolReviewUnitId: unitId, isActive: true,
+    } });
     await db.individualApplication.create({ data: {
       id: normalizedId, applicationCode: appId, seasonId, applicantUserId: student.sub,
       institutionId, schoolReviewUnitId: unitId, studentCodeSnapshot: studentCode,
@@ -245,7 +253,7 @@ test('only explicit SV5T submission changes the first-submission state and revie
       assert.equal((await call(wrongOfficer, detailPath)).status, 403);
     });
 
-    await t.test('two published updates reach the unit, city and committee without exposing a private draft', async () => {
+    await t.test('student updates and an officer amendment reach the unit, city and committee without exposing a private draft', async () => {
       for (const expected of [1, 2]) {
         const context = await ok(student, revisionPath);
         assert.equal(context.eligible, true, JSON.stringify(context));
@@ -275,26 +283,43 @@ test('only explicit SV5T submission changes the first-submission state and revie
       assert.equal(staleSupplement.status, 409);
       assert.equal(entry((await ok(officer, detailPath)).studentApplication).value, 'Phiên bản 3');
 
+      const amendedValue = 'Kê khai do đơn vị bổ sung';
+      process.env.UNIT_AMENDMENTS_ALLOWLIST = `individual:${seasonId}:${unitId}`;
+      const amendmentPath = `/unit-amendments/individual/${appId}`;
+      const context = await ok(officer, amendmentPath);
+      assert.equal(context.eligible, true, JSON.stringify(context));
+      assert.equal(context.submittedRevision, 3);
+      const amendment = structuredClone(context.application);
+      entry(amendment).value = amendedValue;
+      const receipt = await ok(officer, amendmentPath, 'POST', {
+        application: amendment, expectedSubmittedRevision: 3, expectedReviewVersion: context.reviewVersion,
+        closeRequestIds: [], reason: 'Đối chiếu bản kê khai đã nộp của sinh viên', requestId: randomUUID(),
+      });
+      assert.equal(receipt.submittedRevision, 4);
+      assert.equal(entry(await ok(student, studentPath)).value, amendedValue);
+      assert.equal((await ok(student, revisionPath)).eligible, false);
+      assert.equal((await stored()).submittedToSchoolAt?.getTime(), firstSubmission.getTime());
+
       const preview = await ok(city, detailPath);
       assert.equal(preview.cityReviewReadOnly, true);
-      assert.equal(entry(preview.studentApplication).value, 'Phiên bản 3');
+      assert.equal(entry(preview.studentApplication).value, amendedValue);
       assert.equal((await call(city, `${detailPath}/review-workspace`, 'PUT', {
-        expectedSubmittedRevision: 3, workspaceState: {},
+        expectedSubmittedRevision: 4, workspaceState: {},
       })).status, 403, 'City review stays read-only until the unit forwards the dossier');
       const staleJudgment = await call(officer, `/school-review/applications/${appId}/criteria`, 'POST',
-        { expectedSubmittedRevision: 2, criterionId: 'ethics', status: 'reviewed' });
+        { expectedSubmittedRevision: 3, criterionId: 'ethics', status: 'reviewed' });
       assert.equal(staleJudgment.status, 409);
       for (const criterionId of ['ethics', 'academic', 'physical', 'volunteer', 'integration']) {
         await ok(officer, `/school-review/applications/${appId}/criteria`, 'POST',
-          { expectedSubmittedRevision: 3, criterionId, status: 'reviewed' });
+          { expectedSubmittedRevision: 4, criterionId, status: 'reviewed' });
       }
       await ok(officer, `/school-review/applications/${appId}/complete`, 'POST',
-        { expectedSubmittedRevision: 3, recommendation: 'recommended' });
+        { expectedSubmittedRevision: 4, recommendation: 'recommended' });
       const previousApplication = structuredClone(portalState.studentApplications[appId]);
       const previousStaff = structuredClone(portalState.individualStaffRecords.find((record) => record.applicationId === appId));
       assert.equal(previousApplication.reviewStage, 'SCHOOL');
       assert.ok(previousStaff);
-      await ok(officer, `/school-review/applications/${appId}/forward`, 'POST', { expectedSubmittedRevision: 3 });
+      await ok(officer, `/school-review/applications/${appId}/forward`, 'POST', { expectedSubmittedRevision: 4 });
       await flushPortalStateToNeonDbNow();
       const installStaleSchoolSnapshot = () => {
         portalState.studentApplications[appId] = structuredClone(previousApplication);
@@ -321,17 +346,17 @@ test('only explicit SV5T submission changes the first-submission state and revie
         installStaleSchoolSnapshot();
         const detail = await ok(actor, detailPath);
         assert.equal(detail.currentReviewStage, 'CITY');
-        assert.equal(detail.studentApplication.submittedRevision, 3);
-        assert.equal(entry(detail.studentApplication).value, 'Phiên bản 3');
+        assert.equal(detail.studentApplication.submittedRevision, 4);
+        assert.equal(entry(detail.studentApplication).value, amendedValue);
         const { application } = await ok(actor, `/api/v2/individual-applications/${normalizedId}`);
         assert.equal(application.currentReviewStage, 'CITY_REVIEW');
-        assert.equal(application.declarations[0].title, 'Phiên bản 3');
+        assert.equal(application.declarations[0].title, amendedValue);
       }
       await forgetDossierInMemory();
-      assert.equal(entry((await ok(city, detailPath)).studentApplication).value, 'Phiên bản 3');
+      assert.equal(entry((await ok(city, detailPath)).studentApplication).value, amendedValue);
       const normalized = await stored();
       assert.equal(normalized.currentReviewStage, 'CITY_REVIEW');
-      assert.equal(normalized.declarations[0].title, 'Phiên bản 3');
+      assert.equal(normalized.declarations[0].title, amendedValue);
       assert.equal(normalized.submittedToSchoolAt?.getTime(), firstSubmission.getTime());
     });
 
@@ -376,7 +401,8 @@ test('only explicit SV5T submission changes the first-submission state and revie
     await db.$executeRaw`DELETE FROM application_revision_history WHERE application_id = ${appId}`;
     await db.$executeRaw`DELETE FROM portal_persistent_records WHERE record_key IN (${appId}, ${previousAppId}, ${previousCode})`;
     await db.individualApplication.deleteMany({ where: { id: { in: [normalizedId, previousNormalizedId] } } });
-    await db.user.deleteMany({ where: { id: { in: [student.sub, previousStudent.sub] } } });
+    await db.userRoleAssignment.deleteMany({ where: { userId: officer.sub } });
+    await db.user.deleteMany({ where: { id: { in: [student.sub, previousStudent.sub, officer.sub] } } });
     if (existingSeason) {
       const { isActive, individualSubmissionStart, individualSubmissionEnd, collectiveSubmissionStart,
         collectiveSubmissionEnd, schoolReviewStartAt, schoolReviewEndAt, schoolForwardingDeadline } = existingSeason;

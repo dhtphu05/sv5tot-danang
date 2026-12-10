@@ -452,6 +452,7 @@ export function useCollectiveWorkspace({
           reqId: uploadTargetReqId,
           applicationId: application.id,
           ownerTrack: 'COLLECTIVE',
+          expectedSubmittedRevision: application.schoolReview?.submittedRevision,
         });
 
         const newEvidenceItem: ApplicationEvidence = {
@@ -489,7 +490,11 @@ export function useCollectiveWorkspace({
     }
     try {
       if (isBackendMode()) {
-        await apiRequest(`/api/v2/portal/evidence/${encodeURIComponent(fileId)}`, { method: 'DELETE' });
+        const revision = application.schoolReview?.submittedRevision;
+        await apiRequest(`/api/v2/portal/evidence/${encodeURIComponent(fileId)}`, {
+          method: 'DELETE',
+          ...(revision === undefined ? {} : { headers: { 'X-Submitted-Revision': String(revision) } }),
+        });
       }
       await deleteEvidenceFile(fileId);
       removeCollectiveEvidence(application.id, reqId, fileId);

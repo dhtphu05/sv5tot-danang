@@ -147,6 +147,7 @@ export async function saveEvidenceFile(
     reqId?: string;
     applicationId?: string;
     ownerTrack?: 'INDIVIDUAL' | 'COLLECTIVE' | 'WHITE_BIRD';
+    expectedSubmittedRevision?: number;
     onStateChange?: (state: EvidenceUploadState) => void;
     ocrContext?: {
       criterionId?: string;
@@ -278,6 +279,7 @@ export async function saveEvidenceFile(
       fileName,
       fileType,
       fileSizeBytes: sizeBytes,
+      ...(meta?.expectedSubmittedRevision === undefined ? {} : { expectedSubmittedRevision: meta.expectedSubmittedRevision }),
     };
     if (ownerTrack !== 'INDIVIDUAL') {
       if (!uploadedToCloudR2 && sizeBytes > 25 * 1024 * 1024) {

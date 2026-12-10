@@ -18,10 +18,17 @@ import {
 import { canCityOfficerReadIndividualApplication } from '../domainPortal/domainPortal.individual.sync';
 import { portalState, type StoredEvidenceRecord } from '../domainPortal/domainPortal.state';
 import {
+  assertUnitAmendmentEvidencePreview,
+  authorizeUnitAmendmentUpload,
+  requireActiveUnitAmendmentOfficer,
+} from '../unitAmendments/unitAmendmentService';
+import {
   readPublishedRevisionEvidence,
   readStagedRevisionEvidence,
+  readStagedUnitAmendmentEvidence,
   storeStagedRevisionEvidence,
   type PublishedRevisionEvidence,
+  type UnitAmendmentEvidenceStage,
 } from './revisionEvidence';
 import { requireRevisionOwnership, requireRevisionUpload } from './revisionService';
 import type { RevisionActor, RevisionTrack } from './revisionTypes';
@@ -43,6 +50,11 @@ export async function assertPublishedRevisionEvidenceAccess(
   if (actor.role === 'STUDENT' || actor.role === 'COLLECTIVE_PREPARER') {
     await requireRevisionOwnership(revisionTrack, id, actor);
     return;
+  }
+
+  if (record.uploadedByUnitId && actor.role === 'SCHOOL_OFFICER') {
+    if (actor.unitId !== record.uploadedByUnitId) throw ApiError.forbidden();
+    await requireActiveUnitAmendmentOfficer(await dbManager.getClient(), actor);
   }
 
   if (revisionTrack !== 'individual') {
@@ -90,6 +102,13 @@ export async function readRevisionEvidenceForViewer(
     const { revisionTrack: _track, revisionOwnerUserId: _owner, ...record } = published;
     return record;
   }
+  if (actor.role === 'SCHOOL_OFFICER') {
+    const staged = await readStagedUnitAmendmentEvidence(db, id, actor.id);
+    if (!staged || staged.unitId !== actor.unitId) return;
+    const current = await assertUnitAmendmentEvidencePreview(staged.track, staged.record.applicationId, actor);
+    if (current.seasonId === staged.seasonId && current.id === staged.record.applicationId) return staged.record;
+    return;
+  }
   const staged = await readStagedRevisionEvidence(db, id, actor.id);
   if (!staged) return;
   const track = staged.ownerTrack === 'INDIVIDUAL'
@@ -116,9 +135,19 @@ function isEvidenceBinaryValid(extension: string, mimeType: string, file: Buffer
   return verifyEvidenceMagicBytes(mimeType, header);
 }
 
-export function registerRevisionEvidenceRoutes(router: Router, mediaTypes: Record<string, string>): void {
+type RevisionUploadTarget = { id: string; unitAmendment?: UnitAmendmentEvidenceStage };
+type AuthorizeUpload = (
+  track: RevisionTrack, id: string, actor: RevisionActor, criterion: string
+) => Promise<RevisionUploadTarget>;
+
+function registerRevisionUpload(
+  router: Router,
+  path: string,
+  mediaTypes: Record<string, string>,
+  authorize: AuthorizeUpload
+): void {
   router.post(
-    '/revision-evidence/:track/:id/:criterion',
+    path,
     (req, _res, next) => {
       // Check the caller and dossier before buffering the binary upload.
       try {
@@ -126,7 +155,7 @@ export function registerRevisionEvidenceRoutes(router: Router, mediaTypes: Recor
         if (!track.success || !trackInfo[track.data].validCriterion.test(req.params.criterion)) {
           throw ApiError.badRequest('Mã chương trình hoặc tiêu chí không hợp lệ.');
         }
-        void requireRevisionUpload(track.data, req.params.id, requireProgramActor(req)).then(() => next(), next);
+        void authorize(track.data, req.params.id, requireProgramActor(req), req.params.criterion).then(() => next(), next);
       } catch (error) {
         next(error);
       }
@@ -156,11 +185,12 @@ export function registerRevisionEvidenceRoutes(router: Router, mediaTypes: Recor
       const stored = r2StorageClient.isConfigured()
         ? await r2StorageClient.putObjectBuffer({ objectKey: `revision-evidence/${id}`, mimeType, body: bytes })
         : null;
+      const allowed = await authorize(track, applicationId, actor, criterion);
       const sizeKb = Math.max(1, Math.round(bytes.length / 1024));
       const record = {
         id,
         ownerTrack: trackInfo[track].ownerTrack,
-        applicationId,
+        applicationId: allowed.id,
         requirementOrCriterionId: criterion,
         name: fileName,
         fileType,
@@ -169,10 +199,10 @@ export function registerRevisionEvidenceRoutes(router: Router, mediaTypes: Recor
         status: 'ready',
         url: `/api/v2/portal/evidence/${encodeURIComponent(id)}`,
       };
-      await requireRevisionUpload(track, applicationId, actor);
       await storeStagedRevisionEvidence({
         track,
         ownerUserId: actor.id,
+        unitAmendment: allowed.unitAmendment,
         sizeBytes: bytes.length,
         checksum,
         mimeType,
@@ -182,5 +212,19 @@ export function registerRevisionEvidenceRoutes(router: Router, mediaTypes: Recor
       });
       res.status(201).json({ success: true, data: record });
     })
+  );
+}
+
+export function registerRevisionEvidenceRoutes(router: Router, mediaTypes: Record<string, string>): void {
+  registerRevisionUpload(router, '/revision-evidence/:track/:id/:criterion', mediaTypes, async (track, id, actor) => {
+    await requireRevisionUpload(track, id, actor);
+    return { id };
+  });
+  registerRevisionUpload(
+    router, '/unit-amendment-evidence/:track/:id/:criterion', mediaTypes, async (track, id, actor, criterion) => {
+      const scope = track === 'individual' ? criterion.toLowerCase() : criterion.toUpperCase();
+      const target = await authorizeUnitAmendmentUpload(track, id, actor, scope);
+      return { id: target.id, unitAmendment: { seasonId: target.seasonId, unitId: target.unitId } };
+    }
   );
 }

@@ -78,18 +78,18 @@ export interface IEvidenceRepository {
     evidenceObjectId: string;
     individualDeclarationItemId: string;
     linkedByUserId: string;
-  }): Promise<ApplicationEvidenceLinkDto>;
+  }, expectedSubmittedRevision?: string): Promise<ApplicationEvidenceLinkDto>;
 
   linkToCollectiveRequirement(data: {
     evidenceObjectId: string;
     collectiveRequirementId: string;
     collectiveAppId: string;
     linkedByUserId: string;
-  }): Promise<ApplicationEvidenceLinkDto>;
+  }, expectedSubmittedRevision?: string): Promise<ApplicationEvidenceLinkDto>;
 
   findLinkAccess(id: string): Promise<{ ownerUserId: string; collectiveAppId: string | null } | null>;
 
-  unlink(linkId: string): Promise<void>;
+  unlink(linkId: string, expectedSubmittedRevision?: string): Promise<void>;
 
   listLinksForDeclaration(declarationItemId: string): Promise<ApplicationEvidenceLinkDto[]>;
 

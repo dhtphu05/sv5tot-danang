@@ -6,6 +6,7 @@
 
 import { ApplicationEvidence } from '../../demo/fixtures/studentApplication';
 import type { ProgramSchoolReview } from '../../entities/application/programSchoolReview';
+import type { UnitAmendmentNoticeData } from '../../entities/application/unitAmendmentTypes';
 
 export type WhiteBirdEvidenceItem = ApplicationEvidence & {
   evidenceCategory?: WhiteBirdTruyenLuaEvidenceCategory;
@@ -768,6 +769,8 @@ export interface WhiteBirdRequirementsMap {
 }
 
 export interface WhiteBirdApplication {
+  submittedRevision?: number;
+  lastUnitAmendment?: UnitAmendmentNoticeData;
   schoolReview?: ProgramSchoolReview;
   cityReviewReadOnly?: boolean;
   id: string;

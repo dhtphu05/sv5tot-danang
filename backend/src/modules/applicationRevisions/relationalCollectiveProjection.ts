@@ -24,7 +24,7 @@ function submittedDate(value?: string): string | null {
 
 export function projectRelationalCollective(
   detail: CollectiveApplicationDetailDto,
-  actor: RevisionActor
+  actor: Pick<RevisionActor, 'email' | 'name'>
 ): PortalProgramApplication {
   const { application: app, requirements, memberRosterPreview, preparerAuthorization } = detail;
   const records = new Map(requirements.map((record) => [record.requirementCode, record]));
@@ -62,6 +62,7 @@ export function projectRelationalCollective(
     status: app.workflowStatus.startsWith('FINALIZED_') ? 'finalized' : app.workflowStatus.toLowerCase(),
     createdAt: app.createdAt, updatedAt: app.updatedAt, submittedAt: review?.submittedAt,
     schoolReview: review, submittedRevision: review?.submittedRevision ?? 1, lastResubmittedAt: review?.lastResubmittedAt,
+    ...(review?.lastUnitAmendment ? { lastUnitAmendment: review.lastUnitAmendment } : {}),
     tt01: {
       isRecognizedSchoolLevel: app.tt01IsSchoolRecognized,
       recognitionStatus: tt01?.tt01RecognitionStatus?.toLowerCase(),

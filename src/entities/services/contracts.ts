@@ -173,12 +173,14 @@ export interface IndividualApplicationServiceContract {
     requirementId: string;
     declaration: ApplicationDeclaration;
     actor: ServiceActor;
+    expectedSubmittedRevision?: number;
   }): Promise<StudentApplicationData>;
   deleteDeclaration?(params: {
     applicationId: string;
     requirementId: string;
     declarationId: string;
     actor: ServiceActor;
+    expectedSubmittedRevision?: number;
   }): Promise<StudentApplicationData>;
   submitToSchoolReview(params: {
     applicationId: string;
@@ -197,6 +199,7 @@ export interface IndividualApplicationServiceContract {
     explanation: string;
     evidenceFiles: ApplicationEvidence[];
     actor: ServiceActor;
+    expectedSubmittedRevision?: number;
   }): Promise<StaffApplicationRecord>;
 }
 

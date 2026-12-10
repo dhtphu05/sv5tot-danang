@@ -82,7 +82,10 @@ const collectiveCityDetailInclude = {
 type CollectiveCityDetailRecord = Prisma.CollectiveApplicationGetPayload<{ include: typeof collectiveCityDetailInclude }>;
 
 export class PrismaCollectiveApplicationRepository implements ICollectiveApplicationRepository {
+  constructor(private readonly transaction?: PrismaTransactionScope) {}
+
   private async getPrisma(): Promise<PrismaClient> {
+    if (this.transaction) return this.transaction as PrismaClient;
     const env = getEnvironment();
     if (env.BACKEND_DATABASE_MODE === 'offline') {
       throw ApiError.serviceUnavailable(
@@ -91,6 +94,29 @@ export class PrismaCollectiveApplicationRepository implements ICollectiveApplica
       );
     }
     return dbManager.getClient();
+  }
+
+  public async withSchoolSupplementWrite<T>(
+    id: string,
+    expectedVersion: number,
+    write: (repository: ICollectiveApplicationRepository) => Promise<T>,
+  ): Promise<T> {
+    const prisma = await this.getPrisma();
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRawUnsafe(
+        'SELECT version FROM "CollectiveApplication" WHERE id = $1 FOR UPDATE',
+        id,
+      ) as Array<{ version: number }>;
+      if (rows[0]?.version !== expectedVersion) {
+        throw ApiError.conflict('Hồ sơ vừa thay đổi. Vui lòng tải lại trước khi bổ sung.', 'APPLICATION_REVISION_CONFLICT');
+      }
+      const result = await write(new PrismaCollectiveApplicationRepository(tx));
+      // Some legacy operations touch only nested requirements and roster entries.
+      await tx.collectiveApplication.updateMany({
+        where: { id, version: expectedVersion }, data: { version: { increment: 1 } },
+      });
+      return result;
+    });
   }
 
   public async findById(id: string): Promise<CollectiveApplicationDto | null> {
@@ -519,7 +545,7 @@ export class PrismaCollectiveApplicationRepository implements ICollectiveApplica
   ): Promise<{ importedCount: number }> {
     const prisma = await this.getPrisma();
 
-    await prisma.$transaction(async (tx: any) => {
+    const importEntries = async (tx: PrismaTransactionScope) => {
       for (const e of entries) {
         await tx.collectiveMemberRosterEntry.upsert({
           where: {
@@ -554,7 +580,9 @@ export class PrismaCollectiveApplicationRepository implements ICollectiveApplica
           },
         });
       }
-    });
+    };
+    if (this.transaction) await importEntries(this.transaction);
+    else await prisma.$transaction(importEntries);
 
     return { importedCount: entries.length };
   }

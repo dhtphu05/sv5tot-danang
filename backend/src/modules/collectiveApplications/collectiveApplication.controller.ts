@@ -20,6 +20,10 @@ import { ApiError } from '../../shared/errors/apiError';
 import { asyncHandler } from '../../shared/http/asyncHandler';
 import { programSchoolReviewActionSchema } from '../schoolReviews/programSchoolReview.policy';
 
+function expectedSubmittedRevision(req: Request): unknown {
+  return req.body?.expectedSubmittedRevision ?? req.get('x-submitted-revision');
+}
+
 export class CollectiveApplicationController {
   constructor(private readonly service: CollectiveApplicationService) {}
 
@@ -52,7 +56,8 @@ export class CollectiveApplicationController {
       req.actor,
       id,
       input.totalMembers,
-      input.expectedVersion
+      input.expectedVersion,
+      expectedSubmittedRevision(req)
     );
     res.status(200).json({
       success: true,
@@ -64,7 +69,7 @@ export class CollectiveApplicationController {
     if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
     const { id } = req.params;
     const input = updateTT01Schema.parse(req.body);
-    const requirement = await this.service.saveTT01(req.actor, id, input);
+    const requirement = await this.service.saveTT01(req.actor, id, input, expectedSubmittedRevision(req));
     res.status(200).json({
       success: true,
       data: { requirement },
@@ -75,7 +80,7 @@ export class CollectiveApplicationController {
     if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
     const { id } = req.params;
     const input = updateTT02Schema.parse(req.body);
-    const requirement = await this.service.saveTT02(req.actor, id, input);
+    const requirement = await this.service.saveTT02(req.actor, id, input, expectedSubmittedRevision(req));
     res.status(200).json({
       success: true,
       data: { requirement },
@@ -86,7 +91,7 @@ export class CollectiveApplicationController {
     if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
     const { id } = req.params;
     const input = updateTT03Schema.parse(req.body);
-    const requirement = await this.service.saveTT03(req.actor, id, input);
+    const requirement = await this.service.saveTT03(req.actor, id, input, expectedSubmittedRevision(req));
     res.status(200).json({
       success: true,
       data: { requirement },
@@ -97,7 +102,7 @@ export class CollectiveApplicationController {
     if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
     const { id } = req.params;
     const input = updateTT04Schema.parse(req.body);
-    const requirement = await this.service.saveTT04(req.actor, id, input);
+    const requirement = await this.service.saveTT04(req.actor, id, input, expectedSubmittedRevision(req));
     res.status(200).json({
       success: true,
       data: { requirement },
@@ -125,7 +130,7 @@ export class CollectiveApplicationController {
     const entry = await this.service.addRosterEntry(req.actor, id, {
       ...input,
       dataOrigin: 'MANUAL',
-    });
+    }, expectedSubmittedRevision(req));
     res.status(201).json({
       success: true,
       data: { entry },
@@ -136,7 +141,7 @@ export class CollectiveApplicationController {
     if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
     const { id, entryId } = req.params;
     const input = updateRosterEntrySchema.parse(req.body);
-    const entry = await this.service.updateRosterEntry(req.actor, id, entryId, input);
+    const entry = await this.service.updateRosterEntry(req.actor, id, entryId, input, expectedSubmittedRevision(req));
     res.status(200).json({
       success: true,
       data: { entry },
@@ -146,7 +151,7 @@ export class CollectiveApplicationController {
   public deleteRosterEntry: RequestHandler = asyncHandler(async (req: Request, res: Response): Promise<void> => {
     if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
     const { id, entryId } = req.params;
-    await this.service.deleteRosterEntry(req.actor, id, entryId);
+    await this.service.deleteRosterEntry(req.actor, id, entryId, expectedSubmittedRevision(req));
     res.status(200).json({
       success: true,
       data: { message: 'Đã xóa thành viên khỏi danh sách.' },
@@ -160,7 +165,8 @@ export class CollectiveApplicationController {
     const result = await this.service.batchImportRoster(
       req.actor,
       id,
-      input.entries.map((e) => ({ ...e, dataOrigin: 'IMPORTED' as const }))
+      input.entries.map((e) => ({ ...e, dataOrigin: 'IMPORTED' as const })),
+      expectedSubmittedRevision(req)
     );
     res.status(200).json({
       success: true,
