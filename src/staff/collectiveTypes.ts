@@ -15,6 +15,7 @@
 export type { ApplicationEvidence } from '../demo/fixtures/studentApplication';
 import { ApplicationEvidence } from '../demo/fixtures/studentApplication';
 import type { ProgramSchoolReview } from '../entities/application/programSchoolReview';
+import type { UnitAmendmentNoticeData } from '../entities/application/unitAmendmentTypes';
 import { SchoolReviewUnitId } from './schoolReviewTypes';
 
 export type ApplicationTrackType = 'INDIVIDUAL' | 'COLLECTIVE';
@@ -602,6 +603,8 @@ export interface CollectiveFinalResultRecord {
 }
 
 export interface CollectiveApplication {
+  submittedRevision?: number;
+  lastUnitAmendment?: UnitAmendmentNoticeData;
   id: string;
   applicationCode?: string;
   relationalProjection?: true;

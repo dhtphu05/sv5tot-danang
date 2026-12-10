@@ -33,10 +33,12 @@ import { extractEvidenceWithOpenAI } from '../copilot/openaiOcr.service';
 import { ApiError } from '../../shared/errors/apiError';
 import { getUdnMemberInstitution, normalizeInstitutionId } from '../institutions/udnMemberInstitutions';
 import { canCityOfficerReadIndividualApplication } from './domainPortal.individual.sync';
+import { canUseApplicationRevision } from '../applicationRevisions/revisionPolicy';
 import { isRevisionEvidenceId, isRevisionEvidenceRetained } from '../applicationRevisions/revisionEvidence';
 import { readRevisionEvidenceForViewer, registerRevisionEvidenceRoutes } from '../applicationRevisions/revisionEvidence.routes';
 import {
   assertProgramOwner,
+  assertProgramSupplementWriteVersion,
   canEditProgramDeclarations,
   canReadProgram,
   findPortalProgramApplication,
@@ -73,7 +75,32 @@ async function resolveProgramEvidenceApplication(applicationId: string, ownerTra
   return undefined;
 }
 
-async function assertProgramEvidenceAccess(req: Request, record: StoredEvidenceRecord, write = false): Promise<void> {
+type ProgramEvidenceDossier = Awaited<ReturnType<typeof resolveProgramEvidenceApplication>>;
+
+async function protectedByUnitAmendments(
+  record: StoredEvidenceRecord, program: ProgramEvidenceDossier
+): Promise<boolean> {
+  const config = process.env.UNIT_AMENDMENTS_ALLOWLIST;
+  if (!config?.trim() || !isNeonDbSyncEnabled()) return false;
+  if (program) {
+    const review = program.app.schoolReview;
+    return Boolean(program.app.status !== 'draft' && review?.submittedAt &&
+      canUseApplicationRevision(config, { track: program.track, seasonId: review.seasonId, unitId: review.unitId }));
+  }
+  if (record.ownerTrack !== 'INDIVIDUAL') return false;
+  const id = record.applicationId;
+  const app = await (await dbManager.getClient()).individualApplication.findFirst({
+    where: { OR: [{ id }, { applicationCode: id }], submittedToSchoolAt: { not: null } },
+    select: { seasonId: true, schoolReviewUnitId: true },
+  });
+  return Boolean(app && canUseApplicationRevision(config, {
+    track: 'individual', seasonId: app.seasonId, unitId: app.schoolReviewUnitId,
+  }));
+}
+
+async function assertProgramEvidenceAccess(
+  req: Request, record: StoredEvidenceRecord, write = false
+): Promise<ProgramEvidenceDossier> {
   const program = await resolveProgramEvidenceApplication(record.applicationId, record.ownerTrack);
   if (!program) {
     if (record.ownerTrack !== 'INDIVIDUAL') throw ApiError.notFound('hồ sơ chứa minh chứng');
@@ -108,7 +135,9 @@ async function assertProgramEvidenceAccess(req: Request, record: StoredEvidenceR
     if (!canEditProgramDeclarations(program.app, record.requirementOrCriterionId)) {
       throw ApiError.conflict('Minh chứng đã khóa hoặc không thuộc yêu cầu bổ sung.');
     }
+    assertProgramSupplementWriteVersion(program.app, req.get('x-submitted-revision'));
   }
+  return program;
 }
 
 export function registerCollectiveAndEvidencePortalRoutes(router: Router): void {
@@ -214,6 +243,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       if (!canEditProgramDeclarations(original, requirementId)) {
         throw ApiError.conflict('Kê khai đã khóa hoặc không thuộc yêu cầu bổ sung.');
       }
+      assertProgramSupplementWriteVersion(original, req.body?.expectedSubmittedRevision ?? req.get('x-submitted-revision'));
       const app = structuredClone(original);
 
       const key = requirementId.toLowerCase() as 'tt01' | 'tt02' | 'tt03' | 'tt04';
@@ -255,6 +285,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       if (!canEditProgramDeclarations(original, requirementId)) {
         throw ApiError.conflict('Kê khai đã khóa hoặc không thuộc yêu cầu bổ sung.');
       }
+      assertProgramSupplementWriteVersion(original, req.body?.expectedSubmittedRevision ?? req.get('x-submitted-revision'));
       const app = structuredClone(original);
 
       const members = Array.isArray(req.body?.members) ? req.body.members : [];
@@ -707,6 +738,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
   registerRevisionEvidenceRoutes(router, EXT_TO_MIME);
 
   router.post('/evidence/upload', portalProgramHandler(async (req, res) => {
+    const expectedSubmittedRevision = req.body?.expectedSubmittedRevision ?? req.get('x-submitted-revision');
     const {
       id: clientEvidenceId,
       ownerTrack,
@@ -753,6 +785,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       if (!canEditProgramDeclarations(program.app, code)) {
         throw ApiError.conflict('Minh chứng đã khóa hoặc không thuộc yêu cầu bổ sung.');
       }
+      assertProgramSupplementWriteVersion(program.app, expectedSubmittedRevision);
       if (!(typeof base64Content === 'string' && base64Content.trim()) &&
           !(typeof clientR2ObjectKey === 'string' && clientR2ObjectKey.trim())) {
         throw ApiError.badRequest('Thiếu nội dung tệp minh chứng.');
@@ -804,10 +837,11 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     )) {
       throw ApiError.conflict('Mã minh chứng đã được liên kết với hồ sơ hoặc tiêu chuẩn khác.');
     }
-    if (priorEvidence && isNeonDbSyncEnabled() && await isRevisionEvidenceRetained(
-      await dbManager.getClient(),
-      priorEvidence.remoteEvidenceId ? [priorEvidence.id, priorEvidence.remoteEvidenceId] : [priorEvidence.id]
-    )) {
+    if (priorEvidence && isNeonDbSyncEnabled() && (await protectedByUnitAmendments(priorEvidence, program) ||
+        await isRevisionEvidenceRetained(
+          await dbManager.getClient(),
+          priorEvidence.remoteEvidenceId ? [priorEvidence.id, priorEvidence.remoteEvidenceId] : [priorEvidence.id]
+        ))) {
       throw ApiError.conflict('Minh chứng đã được lưu trong một phiên bản hồ sơ và không thể thay thế.');
     }
     let resolvedR2ObjectKey =
@@ -909,6 +943,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       if (!canEditProgramDeclarations(original, key)) {
         throw ApiError.conflict('Minh chứng đã khóa hoặc không thuộc yêu cầu bổ sung.');
       }
+      assertProgramSupplementWriteVersion(original, expectedSubmittedRevision);
       if (declaration) {
         const evidenceFiles = Array.isArray(declaration.evidenceFiles) ? declaration.evidenceFiles : [];
         if (!evidenceFiles.some((file: Record<string, any>) => file.id === metadataRecord.id)) {
@@ -1027,8 +1062,9 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     }
 
     // Filename or object-key fallback must apply the same authorization as an exact revision ID.
-    if (!revisionId && record && isRevisionEvidenceId(record.id)) {
-      record = await readRevisionEvidenceForViewer(record.id, requireProgramActor(req));
+    if (!revisionId && record) {
+      const alias = [record.id, record.remoteEvidenceId].find((key) => key && isRevisionEvidenceId(key));
+      if (alias) record = await readRevisionEvidenceForViewer(alias, requireProgramActor(req));
     }
     if (!record) {
       res.status(404).json({
@@ -1104,10 +1140,13 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       res.json({ success: true });
       return;
     }
-    await assertProgramEvidenceAccess(req, existing, true);
-    if (isRevisionEvidenceId(existing.id) || (isNeonDbSyncEnabled() && await isRevisionEvidenceRetained(
-      await dbManager.getClient(),
-      existing.remoteEvidenceId ? [existing.id, existing.remoteEvidenceId, id] : [existing.id, id]
+    const program = await assertProgramEvidenceAccess(req, existing, true);
+    if (isRevisionEvidenceId(existing.id) || (isNeonDbSyncEnabled() && (
+      await protectedByUnitAmendments(existing, program) ||
+      await isRevisionEvidenceRetained(
+        await dbManager.getClient(),
+        existing.remoteEvidenceId ? [existing.id, existing.remoteEvidenceId, id] : [existing.id, id]
+      )
     ))) {
       res.json({ success: true });
       return;

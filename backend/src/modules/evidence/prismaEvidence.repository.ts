@@ -13,7 +13,8 @@ import type { PrismaClient, PrismaTransactionScope } from '@prisma/client';
 import { getEnvironment } from '../../config/environment';
 import { ApiError } from '../../shared/errors/apiError';
 import { dbManager, executeWithNeonRetry } from '../../shared/database/prismaClient';
-import { isApplicationRevisionEnabled } from '../applicationRevisions/revisionPolicy';
+import { isRevisionEvidenceId } from '../applicationRevisions/revisionEvidence';
+import { canUseApplicationRevision, isApplicationRevisionEnabled } from '../applicationRevisions/revisionPolicy';
 import type { IEvidenceRepository } from './evidence.repository';
 import type {
   EvidenceObjectDto,
@@ -22,13 +23,25 @@ import type {
   EvidenceScanStatus,
 } from './evidence.types';
 
-async function assertIndividualLinkEditable(tx: PrismaTransactionScope, declarationId: string): Promise<void> {
+function requireUnitAmendmentEvidenceVersion(actual: unknown, expected: string | undefined): void {
+  if (typeof actual === 'number' && Number.isSafeInteger(actual) && actual > 0 && expected === String(actual)) return;
+  throw ApiError.conflict(
+    'Hồ sơ vừa được đơn vị bổ sung. Vui lòng tải lại trước khi cập nhật minh chứng.',
+    'APPLICATION_REVISION_CONFLICT'
+  );
+}
+
+async function assertIndividualLinkEditable(
+  tx: PrismaTransactionScope, declarationId: string, expectedSubmittedRevision?: string, evidenceObjectId?: string
+): Promise<string | undefined> {
   const [app] = await tx.$queryRawUnsafe(
-    `SELECT a."applicationCode", a."seasonId", a."schoolReviewUnitId", a."submittedToSchoolAt",
+    `SELECT a.id, a."applicantUserId", a."applicationCode", a."seasonId", a."schoolReviewUnitId", a."submittedToSchoolAt",
             a."schoolPreliminaryStatus"::text, a."cityWorkflowStatus"::text
      FROM "IndividualDeclarationItem" d JOIN "IndividualApplication" a ON a.id = d."individualApplicationId"
      WHERE d.id = $1 FOR UPDATE OF a`, declarationId
   ) as Array<{
+    id: string;
+    applicantUserId: string;
     applicationCode: string;
     seasonId: string;
     schoolReviewUnitId: string;
@@ -36,8 +49,38 @@ async function assertIndividualLinkEditable(tx: PrismaTransactionScope, declarat
     schoolPreliminaryStatus: string;
     cityWorkflowStatus: string;
   }>;
-  if (!app?.submittedToSchoolAt || app.schoolPreliminaryStatus === 'SCHOOL_SUPPLEMENT_REQUESTED' ||
-      app.cityWorkflowStatus === 'CITY_SUPPLEMENT_REQUESTED') return;
+  const revisionEvidence = evidenceObjectId && isRevisionEvidenceId(evidenceObjectId) ? await tx.evidenceObject.findUnique({
+    where: { id: evidenceObjectId },
+    select: { ownerUserId: true, individualAppId: true },
+  }) : undefined;
+  if (revisionEvidence !== undefined && revisionEvidence?.individualAppId !== app?.id) {
+    throw ApiError.forbidden('Minh chứng và mục kê khai phải thuộc cùng một hồ sơ.');
+  }
+  if (!app?.submittedToSchoolAt || app.cityWorkflowStatus === 'CITY_SUPPLEMENT_REQUESTED') return;
+  const unitPilot = canUseApplicationRevision(process.env.UNIT_AMENDMENTS_ALLOWLIST, {
+    track: 'individual', seasonId: app.seasonId, unitId: app.schoolReviewUnitId,
+  });
+  if (app.schoolPreliminaryStatus === 'SCHOOL_SUPPLEMENT_REQUESTED') {
+    const [{ available }] = await tx.$queryRawUnsafe(
+      `SELECT to_regclass('portal_persistent_records') IS NOT NULL AS available`
+    ) as Array<{ available: boolean }>;
+    const [row] = available ? await tx.$queryRawUnsafe(
+      `SELECT payload->'submittedRevision' AS version FROM portal_persistent_records
+       WHERE collection = 'student_application' AND record_key = $1 AND payload ? 'lastUnitAmendment'`,
+      app.applicationCode
+    ) as Array<{ version: number | null }> : [];
+    if (row) requireUnitAmendmentEvidenceVersion(row.version, expectedSubmittedRevision);
+    if (!row && !unitPilot) return;
+    if (evidenceObjectId) {
+      const evidence = revisionEvidence ?? await tx.evidenceObject.findUnique({
+        where: { id: evidenceObjectId }, select: { ownerUserId: true },
+      });
+      if (evidence?.ownerUserId !== app.applicantUserId) {
+        throw ApiError.forbidden('Người sở hữu minh chứng phải là người nộp hồ sơ.');
+      }
+    }
+    return app.id;
+  }
   let managed = isApplicationRevisionEnabled('individual', app.seasonId, app.schoolReviewUnitId);
   if (!managed) {
     const [{ migrated }] = await tx.$queryRawUnsafe(
@@ -52,12 +95,38 @@ async function assertIndividualLinkEditable(tx: PrismaTransactionScope, declarat
       managed = rows.length > 0;
     }
   }
-  if (managed) {
+  if (managed || unitPilot) {
     throw ApiError.conflict(
       'Minh chứng đã nộp chỉ được cập nhật qua bản chỉnh sửa hoặc theo yêu cầu bổ sung.',
       'APPLICATION_REVISION_CONFLICT'
     );
   }
+}
+
+async function lockCollectiveLinkWrite(
+  tx: PrismaTransactionScope, id: string, requirementCode: string, expectedSubmittedRevision?: string
+): Promise<boolean> {
+  const [app] = await tx.$queryRawUnsafe(
+    `SELECT "seasonId", "schoolReviewUnitId", "workflowStatus"::text, "schoolReview"
+     FROM "CollectiveApplication" WHERE id = $1 FOR UPDATE`, id
+  ) as Array<{
+    seasonId: string;
+    schoolReviewUnitId: string;
+    workflowStatus: string;
+    schoolReview?: { status?: string; submittedRevision?: number; lastUnitAmendment?: unknown; supplement?: { criteria: string[] } };
+  }>;
+  if (!app || ['DRAFT', 'CITY_SUPPLEMENT_REQUESTED'].includes(app.workflowStatus)) return false;
+  const unitPilot = canUseApplicationRevision(process.env.UNIT_AMENDMENTS_ALLOWLIST, {
+    track: 'collective', seasonId: app.seasonId, unitId: app.schoolReviewUnitId,
+  });
+  const review = app.schoolReview;
+  if (!unitPilot && !review?.lastUnitAmendment) return false;
+  if (app.workflowStatus !== 'SCHOOL_REVIEW' || review?.status !== 'supplement_requested' ||
+      !review.supplement?.criteria?.includes(requirementCode)) {
+    throw ApiError.conflict('Minh chứng đã khóa hoặc không thuộc yêu cầu bổ sung.', 'APPLICATION_REVISION_CONFLICT');
+  }
+  if (review.lastUnitAmendment) requireUnitAmendmentEvidenceVersion(review.submittedRevision, expectedSubmittedRevision);
+  return true;
 }
 
 export class PrismaEvidenceRepository implements IEvidenceRepository {
@@ -283,11 +352,17 @@ export class PrismaEvidenceRepository implements IEvidenceRepository {
     evidenceObjectId: string;
     individualDeclarationItemId: string;
     linkedByUserId: string;
-  }): Promise<ApplicationEvidenceLinkDto> {
+  }, expectedSubmittedRevision?: string): Promise<ApplicationEvidenceLinkDto> {
     const prisma = await this.getPrisma();
     const link = await prisma.$transaction(async (tx) => {
-      await assertIndividualLinkEditable(tx, data.individualDeclarationItemId);
-      return tx.applicationEvidenceLink.create({ data, include: { evidenceObject: true } });
+      const applicationId = await assertIndividualLinkEditable(
+        tx, data.individualDeclarationItemId, expectedSubmittedRevision, data.evidenceObjectId
+      );
+      const link = await tx.applicationEvidenceLink.create({ data, include: { evidenceObject: true } });
+      if (applicationId) {
+        await tx.individualApplication.update({ where: { id: applicationId }, data: { version: { increment: 1 } } });
+      }
+      return link;
     });
 
     return {
@@ -305,24 +380,29 @@ export class PrismaEvidenceRepository implements IEvidenceRepository {
     collectiveRequirementId: string;
     collectiveAppId: string;
     linkedByUserId: string;
-  }): Promise<ApplicationEvidenceLinkDto> {
+  }, expectedSubmittedRevision?: string): Promise<ApplicationEvidenceLinkDto> {
     const prisma = await this.getPrisma();
-    const requirement = await prisma.collectiveRequirementRecord.findFirst({
-      where: { id: data.collectiveRequirementId, collectiveApplicationId: data.collectiveAppId },
-      select: { id: true },
-    });
-    if (!requirement) {
-      throw ApiError.forbidden('Tiêu chuẩn và minh chứng phải thuộc cùng một hồ sơ tập thể.');
-    }
-    const link = await prisma.applicationEvidenceLink.create({
-      data: {
-        evidenceObjectId: data.evidenceObjectId,
-        collectiveRequirementId: data.collectiveRequirementId,
-        linkedByUserId: data.linkedByUserId,
-      },
-      include: {
-        evidenceObject: true,
-      },
+    const link = await prisma.$transaction(async (tx) => {
+      const requirement = await tx.collectiveRequirementRecord.findFirst({
+        where: { id: data.collectiveRequirementId, collectiveApplicationId: data.collectiveAppId },
+        select: { requirementCode: true },
+      });
+      if (!requirement) {
+        throw ApiError.forbidden('Tiêu chuẩn và minh chứng phải thuộc cùng một hồ sơ tập thể.');
+      }
+      const bumpVersion = await lockCollectiveLinkWrite(tx, data.collectiveAppId, requirement.requirementCode, expectedSubmittedRevision);
+      const link = await tx.applicationEvidenceLink.create({
+        data: {
+          evidenceObjectId: data.evidenceObjectId,
+          collectiveRequirementId: data.collectiveRequirementId,
+          linkedByUserId: data.linkedByUserId,
+        },
+        include: { evidenceObject: true },
+      });
+      if (bumpVersion) {
+        await tx.collectiveApplication.update({ where: { id: data.collectiveAppId }, data: { version: { increment: 1 } } });
+      }
+      return link;
     });
 
     return {
@@ -350,18 +430,32 @@ export class PrismaEvidenceRepository implements IEvidenceRepository {
     } : null;
   }
 
-  public async unlink(linkId: string): Promise<void> {
+  public async unlink(linkId: string, expectedSubmittedRevision?: string): Promise<void> {
     const prisma = await this.getPrisma();
     await prisma.$transaction(async (tx) => {
       const link = await tx.applicationEvidenceLink.findUnique({
         where: { id: linkId },
-        select: { individualDeclarationItemId: true },
+        select: {
+          individualDeclarationItemId: true,
+          collectiveRequirement: { select: { collectiveApplicationId: true, requirementCode: true } },
+        },
       });
-      if (link?.individualDeclarationItemId) await assertIndividualLinkEditable(tx, link.individualDeclarationItemId);
+      const individualId = link?.individualDeclarationItemId
+        ? await assertIndividualLinkEditable(tx, link.individualDeclarationItemId, expectedSubmittedRevision) : undefined;
+      const collective = link?.collectiveRequirement;
+      const collectiveId = collective && await lockCollectiveLinkWrite(
+        tx, collective.collectiveApplicationId, collective.requirementCode, expectedSubmittedRevision
+      ) ? collective.collectiveApplicationId : undefined;
       await tx.applicationEvidenceLink.update({
         where: { id: linkId },
         data: { unlinkedAt: new Date() },
       });
+      if (individualId) {
+        await tx.individualApplication.update({ where: { id: individualId }, data: { version: { increment: 1 } } });
+      }
+      if (collectiveId) {
+        await tx.collectiveApplication.update({ where: { id: collectiveId }, data: { version: { increment: 1 } } });
+      }
     });
   }
 

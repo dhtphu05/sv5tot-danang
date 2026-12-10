@@ -73,7 +73,8 @@ export interface ISchoolReviewRepository {
     supplementId: string,
     status: SupplementLifecycleStatus,
     officerUserId: string,
-    note?: string
+    note?: string,
+    expectedSubmittedRevision?: number
   ): Promise<SupplementRequestDto>;
 
   createSupplementResponse(data: {
@@ -82,6 +83,7 @@ export interface ISchoolReviewRepository {
     responderNameSnapshot: string;
     explanationNote: string;
     attachedEvidenceIds: string[];
+    expectedSubmittedRevision?: number;
   }): Promise<SupplementResponseDto>;
 
   saveSchoolRecommendation(applicationId: string, recommendation: SchoolRecommendation, reviewerUserId: string, note?: string, expectedSubmittedRevision?: number): Promise<void>;

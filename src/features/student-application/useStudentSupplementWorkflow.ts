@@ -45,7 +45,7 @@ interface UseStudentSupplementWorkflowParams {
     explanationNote?: string,
     requestId?: string,
     isFullyCompleted?: boolean
-  ) => void;
+  ) => void | Promise<void>;
 }
 
 export function useStudentSupplementWorkflow({
@@ -256,13 +256,8 @@ export function useStudentSupplementWorkflow({
     const targetReq =
       (requestId && supplementRequests.find((r) => r.id === requestId)) ||
       activeSupplementRequest;
-    if (!targetReq) return;
+    if (!targetReq || isSupplementSubmitting) return;
     setIsSupplementSubmitting(true);
-
-    await new Promise((resolve) => setTimeout(resolve, 350));
-
-    setIsSupplementSubmitting(false);
-    setIsSupplementConfirmOpen(false);
 
     const changeRec = supplementChangesMap[targetReq.id];
     const finalExplanation = explanationNote || changeRec?.explanationNote;
@@ -277,25 +272,8 @@ export function useStudentSupplementWorkflow({
           }
         : r
     );
-    setSupplementRequests(updatedRequests);
-
     const remainingActive = updatedRequests.filter((r) => r.status === 'active');
     const allCompleted = remainingActive.length === 0;
-
-    if (allCompleted) {
-      setSubmissionState('supplement_sent');
-      setActiveSupplementRequestId(null);
-    } else {
-      setSubmissionState('supplement_required');
-      const nextActive = remainingActive[0];
-      setActiveSupplementRequestId(nextActive.id);
-      setExpandedCriteria((prev) => ({
-        ...prev,
-        [nextActive.criterionId]: true,
-      }));
-      setExpandedRowId(nextActive.requirementId || null);
-      setHighlightedRequirementId(nextActive.requirementId || null);
-    }
 
     const buildUpdatedApp = (prevApp: StudentApplicationData): StudentApplicationData => {
       const nextCriteria = prevApp.criteria.map((c) => {
@@ -363,14 +341,34 @@ export function useStudentSupplementWorkflow({
 
     const resolvedNextApp = application ? buildUpdatedApp(application) : undefined;
 
-    // Attach newly supplemented evidence to application while preserving original files
+    try {
+      await onSupplementBusinessResolved?.(resolvedNextApp, finalExplanation, targetReq.id, allCompleted);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Chưa thể gửi bổ sung. Vui lòng thử lại.', 6000);
+      return;
+    } finally {
+      setIsSupplementSubmitting(false);
+    }
+
+    setIsSupplementConfirmOpen(false);
+    setSupplementRequests(updatedRequests);
+    if (allCompleted) {
+      setSubmissionState('supplement_sent');
+      setActiveSupplementRequestId(null);
+    } else {
+      const nextActive = remainingActive[0];
+      setSubmissionState('supplement_required');
+      setActiveSupplementRequestId(nextActive.id);
+      setExpandedCriteria((prev) => ({ ...prev, [nextActive.criterionId]: true }));
+      setExpandedRowId(nextActive.requirementId || null);
+      setHighlightedRequirementId(nextActive.requirementId || null);
+    }
+
     setApplication((prevApp) => buildUpdatedApp(prevApp));
 
     if (allCompleted) {
       setActivities(SUPPLEMENT_SENT_ACTIVITIES);
     }
-    onSupplementBusinessResolved?.(resolvedNextApp, finalExplanation, targetReq.id, allCompleted);
-
     if (allCompleted) {
       showToast(
         'Đã gửi toàn bộ thông tin bổ sung thành công. Hồ sơ đang chờ cán bộ xét lại.',

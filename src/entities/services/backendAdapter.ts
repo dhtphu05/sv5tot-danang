@@ -206,25 +206,25 @@ export const backendServicesAdapter: DomainServicesBundle = {
       return res.data;
     },
 
-    async saveDeclaration({ applicationId, criterionId, requirementId, declaration, actor }) {
+    async saveDeclaration({ applicationId, criterionId, requirementId, declaration, actor, expectedSubmittedRevision }) {
       const res = await apiRequest<{ success: boolean; data: StudentApplicationData }>(
         `/api/v2/portal/individual/applications/${encodeURIComponent(applicationId)}/declarations`,
         {
           method: 'PUT',
           actor: toActorHeader(actor),
-          body: { criterionId, requirementId, declaration, actor },
+          body: { criterionId, requirementId, declaration, actor, expectedSubmittedRevision },
         }
       );
       return res.data;
     },
 
-    async deleteDeclaration({ applicationId, requirementId, declarationId, actor }) {
+    async deleteDeclaration({ applicationId, requirementId, declarationId, actor, expectedSubmittedRevision }) {
       const res = await apiRequest<{ success: boolean; data: StudentApplicationData }>(
         `/api/v2/portal/individual/applications/${encodeURIComponent(applicationId)}/declarations/${encodeURIComponent(declarationId)}`,
         {
           method: 'DELETE',
           actor: toActorHeader(actor),
-          body: { requirementId, actor },
+          body: { requirementId, actor, expectedSubmittedRevision },
         }
       );
       return res.data;
@@ -257,13 +257,14 @@ export const backendServicesAdapter: DomainServicesBundle = {
       explanation,
       evidenceFiles,
       actor,
+      expectedSubmittedRevision,
     }) {
       const res = await apiRequest<{ success: boolean; data: StaffApplicationRecord }>(
         `/api/v2/portal/individual/applications/${encodeURIComponent(applicationId)}/supplement`,
         {
           method: 'POST',
           actor: toActorHeader(actor),
-          body: { requestId, explanation, evidenceFiles, actor },
+          body: { requestId, explanation, evidenceFiles, actor, expectedSubmittedRevision },
         }
       );
       return res.data;

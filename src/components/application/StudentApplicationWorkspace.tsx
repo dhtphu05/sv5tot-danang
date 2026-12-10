@@ -52,6 +52,7 @@ import { resolveDomainServices } from '../../entities/services';
 import { mergeStudentProfileSnapshots } from '../profile/StudentProfileView';
 import { useApplicationRevision } from '../../entities/application/useApplicationRevision';
 import { uploadRevisionEvidence } from '../../entities/application/revisionEvidence';
+import { UnitAmendmentNotice } from '../../entities/application/ui/UnitAmendmentNotice';
 
 export interface StudentApplicationWorkspaceProps {
   hasApplication?: boolean;
@@ -72,7 +73,7 @@ export interface StudentApplicationWorkspaceProps {
     explanationNote?: string,
     requestId?: string,
     isFullyCompleted?: boolean
-  ) => void;
+  ) => void | Promise<void>;
   onEvidenceBusinessResolved?: (fileId: string) => void;
   submissionDeadlineText?: string;
   reviewStage?: 'SCHOOL' | 'CITY' | 'COMPLETED';
@@ -473,6 +474,7 @@ export const StudentApplicationWorkspace: React.FC<
           applicationId: application.applicationId,
           requirementId: reqId,
           declarationId: declId,
+          expectedSubmittedRevision: application.submittedRevision ?? 1,
           actor: {
             id: application.student?.studentId || 'student',
             name: application.student?.fullName || 'Sinh viên',
@@ -801,6 +803,7 @@ export const StudentApplicationWorkspace: React.FC<
           </div>
         ) : (
           <>
+            <UnitAmendmentNotice amendment={(revision.official ?? officialApplication).lastUnitAmendment} />
             {revision.enabled && (revision.reason || revision.error || revision.pending || revision.draft || revisionUploads > 0) && (
               <p role="status" className="rounded-[8px] border border-[#DCE7EE] bg-white px-3.5 py-2 text-[12.5px] text-[#466474]">
                 {revision.error || revision.reason || (
@@ -926,6 +929,7 @@ export const StudentApplicationWorkspace: React.FC<
                           criterionId: criterion.id,
                           requirementId: reqId,
                           declaration: decl,
+                          expectedSubmittedRevision: nextApp.submittedRevision ?? 1,
                           actor: {
                             id: nextApp.student?.studentId || 'student',
                             name: nextApp.student?.fullName || 'Sinh viên',
@@ -963,6 +967,7 @@ export const StudentApplicationWorkspace: React.FC<
                           criterionId: criterion.id,
                           requirementId: reqId,
                           declaration: newDecl,
+                          expectedSubmittedRevision: nextApp.submittedRevision ?? 1,
                           actor: {
                             id: nextApp.student?.studentId || 'student',
                             name: nextApp.student?.fullName || 'Sinh viên',

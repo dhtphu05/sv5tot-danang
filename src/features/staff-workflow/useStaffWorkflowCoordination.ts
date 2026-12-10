@@ -1066,6 +1066,7 @@ export function useStaffWorkflowCoordination({
         (r) => r.status === 'active' && r.staffStatus === 'student_returned'
       );
 
+      let confirmedSchoolReview: StaffApplicationRecord | undefined;
       const nextSchoolStatus =
         result.nextSchoolPreliminaryStatus ||
         (staffUser.primaryRole === 'SCHOOL_OFFICER'
@@ -1123,6 +1124,7 @@ export function useStaffWorkflowCoordination({
               (startsReview && !saved.data.workspaceState?.hasStartedReview)) {
             throw new Error('Máy chủ chưa xác nhận thao tác xét duyệt.');
           }
+          confirmedSchoolReview = saved.data;
         } else {
           void saveReview.catch(() => {});
         }
@@ -1255,6 +1257,9 @@ export function useStaffWorkflowCoordination({
               result.nextOperationalNote || app.latestOperationalNote,
             reviewedCriteriaCount: completedCount,
             criteriaReview: nextCriteriaReview,
+            unitAmendmentNeedsRecheck: confirmedSchoolReview
+              ? confirmedSchoolReview.unitAmendmentNeedsRecheck
+              : app.unitAmendmentNeedsRecheck,
             committeeSummary: isCityReviewCompleted
               ? {
                   queueCategory: flaggedCrit

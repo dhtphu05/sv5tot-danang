@@ -400,7 +400,8 @@ export class SchoolReviewService {
     applicationId: string,
     supplementId: string,
     status: SupplementLifecycleStatus,
-    note?: string
+    note?: string,
+    expectedSubmittedRevision?: number
   ): Promise<SupplementRequestDto> {
     const detail = await this.schoolReviewRepo.getApplicationWithReviewDetails(applicationId);
     if (!detail) {
@@ -437,7 +438,8 @@ export class SchoolReviewService {
       existing.id,
       status,
       actor.userId,
-      note
+      note,
+      expectedSubmittedRevision
     );
 
     await this.schoolReviewRepo.recordAuditEvent({
@@ -503,6 +505,7 @@ export class SchoolReviewService {
     data: {
       explanationNote: string;
       attachedEvidenceIds: string[];
+      expectedSubmittedRevision?: number;
     }
   ): Promise<SupplementResponseDto> {
     const detail = await this.schoolReviewRepo.getApplicationWithReviewDetails(applicationId);
@@ -523,6 +526,7 @@ export class SchoolReviewService {
       responderNameSnapshot: actor.fullName,
       explanationNote: data.explanationNote,
       attachedEvidenceIds: data.attachedEvidenceIds,
+      expectedSubmittedRevision: data.expectedSubmittedRevision,
     });
 
     await this.schoolReviewRepo.recordAuditEvent({

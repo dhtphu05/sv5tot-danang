@@ -7,6 +7,8 @@
  */
 
 import { type Router, type Request, type Response } from 'express';
+import { getIndividualStudentOpenRequests } from '../unitAmendments/individualUnitAmendmentAdapter';
+import { captureIndividualUnitWrite, commitIndividualUnitWrite } from '../unitAmendments/individualUnitAmendmentWrites';
 import {
   protectIndividualSchoolReview,
   refreshIndividualSubmittedRevision,
@@ -246,6 +248,10 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
     portalProgramHandler(async (req, res) => {
       const { id } = req.params;
       await refreshIndividualSubmittedRevision(id);
+      const actor = resolveSessionActor(req);
+      const write = await captureIndividualUnitWrite(
+        id, { ...actor, unitId: normalizeUnitId(actor.unitId) }, req.body?.expectedSubmittedRevision
+      );
       const { criterionId, status, note } = (req.body || {}) as {
         criterionId?: string;
         status?: string;
@@ -257,16 +263,15 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         return;
       }
 
-      const current = portalState.individualStaffRecords[idx];
+      const current = write?.staff ?? portalState.individualStaffRecords[idx];
       if (!assertSchoolOfficerUnitAndMutable(req, res, current)) return;
       const validJudgment = typeof criterionId === 'string' && typeof status === 'string' &&
         ['reviewing', 'reviewed', 'needs_supplement', 'needs_discussion'].includes(status) &&
         (current.criteriaReview ?? []).some((item: Record<string, any>) => item.criterionId === criterionId);
-      if (isProtectedIndividualSnapshot(portalState.studentApplications[id]) && !validJudgment) {
+      if ((write || isProtectedIndividualSnapshot(portalState.studentApplications[id])) && !validJudgment) {
         throw ApiError.badRequest('Tiêu chí hoặc kết quả sơ tuyển không hợp lệ.', 'INVALID_SCHOOL_JUDGMENT');
       }
-      const actor = resolveSessionActor(req);
-      await protectIndividualSchoolReview(
+      if (!write) await protectIndividualSchoolReview(
         id, { ...actor, unitId: normalizeUnitId(actor.unitId) },
         req.body?.expectedSubmittedRevision, validJudgment
       );
@@ -280,10 +285,16 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         ...current,
         schoolPreliminaryStatus: 'under_review',
         criteriaReview: nextCriteria,
+        unitAmendmentNeedsRecheck: validJudgment && ['reviewed', 'needs_discussion'].includes(status!)
+          ? current.unitAmendmentNeedsRecheck?.filter((code: string) => code !== criterionId)
+          : current.unitAmendmentNeedsRecheck,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         reviewedCriteriaCount: nextCriteria.filter((c: Record<string, any>) => c.status === 'reviewed').length,
       };
-      portalState.individualStaffRecords[idx] = updated;
+      const committed = write ? await commitIndividualUnitWrite(write, write.application, updated, {
+        beginsReview: validJudgment,
+      }) : undefined;
+      if (!write) portalState.individualStaffRecords[idx] = updated;
       savePortalStateToDisk();
 
       appendPortalAuditLog({
@@ -296,7 +307,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         details: `Xét sơ tuyển tiêu chí ${criterionId}: ${status}`,
       });
 
-      res.status(200).json({ success: true, data: updated });
+      res.status(200).json({ success: true, data: committed?.staff ?? updated });
     })
   );
 
@@ -330,6 +341,10 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
     portalProgramHandler(async (req, res) => {
       const { id } = req.params;
       await refreshIndividualSubmittedRevision(id);
+      const actor = resolveSessionActor(req);
+      const write = await captureIndividualUnitWrite(
+        id, { ...actor, unitId: normalizeUnitId(actor.unitId) }, req.body?.expectedSubmittedRevision
+      );
       const workspaceReview = req.body?.workspaceState ?? req.body?.workspace;
       const beginsReview = requestedOnPortalReview(req.body?.workflowStatus, req.body?.schoolPreliminaryStatus) ||
         Boolean(
@@ -357,11 +372,10 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         res.status(404).json({ success: false, error: `Không tìm thấy hồ sơ ${id}` });
         return;
       }
-      const current = portalState.individualStaffRecords[idx];
+      const current = write?.staff ?? portalState.individualStaffRecords[idx];
       if (!assertSchoolOfficerUnitAndMutable(req, res, current)) {
         return;
       }
-      const actor = resolveSessionActor(req);
       const isAtCity = isIndividualPortalDossierAtCity(current);
       if ((actor.role === 'CITY_OFFICER' || actor.role === 'CITY_MANAGER') &&
         !isAtCity) {
@@ -372,7 +386,8 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         });
         return;
       }
-      const protectedSnapshot = isProtectedIndividualSnapshot(portalState.studentApplications[id]);
+      let reviewApplication = write ? structuredClone(write.application) : portalState.studentApplications[id];
+      const protectedSnapshot = Boolean(write) || isProtectedIndividualSnapshot(reviewApplication);
       if (protectedSnapshot) {
         if (
           (requestedWorkflowStatus !== undefined && !SCHOOL_WORKSPACE_STATUSES.has(requestedWorkflowStatus) && !isAtCity) ||
@@ -383,7 +398,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
           throw ApiError.badRequest('Dữ liệu sơ tuyển không hợp lệ.', 'INVALID_SCHOOL_WORKSPACE');
         }
       }
-      await protectIndividualSchoolReview(
+      if (!write) await protectIndividualSchoolReview(
         id, { ...actor, unitId: normalizeUnitId(actor.unitId) },
         req.body?.expectedSubmittedRevision, beginsReview
       );
@@ -403,7 +418,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         : undefined;
 
       if (studentApplication && typeof studentApplication === 'object' && !protectedSnapshot) {
-        const existingStuApp = portalState.studentApplications[id] || {};
+        const existingStuApp = reviewApplication || {};
         const preservedOtherAchievements =
           Array.isArray(studentApplication.otherAchievements) &&
           studentApplication.otherAchievements.length > 0
@@ -429,7 +444,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
           incomingCritDeclsCount === 0 && existingCritDeclsCount > 0
             ? existingStuApp.criteria
             : studentApplication.criteria || existingStuApp.criteria;
-        portalState.studentApplications[id] = {
+        reviewApplication = {
           ...existingStuApp,
           criteria: preservedCriteria,
           otherAchievements: preservedOtherAchievements,
@@ -460,7 +475,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       const returnedSupp = activeReturnedSupps[0];
       const completedCount = Object.values(completedMap).filter(Boolean).length;
 
-      const stuAppForCounts = portalState.studentApplications[id];
+      const stuAppForCounts = reviewApplication;
       const nextCriteriaReview = (
         current.criteriaReview || createDefaultCriteriaReviewList()
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -603,6 +618,8 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         latestOperationalNote: latestOperationalNote || current.latestOperationalNote,
         reviewedCriteriaCount: completedCount,
         criteriaReview: nextCriteriaReview,
+        unitAmendmentNeedsRecheck: current.unitAmendmentNeedsRecheck?.filter((code: string) =>
+          !completedMap[code] && !conclusionsMap[code]),
         totalDeclarations: recalculatedTotalDeclarations || current.totalDeclarations,
         totalEvidence: recalculatedTotalEvidence || current.totalEvidence,
         committeeSummary: isCityReviewCompleted
@@ -661,13 +678,11 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
             },
         updatedAt: 'Vừa cập nhật',
         updatedSortKey: Date.now(),
-        studentApplication: portalState.studentApplications[id] || current.studentApplication,
+        studentApplication: reviewApplication || current.studentApplication,
       };
 
-      portalState.individualStaffRecords[idx] = updated;
-
-      if (studentSupplementCreated && portalState.studentApplications[id]) {
-        const stuApp = portalState.studentApplications[id];
+      if (studentSupplementCreated && reviewApplication) {
+        const stuApp = reviewApplication;
         const existingSupps = Array.isArray(stuApp.supplementRequests)
           ? stuApp.supplementRequests
           : [];
@@ -688,8 +703,8 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         }
         stuApp.status = 'supplement_required';
         stuApp.schoolPreliminaryStatus = resolvedSchoolStatus;
-      } else if (portalState.studentApplications[id]) {
-        const stuApp = portalState.studentApplications[id];
+      } else if (reviewApplication) {
+        const stuApp = reviewApplication;
         if (resolvedSchoolStatus) {
           stuApp.schoolPreliminaryStatus = resolvedSchoolStatus;
         }
@@ -718,6 +733,15 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
           }
         }
       }
+      if (write && resolvedSchoolStatus === 'preliminary_completed' &&
+          (completedCount < 5 || waitingSupp || getIndividualStudentOpenRequests(write).length || updated.unitAmendmentNeedsRecheck?.length)) {
+        throw ApiError.conflict('Cần xét lại đầy đủ các tiêu chí trước khi kết luận.', 'SCHOOL_REVIEW_INCOMPLETE');
+      }
+      const committed = write ? await commitIndividualUnitWrite(write, reviewApplication, updated, { beginsReview }) : undefined;
+      if (!write) {
+        if (reviewApplication) portalState.studentApplications[id] = reviewApplication;
+        portalState.individualStaffRecords[idx] = updated;
+      }
       savePortalStateToDisk();
 
       appendPortalAuditLog({
@@ -732,7 +756,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
           `Cập nhật tiến độ xét duyệt hồ sơ (${completedCount}/5 tiêu chí)`,
       });
 
-      res.status(200).json({ success: true, data: updated });
+      res.status(200).json({ success: true, data: committed?.staff ?? updated });
     })
   );
 
@@ -742,6 +766,10 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
     portalProgramHandler(async (req, res) => {
       const { id } = req.params;
       await refreshIndividualSubmittedRevision(id);
+      const actor = resolveSessionActor(req);
+      const write = await captureIndividualUnitWrite(
+        id, { ...actor, unitId: normalizeUnitId(actor.unitId) }, req.body?.expectedSubmittedRevision
+      );
       const { recommendation, summaryNote } = (req.body || {}) as {
         recommendation?: string;
         summaryNote?: string;
@@ -752,17 +780,17 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         return;
       }
 
-      const actor = resolveSessionActor(req);
-      const current = portalState.individualStaffRecords[idx];
+      const current = write?.staff ?? portalState.individualStaffRecords[idx];
       if (!assertSchoolOfficerUnitAndMutable(req, res, current)) return;
-      if (isProtectedIndividualSnapshot(portalState.studentApplications[id]) &&
+      if ((write || isProtectedIndividualSnapshot(portalState.studentApplications[id])) &&
           ((recommendation !== undefined && !['recommended', 'not_recommended', 'pending'].includes(recommendation)) ||
             (summaryNote !== undefined && typeof summaryNote !== 'string') ||
-            (current.reviewedCriteriaCount ?? 0) < 5 ||
-            current.supplementSummary?.activeStatus === 'waiting_student')) {
+            (current.reviewedCriteriaCount ?? 0) < 5 || current.unitAmendmentNeedsRecheck?.length ||
+            current.supplementSummary?.activeStatus === 'waiting_student' ||
+            (write && getIndividualStudentOpenRequests(write).length > 0))) {
         throw ApiError.conflict('Cần hoàn tất sơ tuyển trước khi lưu kết luận.', 'SCHOOL_REVIEW_INCOMPLETE');
       }
-      await protectIndividualSchoolReview(
+      if (!write) await protectIndividualSchoolReview(
         id, { ...actor, unitId: normalizeUnitId(actor.unitId) },
         req.body?.expectedSubmittedRevision, true
       );
@@ -781,17 +809,18 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
           ? 'not_recommended'
           : 'preliminary_completed';
 
-      if (portalState.studentApplications[id]) {
-        portalState.studentApplications[id].schoolPreliminaryStatus = nextStatus;
-        portalState.studentApplications[id].schoolRecommendation =
-          nextRec || portalState.studentApplications[id].schoolRecommendation;
+      const reviewApplication = write ? structuredClone(write.application) : portalState.studentApplications[id];
+      if (reviewApplication) {
+        reviewApplication.schoolPreliminaryStatus = nextStatus;
+        reviewApplication.schoolRecommendation =
+          nextRec || reviewApplication.schoolRecommendation;
         if (nextRec === 'not_recommended') {
-          portalState.studentApplications[id].status = 'not_recognized';
-          portalState.studentApplications[id].reviewStage = 'COMPLETED';
-          portalState.studentApplications[id].councilFeedback = summaryNote;
+          reviewApplication.status = 'not_recognized';
+          reviewApplication.reviewStage = 'COMPLETED';
+          reviewApplication.councilFeedback = summaryNote;
         } else if (nextRec === 'pending' || nextRec === 'recommended') {
-          portalState.studentApplications[id].status = 'under_review';
-          portalState.studentApplications[id].reviewStage = 'SCHOOL';
+          reviewApplication.status = 'under_review';
+          reviewApplication.reviewStage = 'SCHOOL';
         }
       }
 
@@ -836,9 +865,23 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
               ? undefined
               : current.schoolReviewSummary?.notRecommendedReason,
         },
-        studentApplication: portalState.studentApplications[id] || current.studentApplication,
+        studentApplication: reviewApplication || current.studentApplication,
       };
-      portalState.individualStaffRecords[idx] = updated;
+      const committed = write ? await commitIndividualUnitWrite(write, reviewApplication, updated, {
+        beginsReview: true,
+        normalized: async (tx) => {
+          if (nextRec === 'recommended' || nextRec === 'not_recommended') {
+            await tx.individualApplication.update({
+              where: { id: write.relational.id },
+              data: {
+                schoolPreliminaryStatus: nextRec === 'recommended' ? 'ELIGIBLE_FOR_CITY' : 'NOT_ELIGIBLE_AT_SCHOOL',
+                schoolReviewedByUserId: actor.id, schoolReviewedAt: new Date(), schoolRecommendationNote: summaryNote || null,
+              },
+            });
+          }
+        },
+      }) : undefined;
+      if (!write) portalState.individualStaffRecords[idx] = updated;
       savePortalStateToDisk();
 
       appendPortalAuditLog({
@@ -851,7 +894,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         details: `Kết luận xét sơ tuyển: ${recommendation || 'preliminary_completed'}`,
       });
 
-      res.status(200).json({ success: true, data: updated });
+      res.status(200).json({ success: true, data: committed?.staff ?? updated });
     })
   );
 
@@ -861,31 +904,36 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
     portalProgramHandler(async (req, res) => {
       const { id } = req.params;
       await refreshIndividualSubmittedRevision(id);
+      const actor = resolveSessionActor(req);
+      const write = await captureIndividualUnitWrite(
+        id, { ...actor, unitId: normalizeUnitId(actor.unitId) }, req.body?.expectedSubmittedRevision
+      );
       const idx = portalState.individualStaffRecords.findIndex((r) => r.applicationId === id);
       if (idx === -1) {
         res.status(404).json({ success: false, error: `Không tìm thấy hồ sơ ${id}` });
         return;
       }
 
-      const actor = resolveSessionActor(req);
-      const current = portalState.individualStaffRecords[idx];
+      const current = write?.staff ?? portalState.individualStaffRecords[idx];
       if (!assertSchoolOfficerUnitAndMutable(req, res, current)) return;
-      if (isProtectedIndividualSnapshot(portalState.studentApplications[id]) &&
+      if ((write || isProtectedIndividualSnapshot(portalState.studentApplications[id])) &&
           (current.schoolRecommendation !== 'recommended' ||
-            current.supplementSummary?.activeStatus === 'waiting_student')) {
+            current.supplementSummary?.activeStatus === 'waiting_student' ||
+            (write && getIndividualStudentOpenRequests(write).length > 0))) {
         throw ApiError.conflict('Hồ sơ chưa đủ điều kiện chuyển lên Thành phố.', 'SCHOOL_REVIEW_INCOMPLETE');
       }
-      await protectIndividualSchoolReview(
+      if (!write) await protectIndividualSchoolReview(
         id, { ...actor, unitId: normalizeUnitId(actor.unitId) },
         req.body?.expectedSubmittedRevision, true
       );
       const now = new Date().toISOString();
 
-      if (portalState.studentApplications[id]) {
-        portalState.studentApplications[id].reviewStage = 'CITY';
-        portalState.studentApplications[id].schoolPreliminaryStatus = 'forwarded_to_city';
-        portalState.studentApplications[id].schoolRecommendation = 'recommended';
-        portalState.studentApplications[id].status = 'under_review';
+      const reviewApplication = write ? structuredClone(write.application) : portalState.studentApplications[id];
+      if (reviewApplication) {
+        reviewApplication.reviewStage = 'CITY';
+        reviewApplication.schoolPreliminaryStatus = 'forwarded_to_city';
+        reviewApplication.schoolRecommendation = 'recommended';
+        reviewApplication.status = 'under_review';
       }
 
       const nextWorkspaceState = current.workspaceState
@@ -925,9 +973,21 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
           recommendation: 'recommended',
         },
         latestOperationalNote: `Đã chuyển từ ${current.schoolReviewUnitName || 'Đơn vị xét sơ tuyển'} lên Hội Sinh viên Việt Nam TP. Đà Nẵng (${now}).`,
-        studentApplication: portalState.studentApplications[id] || current.studentApplication,
+        studentApplication: reviewApplication || current.studentApplication,
       };
-      portalState.individualStaffRecords[idx] = updated;
+      const committed = write ? await commitIndividualUnitWrite(write, reviewApplication, updated, {
+        beginsReview: true,
+        normalized: async (tx) => {
+          await tx.individualApplication.update({
+            where: { id: write.relational.id },
+            data: {
+              schoolPreliminaryStatus: 'FORWARDED_TO_CITY', currentReviewStage: 'CITY_REVIEW',
+              cityWorkflowStatus: 'CITY_UNASSIGNED', schoolForwardedAt: new Date(now), schoolForwardedByUserId: actor.id,
+            },
+          });
+        },
+      }) : undefined;
+      if (!write) portalState.individualStaffRecords[idx] = updated;
       savePortalStateToDisk();
 
       appendPortalAuditLog({
@@ -943,7 +1003,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       res.status(200).json({
         success: true,
         message: 'Đã xác nhận và chuyển hồ sơ lên Hội Sinh viên Việt Nam TP. Đà Nẵng.',
-        data: updated,
+        data: committed?.staff ?? updated,
       });
     })
   );

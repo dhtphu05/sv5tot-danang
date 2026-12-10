@@ -4,6 +4,7 @@
 
 import { RequirementStatus } from '../../tokens';
 import { RequirementGroupType } from '../../demo/fixtures/criteriaDefinitions';
+import type { UnitAmendmentNoticeData } from './unitAmendmentTypes';
 
 export interface ApplicationEvidence {
   id: string;
@@ -165,6 +166,7 @@ export interface StudentApplicationData {
   forwardedToCityAt?: string;
   submittedAt?: string;
   submittedRevision?: number;
+  lastUnitAmendment?: UnitAmendmentNoticeData;
   updatedAt?: string;
   student: {
     fullName: string;

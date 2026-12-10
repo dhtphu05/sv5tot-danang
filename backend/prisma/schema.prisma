@@ -1178,6 +1178,8 @@ model ApplicationRevisionHistory {
   publishedAt        DateTime @map("published_at") @db.Timestamptz(6)
   requestId          String?  @map("request_id") @db.Uuid
   sourceDraftVersion Int?     @map("source_draft_version")
+  previousApplication Json?   @map("previous_application")
+  unitAmendment       Json?   @map("unit_amendment")
 
   @@id([track, applicationId, version])
   @@unique([track, applicationId, requestId])

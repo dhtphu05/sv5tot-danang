@@ -69,12 +69,14 @@ export class EvidenceController {
   public linkEvidence: RequestHandler = asyncHandler(async (req: Request, res: Response): Promise<void> => {
     if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
     const input = linkEvidenceSchema.parse(req.body);
+    const expectedSubmittedRevision = req.get('x-submitted-revision');
 
     if (input.declarationItemId) {
       const link = await this.service.linkToDeclaration(
         req.actor,
         input.evidenceObjectId,
-        input.declarationItemId
+        input.declarationItemId,
+        expectedSubmittedRevision
       );
       res.status(201).json({ success: true, data: { link } });
       return;
@@ -84,7 +86,8 @@ export class EvidenceController {
       const link = await this.service.linkToCollectiveRequirement(
         req.actor,
         input.evidenceObjectId,
-        input.collectiveRequirementId
+        input.collectiveRequirementId,
+        expectedSubmittedRevision
       );
       res.status(201).json({ success: true, data: { link } });
       return;
@@ -96,7 +99,7 @@ export class EvidenceController {
   public unlinkEvidence: RequestHandler = asyncHandler(async (req: Request, res: Response): Promise<void> => {
     if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
     const { linkId } = req.params;
-    await this.service.unlink(req.actor, linkId);
+    await this.service.unlink(req.actor, linkId, req.get('x-submitted-revision'));
     res.status(200).json({
       success: true,
       data: { message: 'Đã hủy liên kết minh chứng thành công.' },

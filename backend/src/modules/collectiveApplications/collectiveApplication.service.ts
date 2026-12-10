@@ -32,6 +32,7 @@ import {
 } from '../schoolReviews/programSchoolReview.policy';
 import { ApiError } from '../../shared/errors/apiError';
 import type { PaginatedResult } from '../../shared/query/pagination';
+import { canUseApplicationRevision } from '../applicationRevisions/revisionPolicy';
 
 function isCollectiveAwaitingCityTransfer(app: CollectiveApplicationDto): boolean {
   return app.workflowStatus === 'SCHOOL_REVIEW' && isProgramSchoolReviewAwaitingTransfer(app.schoolReview);
@@ -121,14 +122,13 @@ export class CollectiveApplicationService {
     actor: AuthenticatedActor,
     id: string,
     totalMembers: number,
-    expectedVersion?: number
+    expectedVersion?: number,
+    expectedSubmittedRevision?: unknown,
   ): Promise<CollectiveApplicationDto> {
     const app = await this.repo.findById(id);
     if (!app) {
       throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.', 'APPLICATION_NOT_FOUND');
     }
-
-    await this.assertPreparerMutationAllowed(actor, app);
 
     const { tt02Meets, tt03Meets } = this.calculateThresholds(
       totalMembers,
@@ -136,7 +136,7 @@ export class CollectiveApplicationService {
       app.recognizedMembers
     );
 
-    return this.repo.updateApplication(
+    return this.writePreparerMutation(actor, app, expectedSubmittedRevision, (repo) => repo.updateApplication(
       id,
       {
         totalMembers,
@@ -144,7 +144,7 @@ export class CollectiveApplicationService {
         tt03MeetsThreshold: tt03Meets,
       },
       expectedVersion ?? app.version
-    );
+    ));
   }
 
   public async saveTT01(
@@ -158,46 +158,42 @@ export class CollectiveApplicationService {
       tt01DecisionNumber: string;
       tt01DecisionDate: string;
       applicantNotes?: string;
-    }
+    },
+    expectedSubmittedRevision?: unknown,
   ): Promise<CollectiveRequirementRecordDto> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    await this.assertPreparerMutationAllowed(actor, app);
-
-    const req = await this.repo.upsertRequirement(id, {
-      requirementCode: 'TT01',
-      selfStatus: data.tt01RecognitionStatus === 'RECOGNIZED' ? 'READY' : 'DECLARED',
-      tt01RecognitionStatus: data.tt01RecognitionStatus,
-      tt01RecognizedCollectiveName: data.tt01RecognizedCollectiveName,
-      tt01RecognizedAcademicYear: data.tt01RecognizedAcademicYear,
-      tt01IssuingUnitName: data.tt01IssuingUnitName,
-      tt01DecisionNumber: data.tt01DecisionNumber,
-      tt01DecisionDate: new Date(data.tt01DecisionDate),
-      applicantNotes: data.applicantNotes,
+    return this.writePreparerMutation(actor, app, expectedSubmittedRevision, async (repo) => {
+      const requirement = await repo.upsertRequirement(id, {
+        requirementCode: 'TT01',
+        selfStatus: data.tt01RecognitionStatus === 'RECOGNIZED' ? 'READY' : 'DECLARED',
+        tt01RecognitionStatus: data.tt01RecognitionStatus,
+        tt01RecognizedCollectiveName: data.tt01RecognizedCollectiveName,
+        tt01RecognizedAcademicYear: data.tt01RecognizedAcademicYear,
+        tt01IssuingUnitName: data.tt01IssuingUnitName,
+        tt01DecisionNumber: data.tt01DecisionNumber,
+        tt01DecisionDate: new Date(data.tt01DecisionDate),
+        applicantNotes: data.applicantNotes,
+      });
+      await repo.updateApplication(id, { tt01IsSchoolRecognized: data.tt01RecognitionStatus === 'RECOGNIZED' });
+      return requirement;
     });
-
-    await this.repo.updateApplication(id, {
-      tt01IsSchoolRecognized: data.tt01RecognitionStatus === 'RECOGNIZED',
-    });
-
-    return req;
   }
 
   public async saveTT02(
     actor: AuthenticatedActor,
     id: string,
-    data: { tt02CensusDate?: string; applicantNotes?: string }
+    data: { tt02CensusDate?: string; applicantNotes?: string },
+    expectedSubmittedRevision?: unknown,
   ): Promise<CollectiveRequirementRecordDto> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    await this.assertPreparerMutationAllowed(actor, app);
-
-    return this.repo.upsertRequirement(id, {
+    return this.writePreparerMutation(actor, app, expectedSubmittedRevision, (repo) => repo.upsertRequirement(id, {
       requirementCode: 'TT02',
       selfStatus: app.tt02MeetsThreshold ? 'READY' : 'DECLARED',
       tt02CensusDate: data.tt02CensusDate ? new Date(data.tt02CensusDate) : undefined,
       applicantNotes: data.applicantNotes,
-    });
+    }));
   }
 
   public async saveTT03(
@@ -208,20 +204,19 @@ export class CollectiveApplicationService {
       tt03IssuingInstitutionName: string;
       tt03RecognitionSource?: string;
       applicantNotes?: string;
-    }
+    },
+    expectedSubmittedRevision?: unknown,
   ): Promise<CollectiveRequirementRecordDto> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    await this.assertPreparerMutationAllowed(actor, app);
-
-    return this.repo.upsertRequirement(id, {
+    return this.writePreparerMutation(actor, app, expectedSubmittedRevision, (repo) => repo.upsertRequirement(id, {
       requirementCode: 'TT03',
       selfStatus: app.tt03MeetsThreshold ? 'READY' : 'DECLARED',
       tt03RecognizedAcademicYear: data.tt03RecognizedAcademicYear,
       tt03IssuingInstitutionName: data.tt03IssuingInstitutionName,
       tt03RecognitionSource: data.tt03RecognitionSource,
       applicantNotes: data.applicantNotes,
-    });
+    }));
   }
 
   public async saveTT04(
@@ -235,85 +230,86 @@ export class CollectiveApplicationService {
       tt04ConfirmationDocNumber?: string;
       tt04ScopeYear: string;
       applicantNotes?: string;
-    }
+    },
+    expectedSubmittedRevision?: unknown,
   ): Promise<CollectiveRequirementRecordDto> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    await this.assertPreparerMutationAllowed(actor, app);
-
-    const req = await this.repo.upsertRequirement(id, {
-      requirementCode: 'TT04',
-      selfStatus: data.tt04ViolationStatus === 'NO_VIOLATIONS' ? 'READY' : 'DECLARED',
-      tt04ViolationStatus: data.tt04ViolationStatus,
-      tt04NoViolationsConfirmed: data.tt04NoViolationsConfirmed,
-      tt04ConfirmingUnitName: data.tt04ConfirmingUnitName,
-      tt04ConfirmationDate: new Date(data.tt04ConfirmationDate),
-      tt04ConfirmationDocNumber: data.tt04ConfirmationDocNumber,
-      tt04ScopeYear: data.tt04ScopeYear,
-      applicantNotes: data.applicantNotes,
+    return this.writePreparerMutation(actor, app, expectedSubmittedRevision, async (repo) => {
+      const requirement = await repo.upsertRequirement(id, {
+        requirementCode: 'TT04',
+        selfStatus: data.tt04ViolationStatus === 'NO_VIOLATIONS' ? 'READY' : 'DECLARED',
+        tt04ViolationStatus: data.tt04ViolationStatus,
+        tt04NoViolationsConfirmed: data.tt04NoViolationsConfirmed,
+        tt04ConfirmingUnitName: data.tt04ConfirmingUnitName,
+        tt04ConfirmationDate: new Date(data.tt04ConfirmationDate),
+        tt04ConfirmationDocNumber: data.tt04ConfirmationDocNumber,
+        tt04ScopeYear: data.tt04ScopeYear,
+        applicantNotes: data.applicantNotes,
+      });
+      await repo.updateApplication(id, { tt04ViolationStatus: data.tt04ViolationStatus });
+      return requirement;
     });
-
-    await this.repo.updateApplication(id, {
-      tt04ViolationStatus: data.tt04ViolationStatus,
-    });
-
-    return req;
   }
 
   public async addRosterEntry(
     actor: AuthenticatedActor,
     id: string,
-    entry: Omit<CollectiveMemberRosterEntryDto, 'id' | 'collectiveApplicationId' | 'createdAt' | 'updatedAt'>
+    entry: Omit<CollectiveMemberRosterEntryDto, 'id' | 'collectiveApplicationId' | 'createdAt' | 'updatedAt'>,
+    expectedSubmittedRevision?: unknown,
   ): Promise<CollectiveMemberRosterEntryDto> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    await this.assertPreparerMutationAllowed(actor, app);
-
-    const created = await this.repo.addRosterEntry(id, entry);
-    await this.syncRosterMetrics(id);
-    return created;
+    return this.writePreparerMutation(actor, app, expectedSubmittedRevision, async (repo) => {
+      const created = await repo.addRosterEntry(id, entry);
+      await this.syncRosterMetrics(id, repo);
+      return created;
+    });
   }
 
   public async updateRosterEntry(
     actor: AuthenticatedActor,
     id: string,
     entryId: string,
-    entry: Partial<CollectiveMemberRosterEntryDto>
+    entry: Partial<CollectiveMemberRosterEntryDto>,
+    expectedSubmittedRevision?: unknown,
   ): Promise<CollectiveMemberRosterEntryDto> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    await this.assertPreparerMutationAllowed(actor, app);
-
-    const updated = await this.repo.updateRosterEntry(id, entryId, entry);
-    await this.syncRosterMetrics(id);
-    return updated;
+    return this.writePreparerMutation(actor, app, expectedSubmittedRevision, async (repo) => {
+      const updated = await repo.updateRosterEntry(id, entryId, entry);
+      await this.syncRosterMetrics(id, repo);
+      return updated;
+    });
   }
 
   public async deleteRosterEntry(
     actor: AuthenticatedActor,
     id: string,
-    entryId: string
+    entryId: string,
+    expectedSubmittedRevision?: unknown,
   ): Promise<void> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    await this.assertPreparerMutationAllowed(actor, app);
-
-    await this.repo.deleteRosterEntry(id, entryId);
-    await this.syncRosterMetrics(id);
+    await this.writePreparerMutation(actor, app, expectedSubmittedRevision, async (repo) => {
+      await repo.deleteRosterEntry(id, entryId);
+      await this.syncRosterMetrics(id, repo);
+    });
   }
 
   public async batchImportRoster(
     actor: AuthenticatedActor,
     id: string,
-    entries: Array<Omit<CollectiveMemberRosterEntryDto, 'id' | 'collectiveApplicationId' | 'createdAt' | 'updatedAt'>>
+    entries: Array<Omit<CollectiveMemberRosterEntryDto, 'id' | 'collectiveApplicationId' | 'createdAt' | 'updatedAt'>>,
+    expectedSubmittedRevision?: unknown,
   ): Promise<{ importedCount: number }> {
     const app = await this.repo.findById(id);
     if (!app) throw ApiError.notFound('Không tìm thấy hồ sơ tập thể.');
-    await this.assertPreparerMutationAllowed(actor, app);
-
-    const result = await this.repo.batchImportRoster(id, entries);
-    await this.syncRosterMetrics(id);
-    return result;
+    return this.writePreparerMutation(actor, app, expectedSubmittedRevision, async (repo) => {
+      const result = await repo.batchImportRoster(id, entries);
+      await this.syncRosterMetrics(id, repo);
+      return result;
+    });
   }
 
   public async listRoster(
@@ -462,18 +458,18 @@ export class CollectiveApplicationService {
     return resolution.unit.id;
   }
 
-  private async syncRosterMetrics(id: string): Promise<void> {
-    const app = await this.repo.findById(id);
+  private async syncRosterMetrics(id: string, repo: ICollectiveApplicationRepository): Promise<void> {
+    const app = await repo.findById(id);
     if (!app) return;
 
-    const metrics = await this.repo.recalculateRosterMetrics(id);
+    const metrics = await repo.recalculateRosterMetrics(id);
     const { tt02Meets, tt03Meets } = this.calculateThresholds(
       app.totalMembers,
       metrics.participatingMembers,
       metrics.recognizedMembers
     );
 
-    await this.repo.updateApplication(id, {
+    await repo.updateApplication(id, {
       rosterRowCount: metrics.rosterRowCount,
       participatingMembers: metrics.participatingMembers,
       recognizedMembers: metrics.recognizedMembers,
@@ -514,6 +510,30 @@ export class CollectiveApplicationService {
       throw ApiError.badRequest('Hồ sơ tập thể đã được nộp hoặc đã đóng chỉnh sửa.');
     }
     assertProgramSchoolReviewOpen(season);
+  }
+
+  private async writePreparerMutation<T>(
+    actor: AuthenticatedActor,
+    app: CollectiveApplicationDto,
+    expectedSubmittedRevision: unknown,
+    write: (repo: ICollectiveApplicationRepository) => Promise<T>,
+  ): Promise<T> {
+    await this.assertPreparerMutationAllowed(actor, app);
+    if (app.workflowStatus !== 'SCHOOL_REVIEW') return write(this.repo);
+    const review = app.schoolReview;
+    const revisedByUnit = Boolean(review?.lastUnitAmendment);
+    const supplied = typeof expectedSubmittedRevision === 'string' && /^[1-9]\d*$/.test(expectedSubmittedRevision)
+      ? Number(expectedSubmittedRevision) : expectedSubmittedRevision;
+    if (revisedByUnit && supplied !== (review?.submittedRevision ?? 1)) {
+      throw ApiError.conflict('Hồ sơ vừa được đơn vị bổ sung. Vui lòng tải lại trước khi tiếp tục.', 'APPLICATION_REVISION_CONFLICT');
+    }
+    const inPilot = canUseApplicationRevision(process.env.UNIT_AMENDMENTS_ALLOWLIST, {
+      track: 'collective', seasonId: app.seasonId, unitId: app.schoolReviewUnitId,
+    });
+    if ((revisedByUnit || inPilot) && this.repo.withSchoolSupplementWrite) {
+      return this.repo.withSchoolSupplementWrite(app.id, app.version, write);
+    }
+    return write(this.repo);
   }
 
   private assertAccessScope(actor: AuthenticatedActor, app: CollectiveApplicationDto): void {

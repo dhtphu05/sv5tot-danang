@@ -10,6 +10,7 @@ import {
 import { isApplicationRevisionEnabled } from './revisionPolicy';
 import { submittedRevisionOf, type RevisionApplication, type RevisionTx } from './revisionTypes';
 import { rememberIndividualRevisionSeason } from './individualRevisionStatus';
+import { individualUnitWriteVersion } from '../unitAmendments/individualUnitAmendmentWrites';
 
 function copyAuthoritativeRevision(
   id: string,
@@ -17,7 +18,9 @@ function copyAuthoritativeRevision(
   staff?: RevisionApplication
 ): void {
   const current = portalState.studentApplications[id];
-  if (!application || submittedRevisionOf(application) <= submittedRevisionOf(current ?? {})) return;
+  if (!application || submittedRevisionOf(application) < submittedRevisionOf(current ?? {}) ||
+    submittedRevisionOf(application) === submittedRevisionOf(current ?? {}) &&
+    individualUnitWriteVersion(application) <= individualUnitWriteVersion(current ?? {})) return;
   portalState.studentApplications[id] = application;
   const idx = portalState.individualStaffRecords.findIndex((record) => record.applicationId === id);
   if (staff) {
@@ -31,7 +34,7 @@ export async function refreshIndividualSubmittedRevision(id: string): Promise<vo
   const prisma = await dbManager.getClient();
   if (!prisma) return;
   const { application, staff } = await readIndividualRevisionRecords(prisma, id);
-  if (application && process.env.APPLICATION_REVISIONS_ALLOWLIST?.trim()) {
+  if (application && (process.env.APPLICATION_REVISIONS_ALLOWLIST?.trim() || process.env.UNIT_AMENDMENTS_ALLOWLIST?.trim())) {
     const normalized = await prisma.individualApplication.findUnique({
       where: { applicationCode: id },
       select: { seasonId: true },

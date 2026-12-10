@@ -503,31 +503,28 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
     id: string,
     status: SupplementLifecycleStatus,
     resolvedByUserId: string,
-    note?: string
+    note?: string,
+    expectedSubmittedRevision?: number,
   ): Promise<SupplementRequestDto> {
     const prisma = await this.getPrisma();
-    const updated = (await prisma.supplementRequest.update({
-      where: { id },
-      data: {
-        status,
-        resolvedByUserId,
-        resolvedAt: new Date(),
-        resolutionNote: note || null,
-      },
-      include: { responses: true },
-    })) as RawSupplementRequestRecord;
-
-    // Recalculate open supplement count on application
-    if (updated.individualApplicationId) {
-      const remainingOpen = await prisma.supplementRequest.count({
-        where: {
-          individualApplicationId: updated.individualApplicationId,
-          status: 'OPEN',
-        },
+    return prisma.$transaction(async (tx) => {
+      const candidate = await tx.supplementRequest.findUnique({ where: { id }, select: { individualApplicationId: true } });
+      if (!candidate?.individualApplicationId) throw ApiError.notFound('Không tìm thấy yêu cầu bổ sung hồ sơ.', 'SUPPLEMENT_NOT_FOUND');
+      const applicationId = await lockIndividualRelationalReview(tx, candidate.individualApplicationId, expectedSubmittedRevision);
+      const current = await tx.supplementRequest.findUnique({ where: { id } });
+      if (!current || current.individualApplicationId !== applicationId || !['OPEN', 'RESUBMITTED'].includes(current.status)) {
+        throw ApiError.conflict('Yêu cầu bổ sung đã thay đổi. Vui lòng tải lại hồ sơ.', 'UNIT_AMENDMENT_SUPPLEMENT_CONFLICT');
+      }
+      const updated = await tx.supplementRequest.update({
+        where: { id },
+        data: { status, resolvedByUserId, resolvedAt: new Date(), resolutionNote: note || null },
+        include: { responses: true },
+      }) as RawSupplementRequestRecord;
+      const remainingOpen = await tx.supplementRequest.count({
+        where: { individualApplicationId: applicationId, status: 'OPEN' },
       });
-
-      await prisma.individualApplication.update({
-        where: { id: updated.individualApplicationId },
+      await tx.individualApplication.update({
+        where: { id: applicationId },
         data: {
           openSupplementCount: remainingOpen,
           ...(updated.stage === 'CITY'
@@ -535,9 +532,8 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
             : { schoolPreliminaryStatus: remainingOpen > 0 ? 'SCHOOL_SUPPLEMENT_REQUESTED' : 'SCHOOL_IN_REVIEW' }),
         },
       });
-    }
-
-    return this.mapSupplementRequest(updated);
+      return this.mapSupplementRequest(updated);
+    });
   }
 
   public async createSupplementResponse(data: {
@@ -546,43 +542,40 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
     responderNameSnapshot: string;
     explanationNote: string;
     attachedEvidenceIds: string[];
+    expectedSubmittedRevision?: number;
   }): Promise<SupplementResponseDto> {
     const prisma = await this.getPrisma();
-    const created = (await prisma.supplementResponse.create({
-      data: {
-        supplementRequestId: data.supplementRequestId,
-        responderUserId: data.responderUserId,
-        responderNameSnapshot: data.responderNameSnapshot,
-        explanationNote: data.explanationNote,
-        attachedEvidenceIds: data.attachedEvidenceIds,
-      },
-    })) as RawSupplementResponseRecord;
-
-    // Mark request as RESUBMITTED
-    const req = (await prisma.supplementRequest.update({
-      where: { id: data.supplementRequestId },
-      data: { status: 'RESUBMITTED' },
-      select: { individualApplicationId: true, stage: true },
-    })) as { individualApplicationId: string | null; stage: string };
-
-    if (req.individualApplicationId) {
-      await prisma.individualApplication.update({
-        where: { id: req.individualApplicationId },
-        data: req.stage === 'CITY'
+    return prisma.$transaction(async (tx) => {
+      const candidate = await tx.supplementRequest.findUnique({
+        where: { id: data.supplementRequestId }, select: { individualApplicationId: true },
+      });
+      if (!candidate?.individualApplicationId) throw ApiError.notFound('Không tìm thấy yêu cầu bổ sung hồ sơ.', 'SUPPLEMENT_NOT_FOUND');
+      const applicationId = await lockIndividualRelationalReview(tx, candidate.individualApplicationId, data.expectedSubmittedRevision);
+      const current = await tx.supplementRequest.findUnique({ where: { id: data.supplementRequestId } });
+      if (!current || current.individualApplicationId !== applicationId || current.status !== 'OPEN') {
+        throw ApiError.conflict('Yêu cầu bổ sung đã thay đổi. Vui lòng tải lại hồ sơ.', 'UNIT_AMENDMENT_SUPPLEMENT_CONFLICT');
+      }
+      const { expectedSubmittedRevision: _expectedSubmittedRevision, ...response } = data;
+      const created = await tx.supplementResponse.create({ data: response }) as RawSupplementResponseRecord;
+      await tx.supplementRequest.update({
+        where: { id: data.supplementRequestId }, data: { status: 'RESUBMITTED' },
+      });
+      await tx.individualApplication.update({
+        where: { id: applicationId },
+        data: current.stage === 'CITY'
           ? { cityWorkflowStatus: 'CITY_SUPPLEMENT_RESUBMITTED' }
           : { schoolPreliminaryStatus: 'SCHOOL_SUPPLEMENT_RESUBMITTED' },
       });
-    }
-
-    return {
-      id: created.id,
-      supplementRequestId: created.supplementRequestId,
-      responderUserId: created.responderUserId,
-      responderNameSnapshot: created.responderNameSnapshot,
-      explanationNote: created.explanationNote,
-      attachedEvidenceIds: created.attachedEvidenceIds,
-      respondedAt: created.respondedAt,
-    };
+      return {
+        id: created.id,
+        supplementRequestId: created.supplementRequestId,
+        responderUserId: created.responderUserId,
+        responderNameSnapshot: created.responderNameSnapshot,
+        explanationNote: created.explanationNote,
+        attachedEvidenceIds: created.attachedEvidenceIds,
+        respondedAt: created.respondedAt,
+      };
+    });
   }
 
   public async saveSchoolRecommendation(

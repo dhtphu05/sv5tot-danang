@@ -2,14 +2,24 @@ import { apiRequest, BackendApiError } from '../../shared/api/httpClient';
 import { MAX_EVIDENCE_SIZE_BYTES } from '../../shared/api/r2EvidenceClient';
 import type { ApplicationEvidence } from './studentApplicationTypes';
 
-type RevisionTrack = 'individual' | 'collective' | 'white-bird';
+export type RevisionTrack = 'individual' | 'collective' | 'white-bird';
 const evidencePrefix = /^rev-evidence-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export function isRevisionEvidenceId(id: string): boolean {
   return evidencePrefix.test(id);
 }
 
-export async function uploadRevisionEvidence(
+export function uploadRevisionEvidence(
+  track: RevisionTrack,
+  applicationId: string,
+  criterionId: string,
+  file: File
+): Promise<ApplicationEvidence> {
+  return uploadScopedRevisionEvidence('revision-evidence', track, applicationId, criterionId, file);
+}
+
+export async function uploadScopedRevisionEvidence(
+  endpoint: 'revision-evidence' | 'unit-amendment-evidence',
   track: RevisionTrack,
   applicationId: string,
   criterionId: string,
@@ -20,7 +30,7 @@ export async function uploadRevisionEvidence(
   }
   const path = [track, applicationId, criterionId].map(encodeURIComponent).join('/');
   const { data } = await apiRequest<{ success: boolean; data: ApplicationEvidence }>(
-    `/api/v2/portal/revision-evidence/${path}`,
+    `/api/v2/portal/${endpoint}/${path}`,
     { method: 'POST', binary: file, headers: { 'X-Evidence-File-Name': encodeURIComponent(file.name) } }
   );
   if (!data?.id || !isRevisionEvidenceId(data.id)) {

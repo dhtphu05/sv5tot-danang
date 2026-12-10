@@ -40,7 +40,7 @@ import {
 import { resolveSchoolReviewUnit } from '../../staff/schoolReviewTypes';
 import { ApplicationReviewWorkspaceState } from '../../staff/reviewTypes';
 import { isBackendMode } from '../../shared/config/executionMode';
-import { apiRequest } from '../../shared/api/httpClient';
+import { apiRequest, getApiActorContext } from '../../shared/api/httpClient';
 import { resolveInstitutionFromUniversity } from '../../demo/fixtures/studentApplication';
 
 const HERO_STAFF_APP_ID = 'APP-2026-DN-102220123';
@@ -334,7 +334,10 @@ export function useStudentPortalWorkflow({
             `/api/v2/portal/individual/applications/${encodeURIComponent(targetAppId)}/student-view`,
             {
               method: 'PUT',
-              body: { application: nextApp, isUserMutation: true },
+              body: {
+                application: nextApp, isUserMutation: true,
+                expectedSubmittedRevision: nextApp.submittedRevision ?? 1,
+              },
             }
           ).catch(() => {});
         }, 300);
@@ -608,7 +611,7 @@ export function useStudentPortalWorkflow({
   );
 
   const handleSupplementBusinessResolved = useCallback(
-    (
+    async (
       updatedApp?: StudentApplicationData,
       explanationNote?: string,
       requestId?: string,
@@ -619,6 +622,24 @@ export function useStudentPortalWorkflow({
         explanationNote?.trim() || 'Sinh viên đã bổ sung minh chứng hoàn tất.';
       const targetAppId =
         effectiveApp?.applicationId || HERO_STAFF_APP_ID;
+      if (isBackendMode()) {
+        const userId = getApiActorContext()?.userId;
+        const response = await apiRequest<{ success: boolean }>(
+          `/api/v2/portal/individual/applications/${encodeURIComponent(targetAppId)}/supplement`,
+          {
+            method: 'POST',
+            body: {
+              requestId,
+              explanation: effectiveExplanation,
+              updatedApplication: effectiveApp,
+              isFullyCompleted,
+              expectedSubmittedRevision: effectiveApp?.submittedRevision ?? 1,
+            },
+          }
+        );
+        if (!response?.success) throw new Error('Máy chủ chưa xác nhận gửi bổ sung.');
+        if (getApiActorContext()?.userId !== userId) throw new Error('Phiên đăng nhập đã thay đổi.');
+      }
       if (effectiveApp) {
         setSharedApplication(effectiveApp);
       }
@@ -629,21 +650,6 @@ export function useStudentPortalWorkflow({
       } else {
         setAppSubmissionState('supplement_required');
         setHomeScenario('state_h_supplement_active');
-      }
-
-      if (isBackendMode()) {
-        apiRequest(
-          `/api/v2/portal/individual/applications/${encodeURIComponent(targetAppId)}/supplement`,
-          {
-            method: 'POST',
-            body: {
-              requestId,
-              explanation: effectiveExplanation,
-              updatedApplication: effectiveApp,
-              isFullyCompleted,
-            },
-          }
-        ).catch(() => {});
       }
 
       setStaffApplications((prev) => {

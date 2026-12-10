@@ -44,6 +44,7 @@ import {
   CollectiveDocumentPreviewModal,
 } from '../../features/evidence-upload';
 import { ApplicationTimeline } from '../../entities/application/ui/ApplicationTimeline';
+import { UnitAmendmentNotice } from '../../entities/application/ui/UnitAmendmentNotice';
 import { useApplicationRevision } from '../../entities/application/useApplicationRevision';
 import { canEditSchoolSupplement } from '../../entities/application/programSchoolReview';
 import { SubmissionSuccessDialog } from '../submission/SubmissionSuccessDialog';
@@ -217,6 +218,12 @@ export const CollectiveWorkspace: React.FC<CollectiveWorkspaceProps> = ({
           onUpdate: () => void handleConfirmSubmit(),
         } : undefined}
       />
+
+      {officialApp.lastUnitAmendment && (
+        <div className="max-w-7xl w-full mx-auto px-6 pt-4 shrink-0">
+          <UnitAmendmentNotice amendment={officialApp.lastUnitAmendment} />
+        </div>
+      )}
 
       {revision.enabled && (revision.error || revision.reason || revision.pending) && (
         <p

@@ -81,6 +81,8 @@ import {
 } from 'lucide-react';
 import { isBackendMode } from '../../../shared/config/executionMode';
 import { BackendApiError } from '../../../shared/api/httpClient';
+import { UnitAmendmentEditor } from '../school/UnitAmendmentEditor';
+import { UnitAmendmentHistory } from '../school/UnitAmendmentHistory';
 import { OfficerReviewAiQuietSection } from '../../../widgets/officer-review/OfficerReviewAiQuietSection';
 import {
   evaluateDeclarationQuickInsight,
@@ -388,10 +390,14 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     return parts.length > 0 ? parts.join(', ') : isSchoolStage ? 'Chưa xét sơ tuyển' : 'Chưa thẩm định';
   }, [dossierReview, isSchoolStage]);
 
-  const completionCheck = useMemo(
-    () => canCompleteApplicationReview(workspaceState, effectiveStudentApp),
-    [workspaceState, effectiveStudentApp]
-  );
+  const unitRecheckCriteria = isSchoolStage ? applicationRecord?.unitAmendmentNeedsRecheck : undefined;
+  const hasUnitRecheck = Boolean(unitRecheckCriteria?.length);
+  const completionCheck = useMemo(() => {
+    const check = canCompleteApplicationReview(workspaceState, effectiveStudentApp);
+    return hasUnitRecheck
+      ? { ...check, allowed: false, blockerMessage: 'Cần xét lại các tiêu chí vừa bổ sung trước khi kết luận.' }
+      : check;
+  }, [workspaceState, effectiveStudentApp, hasUnitRecheck]);
 
   const selectedRequirementDef: RequirementDefinition =
     useMemo(() => {
@@ -606,6 +612,9 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
       applicationRecord.schoolPreliminaryStatus === 'forwarded_to_city'
     : applicationRecord.workflowStatus === 'review_completed' ||
       Boolean(workspaceState.completedAt);
+  const hasUnitAmendment = Boolean(applicationRecord.lastUnitAmendment ||
+    ('lastUnitAmendment' in studentApp && studentApp.lastUnitAmendment));
+  const unitResolvedRequest = applicationRecord.supplementSummary?.latestRequest?.resolutionLabel === 'Đơn vị đã xử lý';
 
   return (
     <div className="flex-1 min-w-0 bg-[#F4F7FA] p-4 lg:p-5 xl:p-6 max-w-[1720px] 2xl:max-w-[1840px] w-full mx-auto space-y-3.5">
@@ -650,6 +659,23 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         isReadOnly={effectiveIsReadOnly}
       />
 
+      {isSchoolStage && currentUser.primaryRole === 'SCHOOL_OFFICER' && !awaitingCityTransfer && (
+        <>
+          {unitResolvedRequest && (
+            <p className="rounded-lg border border-[#DCE7EE] bg-white px-3 py-2 text-[13px] text-[#08744F]">
+              Yêu cầu bổ sung · Đơn vị đã xử lý
+            </p>
+          )}
+          <UnitAmendmentEditor track="individual" applicationId={applicationRecord.applicationId}
+            onSaved={async () => {
+              await onReloadSubmittedVersion?.();
+              setSubmittedVersionStale(false);
+              showToast('Đã lưu bổ sung hồ sơ.');
+            }} />
+          <UnitAmendmentHistory track="individual" applicationId={applicationRecord.applicationId} hasHistory={hasUnitAmendment} />
+        </>
+      )}
+
       {/* HORIZONTAL CRITERION ANCHOR BAR (UX-S5.2) */}
       <div className="w-full bg-white rounded-[6px] p-2.5 px-3.5 border border-[#DFE5EC] flex flex-wrap items-center justify-between gap-2.5">
         {/* Anchors 1 to 5 */}
@@ -672,7 +698,11 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
             let icon = null;
             let label = 'Chưa xét';
 
-            if (progress === 'needs_supplement') {
+            if (unitRecheckCriteria?.includes(crit.id)) {
+              badgeClasses = 'bg-[#FEF6EB] text-[#B45309] border-[#FADDB6]';
+              icon = <AlertTriangle size={11.5} className="text-[#D97706]" />;
+              label = 'Cần xét lại';
+            } else if (progress === 'needs_supplement') {
               badgeClasses = 'bg-[#FEF6EB] text-[#B45309] border-[#FADDB6]';
               icon = <AlertTriangle size={11.5} className="text-[#D97706]" />;
               label = 'Chờ bổ sung';

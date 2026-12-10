@@ -4,6 +4,8 @@ import { Button } from '../../../components/buttons/Button';
 import { BackendApiError } from '../../../shared/api/httpClient';
 import { getProgramError, loadProgramReviews, openProgramDocument, resolveProgramEvidence, saveProgramReview, type ProgramReviewAction, type SchoolProgramScope } from './programReviewApi';
 import { SCHOOL_PROGRAM_LABELS, SCHOOL_PROGRAM_STATUS_LABELS, type ProgramReviewApplication, type ProgramReviewCriterion } from './programReviewData';
+import { UnitAmendmentEditor } from './UnitAmendmentEditor';
+import { UnitAmendmentHistory } from './UnitAmendmentHistory';
 
 const fieldClass = 'w-full rounded-[8px] border border-[#DCE7EE] bg-[#F8FBFD] px-3 py-2 text-[13px] text-[#172A3A] focus-visible:outline-2 focus-visible:outline-[#0D78AE]';
 
@@ -20,6 +22,7 @@ export function ProgramSchoolReviewPanel({ scope, unitName }: ProgramSchoolRevie
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
+  const [amendedId, setAmendedId] = useState('');
 
   useEffect(() => {
     let disposed = false;
@@ -59,6 +62,11 @@ export function ProgramSchoolReviewPanel({ scope, unitName }: ProgramSchoolRevie
           onBack={() => setSelectedId('')}
           onUpdated={(schoolReview) => setRecords((current) => current.map((record) => record.id === selected.id ? { ...record, schoolReview } : record))}
           onConflict={() => setRevision((value) => value + 1)}
+          onAmended={() => {
+            setAmendedId(selected.id);
+            setRevision((value) => value + 1);
+          }}
+          didAmend={amendedId === selected.id}
         />
       ) : !error && (
         <div className="overflow-hidden rounded-[14px] border border-[#DCE7EE] bg-white">
@@ -102,9 +110,11 @@ interface ProgramReviewWorkspaceProps {
   onBack: () => void;
   onUpdated: (review: ProgramReviewApplication['schoolReview']) => void;
   onConflict: () => void;
+  onAmended: () => void;
+  didAmend: boolean;
 }
 
-function ProgramReviewWorkspace({ app, scope, onBack, onUpdated, onConflict }: ProgramReviewWorkspaceProps) {
+function ProgramReviewWorkspace({ app, scope, onBack, onUpdated, onConflict, onAmended, didAmend }: ProgramReviewWorkspaceProps) {
   const review = app.schoolReview;
   const [summaryNote, setSummaryNote] = useState(review.summaryNote || '');
   const [supplementNote, setSupplementNote] = useState('');
@@ -115,7 +125,8 @@ function ProgramReviewWorkspace({ app, scope, onBack, onUpdated, onConflict }: P
   const [hasConflict, setHasConflict] = useState(false);
   const readonly = review.status === 'forwarded' || review.status === 'supplement_requested';
   const required = app.criteria.filter((criterion) => !criterion.optional);
-  const canComplete = required.every((criterion) => review.criteria?.[criterion.id]);
+  const canComplete = !review.recheckCriteria?.length && required.every((criterion) => review.criteria?.[criterion.id]);
+  const amendmentTrack = scope.track === 'COLLECTIVE' ? 'collective' : 'white-bird';
 
   async function apply(action: ProgramReviewAction, success: string) {
     setPendingAction(action.action);
@@ -149,7 +160,11 @@ function ProgramReviewWorkspace({ app, scope, onBack, onUpdated, onConflict }: P
         <section className="space-y-1 rounded-[12px] border border-amber-200 bg-amber-50 p-4 text-[13px] text-amber-900">
           <h3 className="font-bold">Yêu cầu bổ sung · {review.supplement.criteria.join(', ')}</h3>
           <p className="whitespace-pre-wrap">{review.supplement.note}</p>
-          {review.supplement.respondedAt && <p>{review.supplement.responseNote || 'Người lập đã gửi hồ sơ bổ sung.'}</p>}
+          {review.supplement.resolvedAt ? (
+            <p className="font-semibold">
+              Đơn vị đã xử lý{review.supplement.resolvedByName ? ` · ${review.supplement.resolvedByName}` : ''}
+            </p>
+          ) : review.supplement.respondedAt && <p>{review.supplement.responseNote || 'Người lập đã gửi hồ sơ bổ sung.'}</p>}
         </section>
       )}
       {error && (
@@ -159,11 +174,16 @@ function ProgramReviewWorkspace({ app, scope, onBack, onUpdated, onConflict }: P
         </div>
       )}
       {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      {didAmend && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Đã lưu bổ sung hồ sơ.</p>}
+      <UnitAmendmentEditor track={amendmentTrack} applicationId={app.id} source={app.source}
+        busy={Boolean(pendingAction)} onSaved={onAmended} />
+      <UnitAmendmentHistory track={amendmentTrack} applicationId={app.id} hasHistory={Boolean(review.lastUnitAmendment)} />
       {app.criteria.map((criterion) => (
         <CriterionReview
           key={`${criterion.id}:${review.version}`}
           criterion={criterion}
           judgment={review.criteria?.[criterion.id]}
+          needsRecheck={review.recheckCriteria?.includes(criterion.id)}
           readonly={readonly}
           busy={hasConflict || Boolean(pendingAction)}
           onSave={(judgment, note) => void apply({ action: 'criterion', criterion: criterion.id, judgment, note }, `Đã lưu đánh giá ${criterion.id}.`)}
@@ -191,7 +211,13 @@ function ProgramReviewWorkspace({ app, scope, onBack, onUpdated, onConflict }: P
           </section>
           <section className="space-y-3 rounded-[12px] border border-[#DCE7EE] bg-white p-4">
             <h3 className="font-bold text-[#172A3A]">Kết luận sơ tuyển</h3>
-            {!canComplete && <p className="text-xs text-[#526B7C]">Đánh giá tất cả thành phần bắt buộc trước khi ghi kết luận.</p>}
+            {!canComplete && (
+              <p className="text-xs text-[#526B7C]">
+                {review.recheckCriteria?.length
+                  ? 'Xét lại các thành phần vừa bổ sung trước khi ghi kết luận.'
+                  : 'Đánh giá tất cả thành phần bắt buộc trước khi ghi kết luận.'}
+              </p>
+            )}
             <label className="block text-xs font-semibold text-[#526B7C]">
               Nhận xét sơ tuyển
               <textarea className={`${fieldClass} mt-1`} rows={2} maxLength={5000} value={summaryNote} onChange={(event) => setSummaryNote(event.target.value)} />
@@ -210,19 +236,22 @@ function ProgramReviewWorkspace({ app, scope, onBack, onUpdated, onConflict }: P
 interface CriterionReviewProps {
   criterion: ProgramReviewCriterion;
   judgment?: { status: 'met' | 'not_met'; note?: string };
+  needsRecheck?: boolean;
   readonly: boolean;
   busy: boolean;
   onSave: (status: 'met' | 'not_met', note: string) => void;
   onOpenEvidence: (id: string) => void;
 }
 
-function CriterionReview({ criterion, judgment, readonly, busy, onSave, onOpenEvidence }: CriterionReviewProps) {
+function CriterionReview({ criterion, judgment, needsRecheck, readonly, busy, onSave, onOpenEvidence }: CriterionReviewProps) {
   const [note, setNote] = useState(judgment?.note || '');
   return (
     <section className="space-y-3 rounded-[12px] border border-[#DCE7EE] bg-white p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h3 className="flex-1 text-[14px] font-bold text-[#172A3A]">{criterion.id} · {criterion.title} {criterion.optional && <span className="font-medium text-[#526B7C]">(không bắt buộc)</span>}</h3>
-        <span className="text-xs font-semibold text-[#096892]">{judgment?.status === 'met' ? 'Đạt' : judgment?.status === 'not_met' ? 'Chưa đạt' : 'Chưa đánh giá'}</span>
+        <span className={`text-xs font-semibold ${needsRecheck ? 'text-[#A55510]' : 'text-[#096892]'}`}>
+          {needsRecheck ? 'Cần xét lại' : judgment?.status === 'met' ? 'Đạt' : judgment?.status === 'not_met' ? 'Chưa đạt' : 'Chưa đánh giá'}
+        </span>
       </div>
       {Boolean(criterion.details?.length) && (
         <dl className="grid gap-3 rounded-lg bg-[#F8FBFD] p-3 text-[13px] sm:grid-cols-2">

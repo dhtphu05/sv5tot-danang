@@ -106,7 +106,8 @@ export class SchoolReviewController {
       id,
       supplementId,
       body.status,
-      body.resolutionNote
+      body.resolutionNote,
+      body.expectedSubmittedRevision
     );
     res.status(200).json({
       success: true,

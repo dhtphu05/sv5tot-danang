@@ -6,6 +6,10 @@
  */
 
 import { type Router, type Request, type Response } from 'express';
+import { ApiError } from '../../shared/errors/apiError';
+import { captureIndividualUnitWrite, commitIndividualUnitWrite, selectIndividualStudentSupplementRequests, type IndividualUnitWrite } from '../unitAmendments/individualUnitAmendmentWrites';
+import { getIndividualStudentOpenRequests, prepareIndividualStudentSupplementContent } from '../unitAmendments/individualUnitAmendmentAdapter';
+import { projectIndividualRevisionToRelationalTables } from './domainPortal.dbSync';
 import type { IIdentityRepository } from '../identity/identity.repository';
 import {
   SCHOOL_UNIT_MAP,
@@ -22,6 +26,7 @@ import {
 } from './domainPortal.state';
 import {
   canCityOfficerReadIndividualApplication,
+  createStaffRecordFromStudentApplication,
   collectCriterionDeclarations,
   updateIndividualDeclarationSummary,
   resolveSchoolMappingForApp,
@@ -51,6 +56,16 @@ function allowLegacyIndividualEdit(app: Record<string, any> | undefined, res: Re
     error: 'Hồ sơ đã nộp. Vui lòng mở lại hồ sơ để cập nhật.',
   });
   return false;
+}
+
+async function saveGuardedSupplementEdit(write: IndividualUnitWrite, candidate: Record<string, any>) {
+  const application = prepareIndividualStudentSupplementContent(write, candidate, getIndividualStudentOpenRequests(write));
+  if (application === write.application) return application;
+  const staff = createStaffRecordFromStudentApplication(structuredClone(application), write.staff);
+  const committed = await commitIndividualUnitWrite(write, application, staff, {
+    normalized: (tx) => projectIndividualRevisionToRelationalTables(tx, write.relational, application),
+  });
+  return committed.application;
 }
 
 export function registerIndividualStudentPortalRoutes(
@@ -211,6 +226,10 @@ export function registerIndividualStudentPortalRoutes(
               status: reqStatus,
               staffStatus,
               responses: s.responses || [],
+              ...(s.status === 'RESOLVED_SATISFIED' && s.resolutionNote?.startsWith('Đơn vị đã xử lý') && {
+                resolvedByUnit: true, resolvedAt: s.resolvedAt?.toISOString?.(),
+                resolvedByUserId: s.resolvedByUserId, resolutionLabel: 'Đơn vị đã xử lý',
+              }),
             };
           });
         }
@@ -235,6 +254,13 @@ export function registerIndividualStudentPortalRoutes(
         errorCode: 'INVALID_APPLICATION_PAYLOAD',
         error: 'Dữ liệu hồ sơ sinh viên không hợp lệ.',
       });
+      return;
+    }
+
+    const write = await captureIndividualUnitWrite(id, resolveSessionActor(req), req.body?.expectedSubmittedRevision);
+    if (write) {
+      const data = await saveGuardedSupplementEdit(write, incoming);
+      res.status(200).json({ success: true, data });
       return;
     }
 
@@ -527,6 +553,7 @@ export function registerIndividualStudentPortalRoutes(
     }
 
     const actor = resolveSessionActor(req);
+    const write = await captureIndividualUnitWrite(id, actor, req.body?.expectedSubmittedRevision);
     const inferredStudentCode = id.replace(/^APP-\d{4}-DN-/, '');
     const savedProfile = resolveSavedStudentProfileFromPortalState({
       userId: actor.authenticated ? actor.id : undefined,
@@ -534,7 +561,7 @@ export function registerIndividualStudentPortalRoutes(
       email: actor.email || undefined,
     });
     const app =
-      portalState.studentApplications[id] || {
+      (write ? structuredClone(write.application) : portalState.studentApplications[id]) || {
         applicationId: id,
         season: 'Năm học 2025–2026',
         level: 'Cấp Thành phố Đà Nẵng',
@@ -668,6 +695,12 @@ export function registerIndividualStudentPortalRoutes(
     if (!app.schoolReviewUnitName) app.schoolReviewUnitName = mappedDeclUnit.unitName;
     if (!app.trainingInstitutionName) app.trainingInstitutionName = mappedDeclUnit.instName;
 
+    if (write) {
+      const data = await saveGuardedSupplementEdit(write, app);
+      res.status(200).json({ success: true, data });
+      return;
+    }
+
     portalState.studentApplications[id] = app;
     syncStaffRecordFromStudentApplication(app, { createIfMissing: true });
     savePortalStateToDisk();
@@ -691,7 +724,9 @@ export function registerIndividualStudentPortalRoutes(
     if (!allowLegacyIndividualEdit(portalState.studentApplications[id], res)) return;
     const { requirementId } = (req.body || {}) as { requirementId?: string };
 
-    const app = portalState.studentApplications[id];
+    const actor = resolveSessionActor(req);
+    const write = await captureIndividualUnitWrite(id, actor, req.body?.expectedSubmittedRevision);
+    const app = write ? structuredClone(write.application) : portalState.studentApplications[id];
     if (!app) {
       res.status(404).json({
         success: false,
@@ -742,10 +777,15 @@ export function registerIndividualStudentPortalRoutes(
       }
     }
 
+    if (write) {
+      const data = await saveGuardedSupplementEdit(write, app);
+      res.status(200).json({ success: true, data });
+      return;
+    }
+
     syncStaffRecordFromStudentApplication(app, { createIfMissing: false });
     savePortalStateToDisk();
 
-    const actor = resolveSessionActor(req);
     appendPortalAuditLog({
       track: 'INDIVIDUAL',
       applicationId: id,
@@ -937,8 +977,13 @@ export function registerIndividualStudentPortalRoutes(
     });
   });
 
-  router.post('/individual/applications/:id/supplement', requireAllowedRoles('STUDENT'), (req: Request, res: Response): void => {
+  router.post('/individual/applications/:id/supplement', requireAllowedRoles('STUDENT'), portalProgramHandler(async (req, res) => {
     const { id } = req.params;
+    await refreshIndividualSubmittedRevision(id);
+    const actor = resolveSessionActor(req);
+    const write = await captureIndividualUnitWrite(id, actor, req.body?.expectedSubmittedRevision);
+    let workingApplication = write ? structuredClone(write.application) : portalState.studentApplications[id];
+    let scopedStaff: Record<string, any> | undefined;
     const {
       requestId,
       explanation: rawExplanation,
@@ -957,14 +1002,30 @@ export function registerIndividualStudentPortalRoutes(
       application?: Record<string, any>;
     };
     const explanation = (rawExplanation || note || '').trim();
-    const updatedApplication = rawUpdatedApp || application;
+    let updatedApplication = rawUpdatedApp || application;
+    const scope = write && selectIndividualStudentSupplementRequests(getIndividualStudentOpenRequests(write), requestId, rawIsFullyCompleted === true);
+    const targetIds = new Set(scope ? scope.answered.map(({ id: requestId }) => requestId) : []);
+    const matchesTarget = (id: string) => scope ? targetIds.has(id) : requestId ? id === requestId : rawIsFullyCompleted === true;
+    if (write) {
+      if (!scope || !scope.answered.length) {
+        throw ApiError.conflict('Yêu cầu bổ sung đã thay đổi. Vui lòng tải lại hồ sơ.', 'UNIT_AMENDMENT_SUPPLEMENT_CONFLICT');
+      }
+      const requests = new Map<string, Record<string, any>>(
+        (workingApplication.supplementRequests ?? []).map((entry: Record<string, any>) => [entry.id, entry]),
+      );
+      for (const entry of [...scope.answered, ...scope.remaining]) requests.set(entry.id, { ...requests.get(entry.id), ...entry });
+      workingApplication.supplementRequests = [...requests.values()];
+      if (updatedApplication && typeof updatedApplication === 'object') {
+        updatedApplication = prepareIndividualStudentSupplementContent(write, updatedApplication, scope.answered);
+      }
+    }
     const nowStr = new Date().toLocaleDateString('vi-VN');
 
     if (updatedApplication && typeof updatedApplication === 'object') {
-      const existingStuApp = portalState.studentApplications[id] || {};
+      const existingStuApp = workingApplication || {};
       const nextOtherAchievements =
         Array.isArray(updatedApplication.otherAchievements) &&
-        updatedApplication.otherAchievements.length > 0
+        (scope || updatedApplication.otherAchievements.length > 0)
           ? updatedApplication.otherAchievements
           : Array.isArray(existingStuApp.otherAchievements)
           ? existingStuApp.otherAchievements
@@ -974,8 +1035,7 @@ export function registerIndividualStudentPortalRoutes(
         : [];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const normalizedStuSupps = incomingSupps.map((s: Record<string, any>) => {
-        const matchesTarget = requestId ? s.id === requestId : rawIsFullyCompleted === true;
-        if (matchesTarget && (s.status === 'active' || s.status === 'open')) {
+        if (matchesTarget(s.id) && (s.status === 'active' || s.status === 'open')) {
           return {
             ...s,
             status: 'completed',
@@ -989,7 +1049,7 @@ export function registerIndividualStudentPortalRoutes(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (s: Record<string, any>) => s.status === 'active'
       );
-      portalState.studentApplications[id] = {
+      workingApplication = {
         ...existingStuApp,
         criteria: updatedApplication.criteria || existingStuApp.criteria,
         otherAchievements: nextOtherAchievements,
@@ -997,16 +1057,18 @@ export function registerIndividualStudentPortalRoutes(
         applicationId: id,
         status: remainingActiveStuSupps.length > 0 ? 'supplement_required' : 'supplement_sent',
       };
-      syncStaffRecordFromStudentApplication(portalState.studentApplications[id], {
-        createIfMissing: true,
-      });
-    } else if (portalState.studentApplications[id]) {
-      if (Array.isArray(portalState.studentApplications[id].supplementRequests)) {
-        portalState.studentApplications[id].supplementRequests =
+      if (write) {
+        scopedStaff = createStaffRecordFromStudentApplication(structuredClone(workingApplication), write.staff);
+      } else {
+        portalState.studentApplications[id] = workingApplication;
+        syncStaffRecordFromStudentApplication(workingApplication, { createIfMissing: true });
+      }
+    } else if (workingApplication) {
+      if (Array.isArray(workingApplication.supplementRequests)) {
+        workingApplication.supplementRequests =
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          portalState.studentApplications[id].supplementRequests.map((s: Record<string, any>) => {
-            const matchesTarget = requestId ? s.id === requestId : rawIsFullyCompleted === true;
-            if (matchesTarget && (s.status === 'active' || s.status === 'open')) {
+          workingApplication.supplementRequests.map((s: Record<string, any>) => {
+            if (matchesTarget(s.id) && (s.status === 'active' || s.status === 'open')) {
               return {
                 ...s,
                 status: 'completed',
@@ -1018,14 +1080,14 @@ export function registerIndividualStudentPortalRoutes(
           });
       }
       const remainingActiveStuSupps = Array.isArray(
-        portalState.studentApplications[id].supplementRequests
+        workingApplication.supplementRequests
       )
-        ? portalState.studentApplications[id].supplementRequests.filter(
+        ? workingApplication.supplementRequests.filter(
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             (s: Record<string, any>) => s.status === 'active'
           )
         : [];
-      portalState.studentApplications[id].status =
+      workingApplication.status =
         remainingActiveStuSupps.length > 0 ? 'supplement_required' : 'supplement_sent';
     }
 
@@ -1038,9 +1100,10 @@ export function registerIndividualStudentPortalRoutes(
       return;
     }
 
-    const current = portalState.individualStaffRecords[idx];
+    const current = scopedStaff ?? write?.staff ?? portalState.individualStaffRecords[idx];
     const isSchoolStage = current.currentReviewStage === 'SCHOOL';
-    const stuApp = portalState.studentApplications[id];
+    const stuApp = workingApplication;
+    if (scope && stuApp) stuApp.status = scope.remaining.length ? 'supplement_required' : 'supplement_sent';
 
     const existingWs = current.workspaceState || {
       applicationId: id,
@@ -1054,11 +1117,17 @@ export function registerIndividualStudentPortalRoutes(
       historyEvents: [],
     };
 
-    const nextWsSupplementRequests = Array.isArray(existingWs.supplementRequests)
+    const workspaceRequests = new Map<string, Record<string, any>>(
+      (Array.isArray(existingWs.supplementRequests) ? existingWs.supplementRequests : [])
+        .map((entry: Record<string, any>) => [entry.id, entry]),
+    );
+    if (scope) for (const entry of [...scope.answered, ...scope.remaining]) {
+      workspaceRequests.set(entry.id, { ...workspaceRequests.get(entry.id), ...entry });
+    }
+    const nextWsSupplementRequests = Array.isArray(existingWs.supplementRequests) || scope
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ? existingWs.supplementRequests.map((sr: Record<string, any>) => {
-          const matchesTarget = requestId ? sr.id === requestId : rawIsFullyCompleted === true;
-          if (matchesTarget && (sr.status === 'active' || sr.staffStatus === 'waiting_student')) {
+      ? [...workspaceRequests.values()].map((sr: Record<string, any>) => {
+          if (matchesTarget(sr.id) && (sr.status === 'active' || sr.status === 'open' || sr.staffStatus === 'waiting_student')) {
             return {
               ...sr,
               staffStatus: 'student_returned',
@@ -1074,7 +1143,7 @@ export function registerIndividualStudentPortalRoutes(
     const returnedCriterionIds = new Set<string>(
       nextWsSupplementRequests
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .filter((sr: Record<string, any>) => sr.staffStatus === 'student_returned')
+        .filter((sr: Record<string, any>) => sr.staffStatus === 'student_returned' && (!scope || targetIds.has(sr.id)))
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         .map((sr: Record<string, any>) => String(sr.criterionId || ''))
         .filter(Boolean)
@@ -1089,11 +1158,12 @@ export function registerIndividualStudentPortalRoutes(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (sr: Record<string, any>) =>
           sr.staffStatus === 'student_returned' &&
+          (!scope || targetIds.has(sr.id)) &&
           (sr.declarationId
             ? sr.declarationId === rec.declarationId
             : sr.requirementId === rec.requirementId)
       );
-      if (rec.status === 'needs_supplement' || Boolean(matchingReturnedReq)) {
+      if ((!scope && rec.status === 'needs_supplement') || Boolean(matchingReturnedReq)) {
         const addedEv = collectAddedEvidenceForScope(
           stuApp,
           rec.criterionId,
@@ -1134,7 +1204,7 @@ export function registerIndividualStudentPortalRoutes(
     }
 
     for (const sr of nextWsSupplementRequests) {
-      if (sr.staffStatus !== 'student_returned' || !sr.requirementId) continue;
+      if (sr.staffStatus !== 'student_returned' || !sr.requirementId || scope && !targetIds.has(sr.id)) continue;
       const canonicalKey = sr.declarationId
         ? `decl:${sr.declarationId}`
         : `req:${sr.requirementId}`;
@@ -1223,7 +1293,8 @@ export function registerIndividualStudentPortalRoutes(
             )
           : cr.evidenceCount ?? 0;
 
-      if (cr.status === 'needs_supplement' || returnedCriterionIds.has(cid)) {
+      if ((!scope && cr.status === 'needs_supplement') || returnedCriterionIds.has(cid) &&
+          !scope?.remaining.some((request) => request.criterionId === cid)) {
         return {
           ...cr,
           declaredCount,
@@ -1268,13 +1339,14 @@ export function registerIndividualStudentPortalRoutes(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (sr: Record<string, any>) => sr.status === 'active' || sr.staffStatus === 'waiting_student'
     );
-    const isCompletedFinal =
-      rawIsFullyCompleted !== undefined ? Boolean(rawIsFullyCompleted) : !hasRemainingActive;
+    const isCompletedFinal = scope ? scope.remaining.length === 0
+      : rawIsFullyCompleted !== undefined ? Boolean(rawIsFullyCompleted) : !hasRemainingActive;
+    const waiting = Boolean(scope && !isCompletedFinal);
+    const schoolStatus = waiting ? 'supplement_requested' : 'supplement_returned';
 
     if (stuApp && isSchoolStage) {
-      stuApp.schoolPreliminaryStatus = isCompletedFinal
-        ? 'supplement_returned'
-        : stuApp.schoolPreliminaryStatus || 'supplement_requested';
+      stuApp.schoolPreliminaryStatus = scope || isCompletedFinal
+        ? schoolStatus : stuApp.schoolPreliminaryStatus || 'supplement_requested';
     }
 
     const updated = {
@@ -1282,15 +1354,15 @@ export function registerIndividualStudentPortalRoutes(
       workspaceState: nextWorkspaceState,
       workflowStatus: isCompletedFinal
         ? 'supplement_returned'
-        : current.workflowStatus || 'supplement_requested',
+        : waiting ? 'supplement_requested' : current.workflowStatus || 'supplement_requested',
       schoolPreliminaryStatus: isSchoolStage
-        ? 'supplement_returned'
+        ? schoolStatus
         : current.schoolPreliminaryStatus,
       schoolReviewSummary:
         isSchoolStage && current.schoolReviewSummary
           ? {
               ...current.schoolReviewSummary,
-              status: 'supplement_returned',
+              status: schoolStatus,
             }
           : current.schoolReviewSummary,
       criteriaReview: nextCriteriaReview,
@@ -1307,23 +1379,56 @@ export function registerIndividualStudentPortalRoutes(
           nextWsSupplementRequests.length ||
           current.supplementSummary?.requestCount ||
           1,
-        activeStatus: 'student_returned',
-        returnedDaysAgo: 0,
-        latestRequest: latestReturnedReq
+        activeStatus: waiting ? 'waiting_student' : 'student_returned',
+        returnedDaysAgo: waiting ? undefined : 0,
+        latestRequest: scope?.remaining[0] ?? (latestReturnedReq
           ? {
               ...latestReturnedReq,
               staffStatus: 'student_returned',
               returnedAt: nowStr,
               studentExplanation: explanation || latestReturnedReq.studentExplanation,
             }
-          : undefined,
+          : undefined),
       },
       studentApplication: stuApp || current.studentApplication,
     };
-    portalState.individualStaffRecords[idx] = updated;
+    let committed;
+    if (write) {
+      committed = await commitIndividualUnitWrite(write, workingApplication, updated, {
+        normalized: async (tx) => {
+          const requests = await tx.supplementRequest.findMany({
+            where: {
+              individualApplicationId: write.relational.id,
+              stage: write.relational.currentReviewStage === 'SCHOOL_PRELIMINARY' ? 'SCHOOL' : 'CITY',
+              status: 'OPEN',
+              id: { in: [...targetIds] },
+            },
+            select: { id: true, stage: true },
+          });
+          for (const request of requests) {
+            await tx.supplementResponse.create({ data: {
+              supplementRequestId: request.id, responderUserId: actor.id, responderNameSnapshot: actor.name,
+              explanationNote: explanation || 'Sinh viên đã bổ sung minh chứng', attachedEvidenceIds: [],
+            } });
+            await tx.supplementRequest.update({
+              where: { id: request.id, status: 'OPEN' }, data: { status: 'RESUBMITTED' },
+            });
+          }
+          await projectIndividualRevisionToRelationalTables(tx, write.relational, workingApplication, {
+            linkedByUserId: actor.id,
+            openSupplementCount: scope ? scope.remaining.length : 0,
+            ...(write.relational.currentReviewStage === 'SCHOOL_PRELIMINARY'
+              ? { schoolPreliminaryStatus: workingApplication.status === 'supplement_required'
+                ? 'SCHOOL_SUPPLEMENT_REQUESTED' : 'SCHOOL_SUPPLEMENT_RESUBMITTED' }
+              : {}),
+          });
+        },
+      });
+    } else {
+      portalState.individualStaffRecords[idx] = updated;
+    }
     savePortalStateToDisk();
 
-    const actor = resolveSessionActor(req);
     appendPortalAuditLog({
       track: 'INDIVIDUAL',
       applicationId: id,
@@ -1336,7 +1441,7 @@ export function registerIndividualStudentPortalRoutes(
 
     // Persist SupplementResponse in Neon DB if available
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    dbManager.getClient().then(async (prisma: any) => {
+    if (!write) dbManager.getClient().then(async (prisma: any) => {
       if (!prisma) return;
       try {
         const targetDbReq = await prisma.supplementRequest.findFirst({
@@ -1383,6 +1488,6 @@ export function registerIndividualStudentPortalRoutes(
       }
     }).catch(() => {});
 
-    res.status(200).json({ success: true, data: updated });
-  });
+    res.status(200).json({ success: true, data: committed?.staff ?? updated });
+  }));
 }

@@ -52,6 +52,12 @@ export interface CollectiveApplicationAuditEvent {
 }
 
 export interface ICollectiveApplicationRepository {
+  withSchoolSupplementWrite?<T>(
+    id: string,
+    expectedVersion: number,
+    write: (repository: ICollectiveApplicationRepository) => Promise<T>,
+  ): Promise<T>;
+
   findById(id: string): Promise<CollectiveApplicationDto | null>;
 
   findByUnitAndSeason(collectiveUnitId: string, seasonId: string): Promise<CollectiveApplicationDto | null>;

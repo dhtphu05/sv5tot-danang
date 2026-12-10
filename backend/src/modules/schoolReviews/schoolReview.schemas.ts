@@ -58,11 +58,13 @@ export const CreateSupplementRequestSchema = z.object({
 });
 
 export const ResolveSupplementRequestSchema = z.object({
+  expectedSubmittedRevision: z.number().int().positive().optional(),
   status: z.enum(['RESOLVED_SATISFIED', 'RESOLVED_UNSATISFIED']),
   resolutionNote: z.string().max(2000).optional(),
 });
 
 export const StudentSupplementResponseSchema = z.object({
+  expectedSubmittedRevision: z.number().int().positive().optional(),
   explanationNote: z
     .string()
     .min(5, 'Nội dung giải trình bổ sung phải có ít nhất 5 ký tự.')

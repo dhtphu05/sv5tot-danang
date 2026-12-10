@@ -6,6 +6,9 @@ export interface ProgramSchoolReview {
   unitId: string;
   status: 'pending' | 'supplement_requested' | 'supplement_returned' | 'recommended' | 'not_recommended' | 'forwarded';
   version: number;
+  submittedRevision?: number;
+  recheckCriteria?: string[];
+  lastUnitAmendment?: unknown;
   criteria: Record<string, { status: 'met' | 'not_met'; note?: string }>;
   submittedAt: string;
   supplement?: {
@@ -14,6 +17,8 @@ export interface ProgramSchoolReview {
     requestedAt: string;
     respondedAt?: string;
     responseNote?: string;
+    resolvedAt?: string;
+    resolvedByName?: string;
   };
   summaryNote?: string;
   forwardingBatchId?: string;
