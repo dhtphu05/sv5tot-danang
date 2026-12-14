@@ -154,7 +154,7 @@ describe('Backend V2: School Forwarding Batch HTTP Contract & Security Tests (SR
     assert.equal(body.data, null);
   });
 
-  it('2. POST /api/v2/school-forwarding-batch/draft saves batch draft and selection list', async () => {
+  it('2. POST /api/v2/school-forwarding-batch/draft saves a reopened draft with empty decision metadata', async () => {
     const res = await fetch(`${testBaseUrl}/api/v2/school-forwarding-batch/draft`, {
       method: 'POST',
       headers: {
@@ -165,6 +165,13 @@ describe('Backend V2: School Forwarding Batch HTTP Contract & Security Tests (SR
         seasonId,
         selectedApplicationIds: ['app-dut-1', 'app-due-1'],
         forwardingNote: 'Kính chuyển Ban Thư ký Thành Đoàn & HSV Thành phố',
+        decisionMetadata: {
+          decisionNumber: null,
+          decisionTitle: null,
+          decisionDate: null,
+          signedByName: null,
+          signedByTitle: null,
+        },
       }),
     });
 
@@ -221,13 +228,14 @@ describe('Backend V2: School Forwarding Batch HTTP Contract & Security Tests (SR
       body: JSON.stringify({
         seasonId,
         decisionNumber: '182/QĐ-ĐHĐN',
-        decisionTitle: 'Quyết định đề xuất danh sách SV5T 2025-2026',
-        decisionDate: '2026-10-18T00:00:00Z',
-        signedByName: 'PGS.TS. Nguyễn Ngọc Vũ',
-        signedByTitle: 'Giám đốc Đại học Đà Nẵng',
+        decisionTitle: null,
+        decisionDate: null,
+        signedByName: null,
+        signedByTitle: null,
         fileId: 'file-182-pdf',
         fileName: '182_QD_DHDN_Danh_sach_SV5T.pdf',
         fileSize: 1048576,
+        fileUrl: null,
       }),
     });
 
