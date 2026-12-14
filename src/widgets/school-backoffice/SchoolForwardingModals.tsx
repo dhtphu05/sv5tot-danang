@@ -22,6 +22,7 @@ import { getApplicationCriteriaSummary } from '../../staff/schoolSelectors';
 import { Dialog } from '../../components/feedback/Dialog';
 import { Button } from '../../components/buttons/Button';
 import { CRITERIA_LIST } from '../../tokens';
+import { useSchoolForwardingPdf } from '../../staff/components/school/useSchoolForwardingPdf';
 
 export interface SchoolForwardingModalsProps {
   currentUser: StaffUser;
@@ -51,6 +52,7 @@ export interface SchoolForwardingModalsProps {
   onSetForwardBatchNote: (note: string) => void;
   onConfirmBatchForward: () => void;
   isConfirmingBatch?: boolean;
+  confirmError?: string | null;
 
   // MODAL 2: Interactive Decision Document Preview
   previewDecisionDoc: DecisionDocumentMetadata | null;
@@ -74,11 +76,13 @@ export const SchoolForwardingModals: React.FC<SchoolForwardingModalsProps> = ({
   onSetForwardBatchNote,
   onConfirmBatchForward,
   isConfirmingBatch = false,
+  confirmError,
   previewDecisionDoc,
   onCloseDecisionDocPreview,
   snapshotModalApp,
   onCloseSnapshotModal,
 }) => {
+  const pdf = useSchoolForwardingPdf(previewDecisionDoc?.fileUrl);
   const [showBreakdown, setShowBreakdown] = useState<boolean>(false);
   const isUdn = false;
   const normalizedSeason = seasonCode.startsWith('Năm học')
@@ -116,6 +120,10 @@ export const SchoolForwardingModals: React.FC<SchoolForwardingModalsProps> = ({
                 Mỗi đơn vị chỉ được trình danh sách một lần duy nhất trong năm học. Sau khi gửi, danh sách đề xuất và văn bản đính kèm sẽ được cố định và chuyển sang Hội đồng xét chọn cấp Thành phố Đà Nẵng thẩm định.
               </div>
             </div>
+
+            {confirmError && (
+              <p role="alert" className="rounded-[8px] bg-red-50 p-3 text-sm text-red-700">{confirmError}</p>
+            )}
 
             {/* Scope & Award Season Metadata */}
             <div className="grid grid-cols-2 gap-2.5 text-[12px]">
@@ -288,12 +296,16 @@ export const SchoolForwardingModals: React.FC<SchoolForwardingModalsProps> = ({
 
             {/* Document Body: Render actual uploaded PDF file */}
             <div className="p-4 sm:p-6 overflow-y-auto flex-1 bg-[#F1F5F9]">
-              {previewDecisionDoc.fileUrl ? (
+              {pdf.url ? (
                 <iframe
-                  src={previewDecisionDoc.fileUrl}
+                  src={pdf.url}
                   title={previewDecisionDoc.fileName}
                   className="w-full h-[65vh] rounded-[8px] border border-[#CBD5E1] bg-white shadow-xs"
                 />
+              ) : pdf.loading || pdf.error ? (
+                <p role={pdf.error ? 'alert' : 'status'} className="text-sm">
+                  {pdf.error || 'Đang tải văn bản PDF...'}
+                </p>
               ) : (
                 <div className="max-w-xl mx-auto bg-white rounded-[12px] border border-[#CBD5E1] p-6 space-y-4 text-[#1E293B]">
                   <div className="flex items-center gap-3">
@@ -349,9 +361,9 @@ export const SchoolForwardingModals: React.FC<SchoolForwardingModalsProps> = ({
                 {((previewDecisionDoc.fileSize || 0) / (1024 * 1024)).toFixed(2)} MB)
               </div>
               <div className="flex items-center gap-2">
-                {previewDecisionDoc.fileUrl && (
+                {pdf.url && (
                   <a
-                    href={previewDecisionDoc.fileUrl}
+                    href={pdf.url}
                     download={previewDecisionDoc.fileName}
                     target="_blank"
                     rel="noreferrer"

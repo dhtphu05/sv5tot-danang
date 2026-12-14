@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { ApiError } from '../../shared/errors/apiError';
+import { schoolDecisionDocumentPath } from './schoolForwardingDecisionDocument';
 import { portalState } from '../domainPortal/domainPortal.state';
 import {
   assertProgramForwardingOpen,
@@ -11,7 +12,6 @@ import type {
   InstitutionBatchBreakdown,
   ProgramForwardingTrack,
   SaveBatchDraftInput,
-  SchoolForwardingBatchDecisionDocument,
   SchoolForwardingBatchSummaryDto,
 } from './schoolForwardingBatch.types';
 
@@ -161,25 +161,8 @@ export class ProgramSchoolForwardingBatches {
       decisionFileId: randomUUID(),
       decisionFileName: input.fileName,
       decisionFileSize: content.length,
-      decisionFileUrl: `/api/v2/school-forwarding-batch/decision-document/${batchId}`,
+      decisionFileUrl: schoolDecisionDocumentPath(batchId),
     }), content);
-  }
-
-  public async readDecisionDocument(
-    db: Database,
-    batchId: string,
-    scope: { unitId: string } | { forwardedOnly: true }
-  ): Promise<SchoolForwardingBatchDecisionDocument | null> {
-    const where = 'unitId' in scope
-      ? { schoolReviewUnitId: scope.unitId }
-      : { status: 'FORWARDED' as const };
-    const batch = await db.schoolForwardingBatch.findFirst({
-      where: { id: batchId, track: { not: 'INDIVIDUAL' }, ...where },
-      select: { decisionFileName: true, decisionDocument: { select: { content: true } } },
-    });
-    return batch?.decisionFileName && batch.decisionDocument
-      ? { fileName: batch.decisionFileName, content: batch.decisionDocument.content }
-      : null;
   }
 
   private async editDraft(

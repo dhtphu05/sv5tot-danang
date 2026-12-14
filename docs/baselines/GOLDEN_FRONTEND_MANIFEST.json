@@ -1,8 +1,8 @@
 {
   "baselineName": "5TOT_DANANG_GOLDEN_FRONTEND_S487A_R3",
   "version": "2.0.0",
-  "createdAt": "2026-12-10T12:25:51.115Z",
-  "totalProtectedFiles": 581,
+  "createdAt": "2026-12-14T10:24:59.942Z",
+  "totalProtectedFiles": 582,
   "files": [
     {
       "path": "index.html",
@@ -1666,8 +1666,8 @@
     },
     {
       "path": "src/pages/school-backoffice/SchoolRecommendationForwardingPage.tsx",
-      "sizeBytes": 23416,
-      "sha256": "4daf1fc40faa464e5ce2aff7ed18119ab0e38325c405eeacf53e2df3ffd2b9b4"
+      "sizeBytes": 23824,
+      "sha256": "4c381b7218e8b36813c92e5280fff7aaf1c2d8d7b507dee775ba8a530ccd7554"
     },
     {
       "path": "src/pages/school-backoffice/SchoolSupplementsPage.tsx",
@@ -2290,6 +2290,11 @@
       "sha256": "1c7c95900bda0a1a31a52cbb3c9137801730ba49fef9fdabd3771a25ea6d1d9b"
     },
     {
+      "path": "src/staff/components/school/useSchoolForwardingPdf.ts",
+      "sizeBytes": 2463,
+      "sha256": "5b1e6749e1554023c242d1fb66920898373ce3cf170f75ed06944acd7831c01c"
+    },
+    {
       "path": "src/staff/components/shared/SharedOperationalTable.tsx",
       "sizeBytes": 16159,
       "sha256": "39a62d1ea458a2cfaf1a6d9c781aee3a90293ef9439b7e7bd9ab74344f0f261a"
@@ -2771,8 +2776,8 @@
     },
     {
       "path": "src/widgets/committee-workspace/CommitteeSchoolDecisionPreviewModal.tsx",
-      "sizeBytes": 5694,
-      "sha256": "80911747ddba4de64490a382ef8050bb178c36671f9920c469a9e46b7952c180"
+      "sizeBytes": 6107,
+      "sha256": "6ca3a21fe55f8315686bb24cf8bb21e2f79a5e7b99f0032a8c9cf4c315b79713"
     },
     {
       "path": "src/widgets/officer-review/OfficerReviewAiModals.tsx",
@@ -2821,8 +2826,8 @@
     },
     {
       "path": "src/widgets/school-backoffice/SchoolForwardingModals.tsx",
-      "sizeBytes": 21224,
-      "sha256": "15a0c68f3b22160efd53e4e33c4cd93df9699e6fc2b6ffbaf8971cb30c696d54"
+      "sizeBytes": 21726,
+      "sha256": "7d673d96c832f74107e776a0a634565733f649030d4753ca400a962c13de4b06"
     },
     {
       "path": "src/widgets/school-backoffice/SchoolForwardingPreValidationBar.tsx",

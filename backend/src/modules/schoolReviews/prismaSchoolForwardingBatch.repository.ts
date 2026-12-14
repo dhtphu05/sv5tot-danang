@@ -5,7 +5,8 @@
  */
 
 import type { ISchoolForwardingBatchRepository } from './schoolForwardingBatch.repository';
-import type { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import type {
   SchoolForwardingBatchDto,
   SchoolForwardingBatchSummaryDto,
@@ -25,6 +26,12 @@ import {
   isNonUdnInstitutionRecord,
 } from '../domainPortal/domainPortal.state';
 import { ProgramSchoolForwardingBatches } from './prismaProgramSchoolForwardingBatch';
+import {
+  inlineDecisionPdf,
+  readDecisionPdf,
+  SCHOOL_DECISION_DOCUMENT_PREFIX,
+  schoolDecisionDocumentPath,
+} from './schoolForwardingDecisionDocument';
 import { copyAuthoritativeRevision } from '../applicationRevisions/individualRevisionProtection';
 import {
   forwardIndividualPortalApplication,
@@ -56,6 +63,36 @@ function normalizeCanonicalUnitId(unitId?: string | null): string {
 
 function batchWhere(schoolReviewUnitId: string, seasonId: string, track: SchoolForwardingTrack = 'INDIVIDUAL') {
   return { schoolReviewUnitId_seasonId_track: { schoolReviewUnitId, seasonId, track } };
+}
+
+const INDIVIDUAL_FORWARDING_TRANSACTION_TIMEOUT_MS = 20_000;
+const includeBatchUnit = { schoolReviewUnit: true } as const;
+
+type IndividualDraftFields = Pick<Prisma.SchoolForwardingBatchCreateInput,
+  'decisionNumber' | 'decisionTitle' | 'decisionDate' | 'signedByName' | 'signedByTitle' |
+  'forwardingNote' | 'applicationCount'> & { selectedApplicationIds?: string[] };
+
+function individualDecisionFields(input: Partial<AttachDecisionDocumentInput>): IndividualDraftFields {
+  const date = input.decisionDate ? new Date(input.decisionDate) : undefined;
+  return {
+    decisionNumber: input.decisionNumber,
+    decisionTitle: input.decisionTitle,
+    decisionDate: date && !Number.isNaN(date.getTime()) ? date : undefined,
+    signedByName: input.signedByName,
+    signedByTitle: input.signedByTitle,
+  };
+}
+
+function rejectForwardingWrite(error: unknown): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (['P2002', 'P2025', 'P2034'].includes(error.code)) {
+      throw ApiError.conflict('Đợt chuyển đã thay đổi. Vui lòng tải lại danh sách.', 'BATCH_VERSION_CONFLICT');
+    }
+    if (error.code === 'P2028') {
+      throw ApiError.serviceUnavailable('Máy chủ xử lý quá thời gian. Vui lòng tải lại danh sách và thử lại.', 'FORWARDING_TIMEOUT');
+    }
+  }
+  throw error;
 }
 
 export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingBatchRepository {
@@ -131,46 +168,12 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
       return this.mapToDto(batch);
     }
     const effectiveSeasonId = await this.resolveEffectiveSeasonId(prisma, input.seasonId);
-    const parsedDecisionDate = input.decisionMetadata?.decisionDate
-      ? new Date(input.decisionMetadata.decisionDate)
-      : undefined;
-    const validDecisionDate =
-      parsedDecisionDate && !Number.isNaN(parsedDecisionDate.getTime())
-        ? parsedDecisionDate
-        : undefined;
-
-    const batch = await (prisma as any).schoolForwardingBatch.upsert({
-      where: batchWhere(canonicalUnitId, effectiveSeasonId),
-      create: {
-        schoolReviewUnitId: canonicalUnitId,
-        seasonId: effectiveSeasonId,
-        status: 'DRAFT',
-        forwardingNote: input.forwardingNote,
-        selectedApplicationIds: input.selectedApplicationIds,
-        applicationCount: input.selectedApplicationIds.length,
-        decisionNumber: input.decisionMetadata?.decisionNumber,
-        decisionTitle: input.decisionMetadata?.decisionTitle,
-        decisionDate: validDecisionDate,
-        signedByName: input.decisionMetadata?.signedByName,
-        signedByTitle: input.decisionMetadata?.signedByTitle,
-      },
-      update: {
-        selectedApplicationIds: input.selectedApplicationIds,
-        applicationCount: input.selectedApplicationIds.length,
-        forwardingNote: input.forwardingNote,
-        decisionNumber: input.decisionMetadata?.decisionNumber,
-        decisionTitle: input.decisionMetadata?.decisionTitle,
-        decisionDate: validDecisionDate,
-        signedByName: input.decisionMetadata?.signedByName,
-        signedByTitle: input.decisionMetadata?.signedByTitle,
-        version: { increment: 1 },
-      },
-      include: {
-        schoolReviewUnit: true,
-      },
+    return this.editIndividualDraft(prisma, canonicalUnitId, effectiveSeasonId, {
+      ...individualDecisionFields(input.decisionMetadata ?? {}),
+      selectedApplicationIds: input.selectedApplicationIds,
+      applicationCount: input.selectedApplicationIds.length,
+      forwardingNote: input.forwardingNote,
     });
-
-    return this.mapToDto(batch);
   }
 
   public async attachDecisionDocument(
@@ -189,47 +192,74 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
       return this.mapToDto(batch);
     }
     const effectiveSeasonId = await this.resolveEffectiveSeasonId(prisma, input.seasonId);
-    const parsedDecisionDate = input.decisionDate ? new Date(input.decisionDate) : undefined;
-    const validDecisionDate =
-      parsedDecisionDate && !Number.isNaN(parsedDecisionDate.getTime())
-        ? parsedDecisionDate
-        : undefined;
+    return this.editIndividualDraft(
+      prisma, canonicalUnitId, effectiveSeasonId, individualDecisionFields(input), { input, content }
+    );
+  }
 
-    const batch = await (prisma as any).schoolForwardingBatch.upsert({
-      where: batchWhere(canonicalUnitId, effectiveSeasonId),
-      create: {
-        schoolReviewUnitId: canonicalUnitId,
-        seasonId: effectiveSeasonId,
-        status: 'DRAFT',
-        decisionNumber: input.decisionNumber,
-        decisionTitle: input.decisionTitle,
-        decisionDate: validDecisionDate,
-        signedByName: input.signedByName,
-        signedByTitle: input.signedByTitle,
-        decisionFileId: input.fileId,
-        decisionFileName: input.fileName,
-        decisionFileSize: input.fileSize,
-        decisionFileUrl: input.fileUrl,
-        selectedApplicationIds: [],
-        applicationCount: 0,
-      },
-      update: {
-        decisionNumber: input.decisionNumber,
-        decisionTitle: input.decisionTitle,
-        decisionDate: validDecisionDate,
-        signedByName: input.signedByName,
-        signedByTitle: input.signedByTitle,
-        decisionFileId: input.fileId,
-        decisionFileName: input.fileName,
-        decisionFileSize: input.fileSize,
-        decisionFileUrl: input.fileUrl,
-        version: { increment: 1 },
-      },
-      include: {
-        schoolReviewUnit: true,
-      },
-    });
-
+  private async editIndividualDraft(
+    prisma: Prisma.DefaultPrismaClient,
+    schoolReviewUnitId: string,
+    seasonId: string,
+    fields: IndividualDraftFields,
+    attachment?: { input: AttachDecisionDocumentInput; content?: Buffer },
+  ): Promise<SchoolForwardingBatchDto> {
+    const batch = await prisma.$transaction(async (tx) => {
+      const existing = await tx.schoolForwardingBatch.findUnique({
+        where: batchWhere(schoolReviewUnitId, seasonId),
+        select: {
+          id: true, status: true, version: true, decisionFileId: true,
+          decisionDocument: { select: { batchId: true } },
+        },
+      });
+      if (existing?.status === 'FORWARDED') {
+        throw ApiError.conflict('Đơn vị đã chuyển danh sách lên cấp Thành phố.', 'BATCH_ALREADY_FORWARDED');
+      }
+      const id = existing?.id ?? randomUUID();
+      const content = attachment?.content;
+      let documentFields: Pick<Prisma.SchoolForwardingBatchCreateInput,
+        'decisionFileId' | 'decisionFileName' | 'decisionFileSize' | 'decisionFileUrl'> = {};
+      if (attachment) {
+        const { input } = attachment;
+        const url = schoolDecisionDocumentPath(id);
+        if (content) {
+          documentFields = {
+            decisionFileId: input.fileId,
+            decisionFileName: input.fileName,
+            decisionFileSize: content.length,
+            decisionFileUrl: url,
+          };
+        } else {
+          const sameFile = Boolean(input.fileId && input.fileId === existing?.decisionFileId);
+          const invalidReference = input.fileUrl?.startsWith(SCHOOL_DECISION_DOCUMENT_PREFIX) &&
+            (input.fileUrl !== url || !existing?.decisionDocument);
+          if (!sameFile || invalidReference) {
+            throw ApiError.badRequest('Vui lòng tải lên tệp PDF văn bản đề nghị.', 'DECISION_FILE_REQUIRED');
+          }
+        }
+      }
+      const data = { ...fields, ...documentFields };
+      if (!existing) {
+        return tx.schoolForwardingBatch.create({
+          data: {
+            id, schoolReviewUnitId, seasonId, selectedApplicationIds: [], ...data,
+            decisionDocument: content ? { create: { content } } : undefined,
+          },
+          include: includeBatchUnit,
+        });
+      }
+      return tx.schoolForwardingBatch.update({
+        where: { id, status: 'DRAFT', version: existing.version },
+        data: {
+          ...data,
+          version: { increment: 1 },
+          decisionDocument: content
+            ? { upsert: { create: { content }, update: { content } } }
+            : undefined,
+        },
+        include: includeBatchUnit,
+      });
+    }, { timeout: INDIVIDUAL_FORWARDING_TRANSACTION_TIMEOUT_MS }).catch(rejectForwardingWrite);
     return this.mapToDto(batch);
   }
 
@@ -257,14 +287,34 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
     const now = new Date();
 
     const { resultDto, portalHandoff } = await prisma.$transaction(async (tx) => {
-      // 1. Fetch current batch
+      await tx.$queryRaw`SELECT id FROM "SchoolForwardingBatch" WHERE id = ${batchId} AND "seasonId" = ${effectiveSeasonId}
+          AND "schoolReviewUnitId" = ${canonicalUnitId} AND track = 'INDIVIDUAL' FOR UPDATE`;
       const batch = await tx.schoolForwardingBatch.findUnique({
-        where: { id: batchId },
+        where: { id: batchId, schoolReviewUnitId: canonicalUnitId, seasonId: effectiveSeasonId, track },
       });
 
-      if (!batch || batch.status === 'FORWARDED') {
-        throw new Error('Batch not found or already forwarded.');
+      if (!batch) {
+        throw ApiError.notFound('Không tìm thấy đợt chuyển danh sách.', 'BATCH_NOT_FOUND');
       }
+      if (batch.status === 'FORWARDED') {
+        if (idempotencyKey && batch.idempotencyKey === idempotencyKey) {
+          if (batch.payloadHash && batch.payloadHash !== payloadHash) {
+            throw ApiError.conflict('Nội dung gửi lại đã thay đổi.', 'IDEMPOTENCY_PAYLOAD_MISMATCH');
+          }
+          return {
+            resultDto: { ...this.mapToDto(batch), isDuplicateCallIdempotent: true },
+            portalHandoff: undefined,
+          };
+        }
+        throw ApiError.conflict('Đơn vị đã chuyển danh sách lên cấp Thành phố.', 'BATCH_ALREADY_FORWARDED');
+      }
+
+      if (expectedVersion !== undefined && batch.version !== expectedVersion) {
+        throw ApiError.conflict('Đợt chuyển đã thay đổi. Vui lòng tải lại danh sách.', 'BATCH_VERSION_CONFLICT');
+      }
+
+      const inlinePdf = inlineDecisionPdf(batch.decisionFileUrl);
+      const content = inlinePdf ? readDecisionPdf(inlinePdf, batch.decisionFileSize ?? 0) : undefined;
 
       const selectedIds = Array.isArray(batch.selectedApplicationIds)
         ? batch.selectedApplicationIds.filter((id): id is string => typeof id === 'string')
@@ -278,6 +328,8 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
           submittedAt: now,
           submittedByUserId: userId,
           forwardingNote: forwardingNote || batch.forwardingNote,
+          decisionFileUrl: content ? schoolDecisionDocumentPath(batch.id) : undefined,
+          decisionDocument: content ? { upsert: { create: { content }, update: { content } } } : undefined,
           idempotencyKey: idempotencyKey || batch.idempotencyKey,
           payloadHash: payloadHash || batch.payloadHash,
           version: { increment: 1 },
@@ -313,8 +365,9 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
       const resultDto = this.mapToDto(updatedBatch);
       const portalHandoff = await persistIndividualPortalHandoff(tx, resultDto, userId, now);
       return { resultDto, portalHandoff };
-    });
+    }, { timeout: INDIVIDUAL_FORWARDING_TRANSACTION_TIMEOUT_MS }).catch(rejectForwardingWrite);
 
+    if (!portalHandoff) return resultDto;
     for (const [id, application] of portalHandoff.applications) {
       copyAuthoritativeRevision(id, application, portalHandoff.staff.get(id));
     }
@@ -702,7 +755,20 @@ export class PrismaSchoolForwardingBatchRepository implements ISchoolForwardingB
     batchId: string,
     scope: { unitId: string } | { forwardedOnly: true }
   ): Promise<SchoolForwardingBatchDecisionDocument | null> {
-    return this.programs.readDecisionDocument(await this.getClient(), batchId, scope);
+    const prisma = await this.getClient();
+    const where: Prisma.SchoolForwardingBatchWhereInput = 'unitId' in scope
+      ? { OR: [
+          { schoolReviewUnitId: normalizeCanonicalUnitId(scope.unitId), track: 'INDIVIDUAL' },
+          { schoolReviewUnitId: scope.unitId, track: { not: 'INDIVIDUAL' } },
+        ] }
+      : { status: 'FORWARDED' };
+    const batch = await prisma.schoolForwardingBatch.findFirst({
+      where: { id: batchId, ...where },
+      select: { decisionFileName: true, decisionDocument: { select: { content: true } } },
+    });
+    return batch?.decisionFileName && batch.decisionDocument
+      ? { fileName: batch.decisionFileName, content: batch.decisionDocument.content }
+      : null;
   }
 
   public async recordAuditEvent(_event: {

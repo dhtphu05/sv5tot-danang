@@ -33,7 +33,8 @@ import {
   ForwardingStatusFilter,
 } from '../../widgets/school-backoffice/SchoolForwardingTable';
 import { SchoolForwardingModals } from '../../widgets/school-backoffice/SchoolForwardingModals';
-import { resolveDomainServices } from '../../entities/services/modeResolver';
+import { isBackendMode, resolveDomainServices } from '../../entities/services/modeResolver';
+import { readSchoolForwardingPdf } from '../../staff/components/school/useSchoolForwardingPdf';
 
 export interface SchoolRecommendationForwardingPageProps {
   currentUser: StaffUser;
@@ -135,6 +136,8 @@ export const SchoolRecommendationForwardingPage: React.FC<
   // Attached Decision Document state — Starts as null until genuinely uploaded or loaded from server batch
   const [decisionDoc, setDecisionDoc] =
     useState<DecisionDocumentMetadata | null>(null);
+  const [pendingDecisionFile, setPendingDecisionFile] = useState<File | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const [docNumberInput, setDocNumberInput] = useState<string>('');
   const [docTitleInput, setDocTitleInput] = useState<string>('');
   const [docDateInput, setDocDateInput] = useState<string>('');
@@ -175,6 +178,7 @@ export const SchoolRecommendationForwardingPage: React.FC<
   // Load existing batch status from services on mount
   useEffect(() => {
     setDecisionDoc(null);
+    setPendingDecisionFile(null);
     setDocNumberInput('');
     setDocTitleInput('');
     setDocDateInput('');
@@ -215,7 +219,7 @@ export const SchoolRecommendationForwardingPage: React.FC<
               fileId: existing.decisionFileId,
               fileName: existing.decisionFileName,
               fileSize: existing.decisionFileSize || 0,
-              fileUrl: existing.decisionFileUrl,
+              fileUrl: existing.decisionFileUrl || undefined,
             });
             if (existing.decisionNumber) {
               setDocNumberInput(existing.decisionNumber);
@@ -299,6 +303,13 @@ export const SchoolRecommendationForwardingPage: React.FC<
     setActionSuccessNotice('Đã bỏ chọn toàn bộ hồ sơ trong danh sách đề xuất.');
   };
 
+  useEffect(() => {
+    const url = pendingDecisionFile && decisionDoc?.fileUrl;
+    return () => {
+      if (url && url.startsWith('blob:')) URL.revokeObjectURL(url);
+    };
+  }, [pendingDecisionFile, decisionDoc?.fileUrl]);
+
   // Handle local decision document file upload
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -330,26 +341,16 @@ export const SchoolRecommendationForwardingPage: React.FC<
       signedByTitle: decisionDoc?.signedByTitle,
     };
     setDecisionDoc(baseDoc);
-    void import('../../staff/demoEvidenceStorage')
-      .then(({ saveEvidenceFile }) =>
-        saveEvidenceFile(docFileId, file, file.name, 'pdf', {
-          applicationId: `BATCH-${userUnitId}-${seasonId}`,
-          reqId: 'school-forwarding-decision',
-        })
-      )
-      .catch(() => {});
-    if (file.size <= 20 * 1024 * 1024) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setDecisionDoc((prev) =>
-            prev && prev.fileId === baseDoc.fileId
-              ? { ...prev, fileUrl: reader.result as string }
-              : prev
-          );
-        }
-      };
-      reader.readAsDataURL(file);
+    setPendingDecisionFile(file);
+    if (!isBackendMode()) {
+      void import('../../staff/demoEvidenceStorage')
+        .then(({ saveEvidenceFile }) =>
+          saveEvidenceFile(docFileId, file, file.name, 'pdf', {
+            applicationId: 'BATCH-' + userUnitId + '-' + seasonId,
+            reqId: 'school-forwarding-decision',
+          })
+        )
+        .catch(() => {});
     }
     setIsEditingDocMeta(false);
     setActionSuccessNotice(`Đã đính kèm tệp văn bản "${file.name}" thành công.`);
@@ -362,6 +363,7 @@ export const SchoolRecommendationForwardingPage: React.FC<
   const handleRemoveDecisionDoc = () => {
     if (batchStatus === 'FORWARDED') return;
     setDecisionDoc(null);
+    setPendingDecisionFile(null);
     setActionSuccessNotice('Đã gỡ bỏ văn bản quyết định đính kèm.');
   };
 
@@ -454,6 +456,7 @@ export const SchoolRecommendationForwardingPage: React.FC<
     if (!canForwardBatch || !decisionDoc || selectedAppIds.length === 0) return;
 
     setIsConfirmingBatch(true);
+    setConfirmError(null);
     try {
       const services = resolveDomainServices();
       const actor = {
@@ -464,29 +467,32 @@ export const SchoolRecommendationForwardingPage: React.FC<
         unitId: userUnitId,
       };
 
+      const { fileId, fileName, fileSize, fileUrl, ...decisionMetadata } = decisionDoc;
+      const pdf = pendingDecisionFile ? await readSchoolForwardingPdf(pendingDecisionFile) : fileUrl;
+
       // 1. Save draft with current selection
       await services.schoolReview.saveSchoolForwardingBatchDraft({
         seasonId,
         selectedApplicationIds: selectedAppIds,
         forwardingNote: forwardBatchNote.trim(),
-        decisionMetadata: decisionDoc,
+        decisionMetadata,
         actor,
       });
 
       // 2. Attach document
-      await services.schoolReview.attachSchoolDecisionDocument({
+      const saved = await services.schoolReview.attachSchoolDecisionDocument({
         seasonId,
-        decisionNumber: decisionDoc.decisionNumber,
-        decisionTitle: decisionDoc.decisionTitle,
-        decisionDate: decisionDoc.decisionDate,
-        signedByName: decisionDoc.signedByName,
-        signedByTitle: decisionDoc.signedByTitle,
-        fileId: decisionDoc.fileId,
-        fileName: decisionDoc.fileName,
-        fileSize: decisionDoc.fileSize,
-        fileUrl: decisionDoc.fileUrl,
+        ...decisionMetadata,
+        fileId,
+        fileName,
+        fileSize,
+        fileUrl: pdf,
         actor,
       });
+      if (saved.decisionFileUrl) {
+        setDecisionDoc({ ...decisionDoc, fileUrl: saved.decisionFileUrl });
+        setPendingDecisionFile(null);
+      }
 
       // 3. Confirm batch forwarding
       const result = await services.schoolReview.confirmSchoolForwardingBatch({
@@ -511,11 +517,8 @@ export const SchoolRecommendationForwardingPage: React.FC<
       setActionSuccessNotice(
         `Đã trình danh sách gồm ${selectedAppIds.length} hồ sơ của ${unitName} lên Hội Sinh viên Thành phố Đà Nẵng.`
       );
-    } catch (err: any) {
-      setUploadError(
-        err?.message ||
-          'Không thể chuyển danh sách. Vui lòng kiểm tra kết nối hệ thống.'
-      );
+    } catch (err) {
+      setConfirmError(err instanceof Error ? err.message : 'Không thể chuyển danh sách. Vui lòng thử lại.');
     } finally {
       setIsConfirmingBatch(false);
     }
@@ -600,7 +603,10 @@ export const SchoolRecommendationForwardingPage: React.FC<
           selectedCount={selectedAppIds.length}
           validationChecklist={validationChecklist}
           canForwardBatch={canForwardBatch}
-          onOpenBatchConfirm={() => setIsBatchConfirmOpen(true)}
+          onOpenBatchConfirm={() => {
+            setConfirmError(null);
+            setIsBatchConfirmOpen(true);
+          }}
         />
       )}
 
@@ -618,6 +624,7 @@ export const SchoolRecommendationForwardingPage: React.FC<
         onSetForwardBatchNote={setForwardBatchNote}
         onConfirmBatchForward={handleExecuteBatchForward}
         isConfirmingBatch={isConfirmingBatch}
+        confirmError={confirmError}
         previewDecisionDoc={previewDecisionDoc}
         onCloseDecisionDocPreview={() => setPreviewDecisionDoc(null)}
         snapshotModalApp={snapshotModalApp}

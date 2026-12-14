@@ -7,6 +7,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, FileText, Download, Building2, CheckCircle2 } from 'lucide-react';
 import { Button } from '../../components/buttons/Button';
+import { useSchoolForwardingPdf } from '../../staff/components/school/useSchoolForwardingPdf';
 import {
   getEvidenceBlobUrlByIdOrName,
   isLiveSessionBlobUrl,
@@ -33,10 +34,11 @@ export const CommitteeSchoolDecisionPreviewModal: React.FC<
   fileUrl,
   fileName,
 }) => {
+  const pdf = useSchoolForwardingPdf(isOpen ? fileUrl : undefined);
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || pdf.internal) return;
     let cancelled = false;
     setResolvedUrl(null);
     getEvidenceBlobUrlByIdOrName(fileId, fileName)
@@ -49,7 +51,7 @@ export const CommitteeSchoolDecisionPreviewModal: React.FC<
     return () => {
       cancelled = true;
     };
-  }, [isOpen, fileId, fileName, fileUrl]);
+  }, [isOpen, fileId, fileName, fileUrl, pdf.internal]);
 
   if (!isOpen) return null;
 
@@ -57,7 +59,7 @@ export const CommitteeSchoolDecisionPreviewModal: React.FC<
     fileUrl && (!fileUrl.startsWith('blob:') || isLiveSessionBlobUrl(fileUrl))
       ? fileUrl
       : undefined;
-  const effectiveUrl = resolvedUrl || usableFileUrl;
+  const effectiveUrl = pdf.internal ? pdf.url : resolvedUrl || usableFileUrl;
 
   return (
     <div
@@ -105,6 +107,10 @@ export const CommitteeSchoolDecisionPreviewModal: React.FC<
               title={fileName || decisionNumber}
               className="w-full h-[65vh] rounded-[8px] border border-[#CBD5E1] bg-white"
             />
+          ) : pdf.loading || pdf.error ? (
+            <p role={pdf.error ? 'alert' : 'status'} className="text-sm">
+              {pdf.error || 'Đang tải văn bản PDF...'}
+            </p>
           ) : (
             <div className="max-w-xl mx-auto bg-white rounded-[12px] border border-[#CBD5E1] p-6 space-y-4 text-[#1E293B]">
               <div className="flex items-center gap-3">
