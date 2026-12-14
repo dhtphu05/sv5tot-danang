@@ -98,16 +98,67 @@ async function protectedByUnitAmendments(
   }));
 }
 
+// Older uploads registered their storage alias under this sample application code.
+const LEGACY_INDIVIDUAL_EVIDENCE_APPLICATION_ID = 'APP-2026-DN-00142';
+
+async function canReadLegacyIndividualEvidence(requestedId: string, record: StoredEvidenceRecord): Promise<boolean> {
+  if (requestedId !== record.id || !record.remoteEvidenceId || !record.r2ObjectKey ||
+      !record.r2Bucket || !isNeonDbSyncEnabled() || !r2StorageClient.isConfigured() ||
+      record.r2Bucket !== r2StorageClient.getBucketName()) {
+    return false;
+  }
+
+  const prisma = await dbManager.getClient();
+  const [result] = await prisma.$queryRaw`
+    SELECT EXISTS (
+      SELECT 1
+      FROM "EvidenceObject" AS file
+      JOIN "AwardSeason" AS season ON season."isActive"
+      JOIN "IndividualApplication" AS dossier
+        ON dossier."seasonId" = season."id" AND dossier."applicantUserId" = file."ownerUserId"
+      JOIN "portal_persistent_records" AS snapshot
+        ON snapshot."collection" = 'student_application' AND snapshot."record_key" = dossier."applicationCode"
+      WHERE file."id" = ${record.remoteEvidenceId}
+        AND file."objectKey" = ${record.r2ObjectKey} AND file."bucketName" = ${record.r2Bucket}
+        AND file."track" = 'INDIVIDUAL' AND file."scanStatus" = 'CLEAN'
+        AND file."isFinalized" AND file."deletedAt" IS NULL
+        AND dossier."submittedToSchoolAt" IS NOT NULL AND dossier."currentReviewStage" <> 'STUDENT_DRAFT'
+        AND EXISTS (
+          SELECT 1 FROM (
+            SELECT jsonb_path_query(snapshot."payload", 'lax $.criteria[*].groups[*].requirements[*].declarations[*]') AS declaration
+            UNION ALL
+            SELECT jsonb_path_query(snapshot."payload", 'lax $.criteria[*].requirements[*].declarations[*]')
+            UNION ALL
+            SELECT jsonb_path_query(snapshot."payload", 'lax $.otherAchievements[*]')
+          ) AS declarations
+          WHERE jsonb_path_exists(
+            COALESCE(NULLIF(declaration->'evidenceFiles', 'null'::jsonb), declaration->'evidence'),
+            'strict $[*] ? (@.id.type() == "string" && @.id == $evidenceId)',
+            jsonb_build_object('evidenceId', ${record.id}::text),
+            true
+          )
+        )
+    ) AS allowed
+  ` as Array<{ allowed: boolean }>;
+  return result?.allowed === true;
+}
+
 async function assertProgramEvidenceAccess(
   req: Request, record: StoredEvidenceRecord, write = false
 ): Promise<ProgramEvidenceDossier> {
   const program = await resolveProgramEvidenceApplication(record.applicationId, record.ownerTrack);
   if (!program) {
     if (record.ownerTrack !== 'INDIVIDUAL') throw ApiError.notFound('hồ sơ chứa minh chứng');
-    if (resolveSessionActor(req).role !== 'CITY_OFFICER') return;
+    const actor = resolveSessionActor(req);
+    if (actor.role !== 'CITY_OFFICER') return;
     if (write) throw ApiError.forbidden();
 
     const id = record.applicationId;
+    if (id === LEGACY_INDIVIDUAL_EVIDENCE_APPLICATION_ID) {
+      if (actor.authenticated && await canReadLegacyIndividualEvidence(req.params.id, record)) return;
+      throw ApiError.forbidden();
+    }
+
     const dossier = portalState.studentApplications[id];
     const staffRecord = portalState.individualStaffRecords.find((item) => item.applicationId === id);
     if (canCityOfficerReadIndividualApplication(dossier, staffRecord)) return;
