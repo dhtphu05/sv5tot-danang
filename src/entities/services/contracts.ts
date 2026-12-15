@@ -155,7 +155,7 @@ export interface AuthServiceContract {
 }
 
 export interface IndividualApplicationServiceContract {
-  listApplications(): Promise<StaffApplicationRecord[]>;
+  listApplications(view?: 'city-queue'): Promise<StaffApplicationRecord[]>;
   getStudentApplication(applicationId: string): Promise<StudentApplicationData | null>;
   getStaffApplicationRecord(applicationId: string): Promise<StaffApplicationRecord | null>;
   createStudentApplication(params: {

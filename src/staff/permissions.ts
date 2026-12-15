@@ -207,7 +207,7 @@ export function parseStaffUrlPath(pathname: string): {
 } {
   const clean = pathname.replace(/\/+$/, '') || '/staff';
 
-  const reviewMatch = clean.match(/^\/staff\/(?:school\/)?applications\/([^/]+)\/review$/);
+  const reviewMatch = clean.match(/^\/staff\/(?:school\/)?applications\/([^/]+)(?:\/review)?$/);
   if (reviewMatch) {
     return {
       routeId: 'application_review',

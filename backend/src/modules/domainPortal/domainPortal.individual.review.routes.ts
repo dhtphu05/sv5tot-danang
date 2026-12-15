@@ -36,6 +36,7 @@ import {
   ensureAllSubmittedApplicationsHaveStaffRecords,
   isIndividualPortalDossierAtCity,
 } from './domainPortal.individual.sync';
+import { projectIndividualCityQueueRow } from './domainPortal.individual.cityQueue';
 
 const LEGACY_UDN_UNIT_IDS = new Set([
   'unit-dut',
@@ -149,6 +150,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
     await refreshIndividualSubmittedRevisions();
     ensureAllSubmittedApplicationsHaveStaffRecords();
     const actor = resolveSessionActor(req);
+    const cityQueue = actor.authenticated && actor.role === 'CITY_OFFICER' && req.query.view === 'city-queue';
     res.set('Cache-Control', 'private, no-store');
     const enforceUnitId =
       actor.authenticated && actor.role === 'SCHOOL_OFFICER'
@@ -165,12 +167,17 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
             (!isLegacyMockOrTestAppId(r?.applicationId) &&
               !isNonUdnInstitutionRecord(r)))
       )
-      .map((r) => ({
-        ...r,
-        ...cityOfficerReadOnlyFields(actor.role, r),
-        schoolReviewUnitId: resolveCanonicalRecordUnitId(r) || r.schoolReviewUnitId,
-        studentApplication: portalState.studentApplications[r.applicationId] || undefined,
-      }));
+      .map((r) => {
+        const row = {
+          ...r,
+          ...cityOfficerReadOnlyFields(actor.role, r),
+          schoolReviewUnitId: resolveCanonicalRecordUnitId(r) || r.schoolReviewUnitId,
+        };
+        const studentApplication = portalState.studentApplications[r.applicationId] || undefined;
+        return cityQueue
+          ? projectIndividualCityQueueRow(row, studentApplication)
+          : { ...row, studentApplication };
+      });
     res.status(200).json({
       success: true,
       count: enriched.length,

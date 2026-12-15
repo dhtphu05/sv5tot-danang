@@ -13,6 +13,7 @@ describe('City Officer individual dossier preview', () => {
   const ids = new Set([draftId, submittedId, forwardedId]);
   const officer = { sub: 'preview-city-officer', activeRole: 'CITY_OFFICER' };
   const submittedAt = '2026-12-05T04:45:00.000Z';
+  const documentUrl = `data:application/pdf;base64,${'A'.repeat(250_000)}`;
   let baseUrl: string;
   let server: Server;
 
@@ -25,6 +26,46 @@ describe('City Officer individual dossier preview', () => {
         schoolPreliminaryStatus: applicationId === draftId ? 'school_not_submitted' :
           applicationId === forwardedId ? 'forwarded_to_city' : 'pending_intake',
         ...(applicationId === draftId ? {} : { submittedAt }),
+        ...(applicationId === forwardedId ? {
+          criteria: [{
+            id: 'academic',
+            requirements: [{ id: 'shadowed', declarations: [{ id: 'not-listed' }] }],
+            groups: [{
+              requirements: [{
+                id: 'academic-gpa',
+                code: 'TC2.1',
+                declarations: [{
+                  id: 'gpa-declaration',
+                  value: '3,80',
+                  detail: 'Kết quả cả năm',
+                  metadata: { gpaScale: '4' },
+                  evidenceFiles: [{
+                    id: 'gpa-file',
+                    name: 'Bảng điểm.pdf',
+                    status: 'needs_verification',
+                    url: documentUrl,
+                    base64Content: 'raw-evidence-bytes',
+                  }],
+                  evidence: [{ id: 'ignored-file' }],
+                }],
+              }],
+            }],
+          }, {
+            id: 'volunteer',
+            groups: [{ requirements: [] }],
+            requirements: [{
+              id: 'volunteer-activities',
+              declarations: [{
+                id: 'old-declaration',
+                evidence: [{ id: 'legacy-file', fileName: 'Giấy xác nhận.pdf', url: documentUrl }],
+              }, {
+                id: 'removed-file-declaration',
+                evidenceFiles: [],
+                evidence: [{ id: 'removed-file' }],
+              }],
+            }],
+          }],
+        } : {}),
       };
       portalState.individualStaffRecords.push({
         applicationId,
@@ -32,8 +73,22 @@ describe('City Officer individual dossier preview', () => {
         schoolReviewUnitId: 'unit-udn',
         currentReviewStage: applicationId === forwardedId ? 'CITY' : 'SCHOOL',
         schoolPreliminaryStatus: applicationId === forwardedId ? 'forwarded_to_city' : 'pending_intake',
+        ...(applicationId === submittedId ? {
+          criteria: [{ id: 'legacy-staff-criterion', requirements: [] }],
+        } : {}),
         ...(applicationId === forwardedId ? {
-          schoolReviewSummary: { isForwardedToCity: true, forwardedAt: submittedAt },
+          workspaceState: { reviewStage: 'CITY', applicationId },
+          schoolReviewSummary: {
+            isForwardedToCity: true,
+            forwardedAt: submittedAt,
+            decisionDocumentMetadata: {
+              fileId: 'school-decision-pdf',
+              fileName: 'Quyết định.pdf',
+              fileSize: 250_000,
+              fileUrl: documentUrl,
+              decisionNumber: '12/QĐ',
+            },
+          },
         } : {}),
       });
     }
@@ -80,6 +135,93 @@ describe('City Officer individual dossier preview', () => {
     assert.equal(data.find((record) => record.applicationId === submittedId)?.cityReviewReadOnly, true);
     assert.equal(data.some((record) => record.applicationId === draftId), false);
     assert.equal(data.find((record) => record.applicationId === forwardedId)?.cityReviewReadOnly, undefined);
+  });
+
+  it('returns the compact city queue with eligibility flags, criterion metadata and no document contents', async () => {
+    const response = await call(`${base}?view=city-queue`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    const body = await response.text();
+    assert.equal(/data:application\/pdf;base64|raw-evidence-bytes/.test(body), false, 'Queue includes PDF contents');
+    const { data, count } = JSON.parse(body);
+    assert.equal(count, data.length);
+    assert.equal(data.some((record: { applicationId: string }) => record.applicationId === draftId), false);
+    const submitted = data.find((record: { applicationId: string }) => record.applicationId === submittedId);
+    assert.equal(submitted.cityReviewReadOnly, true);
+    assert.equal(submitted.criteria, undefined);
+    assert.deepEqual(submitted.cityQueueCriteria, [{ id: 'legacy-staff-criterion', requirements: [] }]);
+    const forwarded = data.find((record: { applicationId: string }) => record.applicationId === forwardedId);
+    assert.equal(forwarded.currentReviewStage, 'CITY');
+    assert.equal(forwarded.cityReviewReadOnly, undefined);
+    assert.equal(forwarded.studentApplication, undefined);
+    assert.equal(forwarded.workspaceState, undefined);
+    assert.deepEqual(forwarded.schoolReviewSummary.decisionDocumentMetadata, {
+      fileId: 'school-decision-pdf',
+      fileName: 'Quyết định.pdf',
+      fileSize: 250_000,
+      decisionNumber: '12/QĐ',
+    });
+    assert.deepEqual(forwarded.cityQueueCriteria, [{
+      id: 'academic',
+      requirements: [{
+        id: 'academic-gpa',
+        code: 'TC2.1',
+        declarations: [{
+          id: 'gpa-declaration',
+          value: '3,80',
+          detail: 'Kết quả cả năm',
+          metadata: { gpaScale: '4' },
+          evidenceFiles: [{ id: 'gpa-file', name: 'Bảng điểm.pdf', status: 'needs_verification' }],
+        }],
+      }],
+    }, {
+      id: 'volunteer',
+      requirements: [{
+        id: 'volunteer-activities',
+        declarations: [{
+          id: 'old-declaration',
+          evidenceFiles: [{ id: 'legacy-file', fileName: 'Giấy xác nhận.pdf' }],
+        }, {
+          id: 'removed-file-declaration',
+          evidenceFiles: [],
+        }],
+      }],
+    }]);
+  });
+
+  it('keeps full individual data on other views and requires authentication for the compact queue', async () => {
+    const anonymous = await fetch(`${baseUrl}${base}?view=city-queue`, {
+      headers: { 'x-enforce-production-auth': '1' },
+    });
+    assert.equal(anonymous.status, 401);
+
+    for (const response of [
+      await call(base),
+      await call(`${base}?view=city-queue`, 'GET', undefined, {
+        sub: 'preview-city-manager',
+        activeRole: 'CITY_MANAGER',
+      }),
+    ]) {
+      assert.equal(response.status, 200);
+      const { data } = await response.json();
+      const forwarded = data.find((record: { applicationId: string }) => record.applicationId === forwardedId);
+      assert.equal(forwarded.cityQueueCriteria, undefined);
+      assert.equal(forwarded.workspaceState.applicationId, forwardedId);
+      assert.equal(forwarded.schoolReviewSummary.decisionDocumentMetadata.fileUrl, documentUrl);
+      assert.equal(forwarded.studentApplication.criteria[0].id, 'academic');
+    }
+
+    const detail = await call(`${base}/${forwardedId}`);
+    assert.equal(detail.status, 200);
+    const { data: record } = await detail.json();
+    assert.equal(record.schoolReviewSummary.decisionDocumentMetadata.fileUrl, documentUrl);
+    assert.equal(record.studentApplication.criteria[0].groups[0].requirements[0].declarations[0].evidenceFiles[0].url, documentUrl);
+    const workspace = await call(`${base}/${forwardedId}/review-workspace`);
+    assert.equal(workspace.status, 200);
+    const { data } = await workspace.json();
+    assert.equal(data.workspaceState.applicationId, forwardedId);
+    assert.equal(data.record.schoolReviewSummary.decisionDocumentMetadata.fileUrl, documentUrl);
+    assert.equal(data.studentApplication.criteria[0].id, 'academic');
   });
 
   it('opens submitted records and prevents direct draft lookup through every individual read route', async () => {

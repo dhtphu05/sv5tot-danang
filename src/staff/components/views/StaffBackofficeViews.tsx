@@ -80,12 +80,7 @@ import {
   StaffApplicationQueueRouteView,
 } from '../../../widgets/staff-backoffice/StaffQueueAndUtilityViews';
 import { isBackendMode } from '../../../shared/config/executionMode';
-import { isIndividualAtCityForReview } from '../../individualCityEligibility';
-import {
-  subscribeCopilotOcrUpdates,
-  triggerEvidenceOcr,
-  getExactEvidenceOcrResult,
-} from '../../../shared/api/copilotApi';
+import { subscribeCopilotOcrUpdates } from '../../../shared/api/copilotApi';
 
 export interface StaffBackofficeViewsProps {
   currentUser: StaffUser;
@@ -355,54 +350,6 @@ export const StaffBackofficeViews: React.FC<StaffBackofficeViewsProps> = ({
       setOcrTick((t) => t + 1);
     });
   }, []);
-
-  React.useEffect(() => {
-    if (!isBackendMode()) return;
-    let cancelled = false;
-    const tasks: Promise<any>[] = [];
-    for (const app of applications) {
-      if (currentUser.primaryRole === 'CITY_OFFICER' && !isIndividualAtCityForReview(app)) continue;
-      const studentApp = (app as any).studentApplication;
-      if (!studentApp?.criteria) continue;
-      for (const crit of studentApp.criteria) {
-        const reqs =
-          Array.isArray(crit.groups) && crit.groups.length > 0
-            ? crit.groups.flatMap((g: any) => g.requirements || [])
-            : crit.requirements || [];
-        for (const req of reqs) {
-          for (const decl of req.declarations || []) {
-            for (const ev of decl.evidenceFiles || []) {
-              const cached = getExactEvidenceOcrResult(ev.id);
-              if (cached && cached.aiSource === 'openai') continue;
-              tasks.push(
-                triggerEvidenceOcr(
-                  {
-                    evidenceId: ev.id,
-                    fileName: ev.name,
-                    mimeType: ev.fileType,
-                    fileUrl: ev.url,
-                    studentFullName: app.student?.fullName,
-                    studentCode: app.student?.studentCode,
-                    schoolName: app.institution?.officialName,
-                    criterionId: crit.id,
-                    requirementTitle: req.title,
-                    declaredValue: decl.value,
-                  },
-                  false
-                )
-              );
-            }
-          }
-        }
-      }
-    }
-    if (tasks.length > 0 && !cancelled) {
-      void Promise.allSettled(tasks);
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [applications, currentUser.primaryRole]);
 
   const isOfficer = currentUser.primaryRole === 'CITY_OFFICER';
   const isManager = currentUser.primaryRole === 'CITY_MANAGER';

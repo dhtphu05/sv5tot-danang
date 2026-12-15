@@ -117,8 +117,9 @@ export function deriveRowAiPreliminarySummary(
     { id: 'integration', name: 'Hội nhập tốt' },
   ];
 
-  const studentAppPayload =
-    (app as any).studentApplication || ((app as any).criteria ? app : null);
+  const studentAppPayload = app.cityQueueCriteria
+    ? { criteria: app.cityQueueCriteria }
+    : (app as any).studentApplication || ((app as any).criteria ? app : null);
 
   const chips: RowAiCriterionChip[] = baseOrder.map(({ id, name }) => {
     const found = app.criteriaReview?.find((c) => c.criterionId === id);

@@ -21,6 +21,8 @@ import { composeVirtualAiReviewReport } from '../features/ai-review-copilot/repo
 import { deriveRowAiPreliminarySummary } from '../widgets/staff-backoffice/staffTableColumns';
 import { evaluateCriterionAssessment } from '../staff/reviewSelectors';
 import { getScopeKey } from '../staff/reviewSelectors';
+import { projectIndividualCityQueueRow } from '../../backend/src/modules/domainPortal/domainPortal.individual.cityQueue';
+import type { StaffApplicationRecord } from '../staff/types';
 
 describe('5TOT ĐHĐN — AI-UX4 Preliminary Review Intelligence Suite', () => {
   // Test 1: PRELIMINARY_VERDICT_META linguistic and visual compliance
@@ -754,6 +756,12 @@ describe('5TOT ĐHĐN — AI-UX4 Preliminary Review Intelligence Suite', () => {
     assert.ok(tableSummary.passedCount < 5);
     assert.match(tableSummary.badgeLabel, /AI: Cần kiểm tra \(\d\/5 Đạt\)/);
     assert.equal(tableSummary.criteriaChips[0].aiStatus, 'needs_check'); // ĐĐ must be needs_check
+
+    const compactRow = projectIndividualCityQueueRow(staffRecord, appWithoutSub);
+    assert.deepEqual(
+      deriveRowAiPreliminarySummary(compactRow as unknown as StaffApplicationRecord),
+      tableSummary,
+    );
   });
 
   // Test 26: Incomplete AT_LEAST_N group prevents automatic criterion completion

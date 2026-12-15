@@ -65,6 +65,8 @@ import {
 } from '../../demo/prototypeDemoMode';
 import { StudentApplicationData } from '../../demo/fixtures/studentApplication';
 import { getPathForStaffRoute } from '../../staff/permissions';
+import { Button } from '../../components/buttons/Button';
+import { isBackendMode } from '../../shared/config/executionMode';
 
 const HERO_STAFF_APP_ID = 'APP-2026-DN-102220123';
 
@@ -119,7 +121,7 @@ export interface StaffPortalPageProps {
   handleOpenPublicFromDemo: () => void;
   handleEnterStudentAppFromDemo: () => void;
   handleOpenStaffApplicationReview: (applicationId: string) => void;
-  handleReloadOfficerWorkspace?: (applicationId: string) => Promise<void>;
+  handleReloadOfficerWorkspace?: (applicationId: string, signal?: AbortSignal) => Promise<void>;
   handleMutateOfficerWorkspace: React.ComponentProps<
     typeof OfficerReviewWorkspace
   >['onMutateWorkspaceState'];
@@ -378,6 +380,37 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
   handleDeleteOperationalApplication,
 }) => {
   const isCityOfficer = staffUser.primaryRole === 'CITY_OFFICER';
+  const cityReviewId = isBackendMode() && isCityOfficer && handleReloadOfficerWorkspace &&
+    staffRouteId === 'application_review'
+    ? selectedStaffAppId
+    : '';
+  const [cityReviewLoad, setCityReviewLoad] = React.useState<{
+    applicationId: string;
+    status: 'loading' | 'ready' | 'error';
+  } | null>(null);
+  const [cityReviewRetry, setCityReviewRetry] = React.useState(0);
+
+  React.useEffect(() => {
+    if (!cityReviewId || !handleReloadOfficerWorkspace) {
+      setCityReviewLoad(null);
+      return;
+    }
+    const controller = new AbortController();
+    setCityReviewLoad({ applicationId: cityReviewId, status: 'loading' });
+    void handleReloadOfficerWorkspace(cityReviewId, controller.signal).then(
+      () => {
+        if (!controller.signal.aborted) setCityReviewLoad({ applicationId: cityReviewId, status: 'ready' });
+      },
+      () => {
+        if (!controller.signal.aborted) setCityReviewLoad({ applicationId: cityReviewId, status: 'error' });
+      },
+    );
+    return () => controller.abort();
+  }, [cityReviewId, cityReviewRetry, handleReloadOfficerWorkspace, staffUser.id]);
+
+  const cityReviewLoadStatus = cityReviewLoad?.applicationId === cityReviewId
+    ? cityReviewLoad.status
+    : 'loading';
   const isCityScopedRole =
     isCityOfficer ||
     staffUser.primaryRole === 'CITY_MANAGER' ||
@@ -529,6 +562,19 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
               updateBrowserUrl('/staff/results');
             }}
           />
+        ) : cityReviewId && cityReviewLoadStatus !== 'ready' ? (
+          <div className="m-6 rounded-lg border border-slate-200 bg-white p-6">
+            {cityReviewLoadStatus === 'error' ? (
+              <>
+                <p role="alert">Chưa tải được hồ sơ. Vui lòng thử lại.</p>
+                <Button className="mt-3" onClick={() => setCityReviewRetry((value) => value + 1)}>
+                  Thử lại
+                </Button>
+              </>
+            ) : (
+              <p role="status">Đang tải hồ sơ…</p>
+            )}
+          </div>
         ) : staffRouteId === 'application_review' ? (
           <OfficerReviewWorkspace
             key={`${selectedStaffAppId}-${activeOfficerScenarioId}-${scenarioResetKey}`}

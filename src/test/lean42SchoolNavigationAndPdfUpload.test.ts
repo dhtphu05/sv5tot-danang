@@ -463,6 +463,13 @@ describe('LEAN-4.2: School Navigation & Workflow Deduplication (28 Tests)', () =
     assert.equal(parseStaffUrlPath('/staff/school/applications').routeId, 'school_applications');
   });
 
+  it('opens a specific staff dossier from both the current and the earlier detail URL', () => {
+    const applicationId = 'APP-CITY-001';
+    const expected = { routeId: 'application_review', applicationId };
+    assert.deepEqual(parseStaffUrlPath(getPathForStaffRoute('application_review', applicationId)), expected);
+    assert.deepEqual(parseStaffUrlPath(`/staff/applications/${applicationId}`), expected);
+  });
+
   it('4. Sidebar destination 3: "Danh sách đề nghị" (school_awaiting_forward, path /staff/school/awaiting-forward)', () => {
     assert.equal(getPathForStaffRoute('school_awaiting_forward'), '/staff/school/awaiting-forward');
     assert.equal(parseStaffUrlPath('/staff/school/awaiting-forward').routeId, 'school_awaiting_forward');

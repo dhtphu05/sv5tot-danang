@@ -12,6 +12,7 @@ import {
   StaffRouteId,
   StaffUser,
 } from '../../staff/types';
+import { getPathForStaffRoute, parseStaffUrlPath } from '../../staff/permissions';
 import {
   CITY_REVIEW_OFFICERS,
   INITIAL_STAFF_APPLICATIONS,
@@ -325,12 +326,8 @@ export function useStaffWorkflowCoordination({
     );
   const [selectedStaffAppId, setSelectedStaffAppId] = useState<string>(() => {
     if (typeof window !== 'undefined') {
-      const m = window.location.pathname.match(
-        /\/staff\/(?:school\/)?applications\/([^/?#]+)/
-      );
-      if (m && m[1]) {
-        return decodeURIComponent(m[1]);
-      }
+      const { applicationId } = parseStaffUrlPath(window.location.pathname);
+      if (applicationId) return applicationId;
     }
     return isBackendMode() ? '' : HERO_STAFF_APP_ID;
   });
@@ -465,11 +462,13 @@ export function useStaffWorkflowCoordination({
 
   useEffect(() => {
     if (!isBackendMode() || !isActive) return;
+    const cityOfficer = staffUser.primaryRole === 'CITY_OFFICER';
+    if (cityOfficer && staffRouteId === 'application_review') return;
     let cancelled = false;
     const services = resolveDomainServices();
 
     services.individual
-      .listApplications()
+      .listApplications(cityOfficer ? 'city-queue' : undefined)
       .then(async (rawRecords) => {
         if (cancelled || !Array.isArray(rawRecords)) return;
         const records = rawRecords.map((rec) => ({
@@ -478,6 +477,8 @@ export function useStaffWorkflowCoordination({
         }));
         setStaffApplications(records);
         savePersistedStaffApplications(records);
+
+        if (cityOfficer) return;
 
         const backendWorkspaces: Record<string, ApplicationReviewWorkspaceState> =
           {};
@@ -865,8 +866,8 @@ export function useStaffWorkflowCoordination({
     }
   }, [updateBrowserUrl, setViewMode, setIsDemoActive]);
 
-  const handleReloadOfficerWorkspace = useCallback(async (applicationId: string) => {
-    const actorId = getApiActorContext()?.userId;
+  const handleReloadOfficerWorkspace = useCallback(async (applicationId: string, signal?: AbortSignal) => {
+    const actor = getApiActorContext();
     const { data } = await apiRequest<{
       data: {
         record: StaffApplicationRecord | null;
@@ -874,23 +875,26 @@ export function useStaffWorkflowCoordination({
         studentApplication: StudentApplicationData | null;
       };
     }>(`/api/v2/portal/individual/applications/${encodeURIComponent(applicationId)}/review-workspace`);
-    if (getApiActorContext()?.userId !== actorId) {
+    if (signal?.aborted) return;
+    if (getApiActorContext()?.userId !== actor?.userId) {
       throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng mở lại hồ sơ.');
     }
-    if (!data?.record || !data.studentApplication) {
+    if (data?.record?.applicationId !== applicationId || !data.studentApplication) {
       throw new Error('Không thể tải phiên bản hồ sơ SV5T hiện tại.');
     }
     const record = { ...data.record, criteriaReview: normalizeCriteriaReviewArray(data.record.criteriaReview) };
     const studentApplication = data.studentApplication;
-    const workspace = data.workspace
+    const workspace: ApplicationReviewWorkspaceState = data.workspace
       ? sanitizeBackendWorkspace(applicationId, data.workspace, record.currentReviewStage)
       : {
           ...buildFallbackBundleForStaffRecord(record).workspaceState,
-          reviewStage: 'SCHOOL' as const,
+          reviewStage: isIndividualAtCityForReview(record) ? 'CITY' : 'SCHOOL',
           reviewUnitId: record.schoolReviewUnitId,
         };
     setStaffApplications((prev) => {
-      const next = prev.map((item) => item.applicationId === applicationId ? record : item);
+      const next = prev.some((item) => item.applicationId === applicationId)
+        ? prev.map((item) => item.applicationId === applicationId ? record : item)
+        : [...prev, record];
       savePersistedStaffApplications(next);
       return next;
     });
@@ -904,15 +908,41 @@ export function useStaffWorkflowCoordination({
       savePersistedOfficerWorkspaces(next);
       return next;
     });
+
+    if (actor?.role === 'CITY_OFFICER') {
+      void resolveDomainServices().individual.getStudentApplication(applicationId).then((studentView) => {
+        if (signal?.aborted || getApiActorContext()?.userId !== actor.userId ||
+            studentView?.applicationId !== applicationId) return;
+        setOfficerStudentAppMap((prev) => {
+          const current = prev[applicationId];
+          if (!current || current.reviewStage !== studentView.reviewStage ||
+              current.submittedRevision !== studentView.submittedRevision ||
+              current.updatedAt !== studentView.updatedAt) return prev;
+          const next = {
+            ...prev,
+            [applicationId]: {
+              ...current,
+              student: studentView.student,
+              applicantProfileSnapshot: studentView.applicantProfileSnapshot,
+              trainingInstitutionName: studentView.trainingInstitutionName,
+              supplementRequests: studentView.supplementRequests,
+            },
+          };
+          savePersistedOfficerStudentApps(next);
+          return next;
+        });
+      }).catch(() => {});
+    }
   }, []);
 
   const handleOpenStaffApplicationReview = useCallback(
     (applicationId: string) => {
       setSelectedStaffAppId(applicationId);
+      const cityOfficer = isBackendMode() && staffUser.primaryRole === 'CITY_OFFICER';
       const record = staffApplications.find(
         (a) => a.applicationId === applicationId
       );
-      if (record) {
+      if (record && !cityOfficer) {
         const existingWs = officerWorkspaceMap[applicationId];
         if (!existingWs) {
           const fallback = buildFallbackBundleForStaffRecord(record);
@@ -972,7 +1002,7 @@ export function useStaffWorkflowCoordination({
       }
       if (isBackendMode() && staffUser.primaryRole === 'SCHOOL_OFFICER') {
         void handleReloadOfficerWorkspace(applicationId).catch(() => {});
-      } else if (isBackendMode()) {
+      } else if (isBackendMode() && !cityOfficer) {
         resolveDomainServices()
           .individual.getStudentApplication(applicationId)
           .then((studentApp) => {
@@ -990,7 +1020,7 @@ export function useStaffWorkflowCoordination({
           .catch(() => {});
       }
       setStaffRouteId('application_review');
-      updateBrowserUrl(`/staff/applications/${applicationId}`);
+      updateBrowserUrl(getPathForStaffRoute('application_review', applicationId));
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'instant' });
       }

@@ -1,7 +1,7 @@
 {
   "baselineName": "5TOT_DANANG_GOLDEN_FRONTEND_S487A_R3",
   "version": "2.0.0",
-  "createdAt": "2026-12-14T10:24:59.942Z",
+  "createdAt": "2026-12-15T19:40:15.121Z",
   "totalProtectedFiles": 582,
   "files": [
     {
@@ -1361,13 +1361,13 @@
     },
     {
       "path": "src/entities/services/backendAdapter.ts",
-      "sizeBytes": 28612,
-      "sha256": "aedffabf71c9f95571e9fc970444023fdf9cba8aae25a54d989dc1c2d173d58d"
+      "sizeBytes": 28719,
+      "sha256": "ba58f758f0e484f61cd24b0e7f06253150f7156fc5a41e6e2534b72b97198ea6"
     },
     {
       "path": "src/entities/services/contracts.ts",
-      "sizeBytes": 14100,
-      "sha256": "fa40d2ec4eae6d060ea0803fdeb34a2391c56cd6d50b36e7346aa52279e4c232"
+      "sizeBytes": 14119,
+      "sha256": "9a919731e21bb1f32fb23fc339ca3fb1f191ef204b64f66929699154d282ad2c"
     },
     {
       "path": "src/entities/services/demoAdapter.ts",
@@ -1591,8 +1591,8 @@
     },
     {
       "path": "src/features/staff-workflow/useStaffWorkflowCoordination.ts",
-      "sizeBytes": 63281,
-      "sha256": "d242205b475f75459c95216a526174c432235e6fb85e60f7eb242d69f554385f"
+      "sizeBytes": 65023,
+      "sha256": "e804dabf44d54104cca0e34c7bf4c1c05260514b56e8b0ff25c1ae9f885a6e8d"
     },
     {
       "path": "src/features/student-application/studentRevisionEvidenceUpload.ts",
@@ -1676,8 +1676,8 @@
     },
     {
       "path": "src/pages/staff-portal/StaffPortalPage.tsx",
-      "sizeBytes": 26862,
-      "sha256": "42cdc42df92af3d7bc41ce14057cead3e28f2cc49c53005672f14dfce8181a0c"
+      "sizeBytes": 28829,
+      "sha256": "a069572362dc3607c5019cc08a18ebcabdb64ff65589310996851830855f412a"
     },
     {
       "path": "src/pages/student-portal/StudentPortalPage.tsx",
@@ -2311,8 +2311,8 @@
     },
     {
       "path": "src/staff/components/views/StaffBackofficeViews.tsx",
-      "sizeBytes": 25011,
-      "sha256": "a58a3ee8714b85136e4bc8e9fce8566b195e82b19a8367a8160f6d3685729644"
+      "sizeBytes": 23123,
+      "sha256": "25a108f5611487c585354dbc54f85811d009337e8434759326c00587d9974397"
     },
     {
       "path": "src/staff/criteriaProgress.ts",
@@ -2441,8 +2441,8 @@
     },
     {
       "path": "src/staff/permissions.ts",
-      "sizeBytes": 11210,
-      "sha256": "75650b9035d4f646b309ecae0dfe5d5002c1d4ddd355331a1f2a9e2236db4a2a"
+      "sizeBytes": 11215,
+      "sha256": "dc8e76890dcc3d86aa389ce1d2e93896f3288ccab9380335e5bf128f36ae8b98"
     },
     {
       "path": "src/staff/programCityEligibility.ts",
@@ -2481,8 +2481,8 @@
     },
     {
       "path": "src/staff/types.ts",
-      "sizeBytes": 10592,
-      "sha256": "de3db34ed7573381943ddbdeb8f0a93bc44e135d1603c1b30b8d44f47a39435e"
+      "sizeBytes": 11172,
+      "sha256": "cd1d00071cd6dbc155b9e8aa8f5df6b6bb736ea9a0e5c5f4ae5fc0f7aaa91934"
     },
     {
       "path": "src/test/adminSeasonSchedule.test.ts",
@@ -2501,8 +2501,8 @@
     },
     {
       "path": "src/test/aiReviewCopilotUx4.test.ts",
-      "sizeBytes": 31792,
-      "sha256": "1f5d5f8f24b3c07cbb15990656c2b67b873d18cf43d340ad222edd597f06ee87"
+      "sizeBytes": 32194,
+      "sha256": "62426875dcfb1622e52cc1bb1ed7b8a805bdd73f22efdc305d6ca7c22820ca04"
     },
     {
       "path": "src/test/cityApplicationCountsTable.test.ts",
@@ -2566,8 +2566,8 @@
     },
     {
       "path": "src/test/lean42SchoolNavigationAndPdfUpload.test.ts",
-      "sizeBytes": 24473,
-      "sha256": "7b044e14d318e983177c45d764c1004093bbecc8085a3ee27d38e874d7b73a11"
+      "sizeBytes": 24890,
+      "sha256": "14f9e9fee1a532fe50e0500389479afd86808ed4427f3fb9006b933cd045f61c"
     },
     {
       "path": "src/test/lean4SchoolForwarding.test.ts",
@@ -2866,8 +2866,8 @@
     },
     {
       "path": "src/widgets/staff-backoffice/staffTableColumns.tsx",
-      "sizeBytes": 27357,
-      "sha256": "8deec064b54a47c5a40b2a388cd1d69b5d46e39d62def68f275407fe12aaa757"
+      "sizeBytes": 27423,
+      "sha256": "b6015691bb31518c7d9cb97c6fc9b4b4222d33c9e2b10c4f893cf7ccfe84f11f"
     },
     {
       "path": "src/widgets/staff-backoffice/useWaitingProgramApplications.ts",

@@ -174,9 +174,11 @@ export const backendServicesAdapter: DomainServicesBundle = {
   },
 
   individual: {
-    async listApplications() {
+    async listApplications(view) {
       const res = await apiRequest<{ success: boolean; data: StaffApplicationRecord[] }>(
-        '/api/v2/portal/individual/applications'
+        view === 'city-queue'
+          ? '/api/v2/portal/individual/applications?view=city-queue'
+          : '/api/v2/portal/individual/applications'
       );
       return res.data;
     },

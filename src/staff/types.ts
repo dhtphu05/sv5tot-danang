@@ -12,7 +12,13 @@
 
 import { CriterionDefinition } from '../tokens';
 import { SupplementRequest } from '../components/supplement/supplementTypes';
-import { StudentProfileDto } from '../entities/application/studentApplicationTypes';
+import {
+  ApplicationCriterion,
+  ApplicationDeclaration,
+  ApplicationEvidence,
+  ApplicationRequirement,
+  StudentProfileDto,
+} from '../entities/application/studentApplicationTypes';
 import {
   ReviewStage,
   SchoolReviewUnitId,
@@ -208,6 +214,21 @@ export interface StaffCommitteeSummary {
  */
 export interface StaffApplicationRecord {
   applicationId: string;
+  cityQueueCriteria?: Array<
+    Pick<ApplicationCriterion, 'id'> & {
+      requirements: Array<
+        Pick<ApplicationRequirement, 'id' | 'code'> & {
+          declarations: Array<
+            Pick<ApplicationDeclaration, 'id' | 'value' | 'detail' | 'metadata'> & {
+              evidenceFiles?: Array<
+                Pick<ApplicationEvidence, 'id' | 'status'> & { name?: string; fileName?: string }
+              >;
+            }
+          >;
+        }
+      >;
+    }
+  >;
   submittedRevision?: number;
   unitAmendmentNeedsRecheck?: string[];
   lastUnitAmendment?: unknown;
