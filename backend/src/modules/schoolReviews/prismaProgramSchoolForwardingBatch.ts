@@ -71,6 +71,8 @@ interface Dossier {
   source: DossierSource;
 }
 
+const PROGRAM_FORWARDING_TRANSACTION_TIMEOUT_MS = 20_000;
+
 const PORTAL_COLLECTION: Record<ProgramForwardingTrack, string> = {
   COLLECTIVE: 'collective_application',
   WHITE_BIRD: 'white_bird_application',
@@ -198,10 +200,16 @@ export class ProgramSchoolForwardingBatches {
           });
         }
         return tx.schoolForwardingBatch.findUniqueOrThrow({ where, include: includeUnit });
-      });
+      }, content ? { timeout: PROGRAM_FORWARDING_TRANSACTION_TIMEOUT_MS } : undefined);
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) {
-        throw batchConflict();
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (['P2002', 'P2034'].includes(error.code)) throw batchConflict();
+        if (content && error.code === 'P2028') {
+          throw ApiError.serviceUnavailable(
+            'Máy chủ xử lý quá thời gian khi lưu công văn PDF. Vui lòng thử tải lại tệp.',
+            'FORWARDING_DOCUMENT_UPLOAD_TIMEOUT'
+          );
+        }
       }
       throw error;
     }
@@ -373,7 +381,7 @@ export class ProgramSchoolForwardingBatches {
       });
       const batch = await tx.schoolForwardingBatch.findUniqueOrThrow({ where, include: includeUnit });
       return { batch, portalUpdates, duplicate: false };
-    }, { timeout: 20_000 });
+    }, { timeout: PROGRAM_FORWARDING_TRANSACTION_TIMEOUT_MS });
 
     this.refreshPortal(track, result.portalUpdates);
     return { batch: result.batch, duplicate: result.duplicate };

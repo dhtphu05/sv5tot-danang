@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { AuthenticatedActor } from '../../src/modules/authorization/authorization.types';
 import { PrismaCityWorkflowRepository } from '../../src/modules/cityWorkflow/prismaCityWorkflow.repository';
 import { PrismaCollectiveApplicationRepository } from '../../src/modules/collectiveApplications/prismaCollectiveApplication.repository';
@@ -129,11 +130,26 @@ test('program forwarding persists Portal, relational, PDF, and audit changes ato
     await assert.rejects(service.confirmBatchForwarding(actor, {
       ...collectiveDraft, expectedVersion: noPdf.version, idempotencyKey: suffix,
     }), { code: 'MISSING_DECISION_DOCUMENT' });
-    await service.saveBatchDraft(actor, awardDraft);
+    const savedAwardDraft = await service.saveBatchDraft(actor, awardDraft);
 
     const document = { fileName: 'cong-van.pdf', fileSize: pdf.length, fileBase64: pdf.toString('base64') };
     const collective = await service.attachDecisionDocument(actor, { ...collectiveDraft, ...document });
-    const award = await service.attachDecisionDocument(actor, { ...awardDraft, ...document });
+    let signalDraftLocked!: () => void;
+    const draftLocked = new Promise<void>((resolve) => { signalDraftLocked = resolve; });
+    const lock = db.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe('SELECT id FROM "SchoolForwardingBatch" WHERE id = $1 FOR UPDATE', savedAwardDraft.id);
+      signalDraftLocked();
+      await delay(5_750);
+    }, { timeout: 15_000 });
+
+    // Exercise an upload whose database write outlasts the default transaction timeout.
+    const [award] = await Promise.all([
+      draftLocked.then(() => service.attachDecisionDocument(actor, { ...awardDraft, ...document })),
+      lock,
+    ]);
+    assert.equal(award.id, savedAwardDraft.id);
+    assert.deepEqual(award.selectedApplicationIds, awardDraft.selectedApplicationIds);
+    assert.deepEqual((await service.readDecisionDocument(actor, award.id)).content, pdf);
     const request = { ...collectiveDraft, expectedVersion: collective.version, idempotencyKey: suffix };
     await assert.rejects(service.confirmBatchForwarding(actor, request), { code: 'PROGRAM_SUBMISSION_WINDOW_OPEN' });
     await db.awardSeason.update({
