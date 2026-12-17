@@ -135,9 +135,9 @@ function createStoreZipArchive(
  * - Sheet 2: "Thông tin xuất" (Report metadata, scope, filters, exporter, timestamp)
  */
 export function generateXlsxBinary(params: {
-  report: ReportDefinition;
-  columns: ReportColumnDefinition[];
-  rows: FormattedReportRow[];
+  report: Pick<ReportDefinition, 'label'> & Partial<ReportDefinition>;
+  columns: ReadonlyArray<{ key: string; label: string; excelWidth: number }>;
+  rows: readonly object[];
   scopeLabel: string;
   filterSummaryLabel: string;
   exporter: StaffUser;

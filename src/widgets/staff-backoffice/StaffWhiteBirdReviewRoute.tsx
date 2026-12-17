@@ -9,6 +9,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { toVietnamInputDateTime } from '@5tot/contracts';
 import {
   Search,
   ArrowRight,
@@ -25,10 +26,18 @@ import {
   Building2,
 } from 'lucide-react';
 import { StaffRouteId, StaffUser } from '../../staff/types';
+import { triggerBrowserDownload } from '../../staff/exportService';
 import { ProgramForwardingDocumentButton } from '../../staff/components/review/ProgramForwardingDocumentButton';
 import { getProgramError, openProgramDocument, resolveProgramEvidence } from '../../staff/components/school/programReviewApi';
 import { isWhiteBirdCityEligible, isWhiteBirdWaitingForSchoolTransfer, WAITING_FOR_SCHOOL_TRANSFER_LABEL } from '../../staff/programCityEligibility';
 import { loadWaitingWhiteBirdApplications, useWaitingProgramApplications } from './useWaitingProgramApplications';
+import {
+  filterWhiteBirdReviewList,
+  generateWhiteBirdReviewListXlsx,
+  getWhiteBirdReviewListStatus,
+  WHITE_BIRD_REVIEW_STATUS_LABELS,
+  type WhiteBirdReviewListStatus,
+} from './whiteBirdReviewList';
 import { ApplicationEvidence } from '../../demo/fixtures/studentApplication';
 import {
   getEvidenceBlobUrl,
@@ -56,6 +65,25 @@ import {
   recordWhiteBirdCommitteeDecision,
 } from '../../components/white-bird/whiteBirdStore';
 
+const DRAFT_STATUS_BADGE = 'bg-[#F1F5F9] text-[#475569] border-[#CBD5E1]';
+const STATUS_BADGE_CLASSES: Record<WhiteBirdReviewListStatus, string> = {
+  draft: DRAFT_STATUS_BADGE,
+  school_review: DRAFT_STATUS_BADGE,
+  waiting_for_transfer: 'bg-[#F1F5F9] text-[#475569] border-[#E2E8F0]',
+  submitted: 'bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]',
+  under_review: 'bg-[#EBF6FC] text-[#0D78AE] border-[#CBE4F5]',
+  supplement_requested: 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]',
+  supplement_returned: 'bg-[#E0E7FF] text-[#3730A3] border-[#C7D2FE]',
+  awaiting_committee: 'bg-[#F3E8FF] text-[#6B21A8] border-[#E9D5FF]',
+  recognized: 'bg-[#DCFCE7] text-[#15803D] border-[#BBF7D0]',
+  not_recognized: 'bg-[#FEE2E2] text-[#B91C1C] border-[#FECACA]',
+};
+
+function formatStatusBadge(app: WhiteBirdApplication) {
+  const status = getWhiteBirdReviewListStatus(app);
+  return { label: WHITE_BIRD_REVIEW_STATUS_LABELS[status], cls: STATUS_BADGE_CLASSES[status] };
+}
+
 export interface StaffWhiteBirdReviewRouteProps {
   currentUser: StaffUser;
   onSelectRoute: (routeId: StaffRouteId) => void;
@@ -72,7 +100,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   const [workspaceOpen, setWorkspaceOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | WhiteBirdCategory>('ALL');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | WhiteBirdReviewListStatus>('ALL');
 
   // Review form state
   const [supplementNoteInput, setSupplementNoteInput] = useState<string>('');
@@ -105,28 +133,10 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     return [...intake, ...waitingApps.filter((app) => !intakeIds.has(app.id))];
   }, [storeTick, waitingApps]);
 
-  const filteredApps = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return submittedApps.filter((app) => {
-      if (categoryFilter !== 'ALL' && app.category !== categoryFilter) return false;
-      const status = isWhiteBirdWaitingForSchoolTransfer(app) ? 'waiting_for_transfer' : app.status;
-      if (statusFilter !== 'ALL' && status !== statusFilter) return false;
-      if (q) {
-        const hay = [
-          app.id,
-          app.nominationTitle,
-          app.nomineeName,
-          app.studentId,
-          app.institutionName,
-          app.facultyName,
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [submittedApps, categoryFilter, statusFilter, searchQuery]);
+  const filteredApps = useMemo(
+    () => filterWhiteBirdReviewList(submittedApps, { searchQuery, category: categoryFilter, status: statusFilter }),
+    [submittedApps, categoryFilter, statusFilter, searchQuery],
+  );
 
   const activeApp: WhiteBirdApplication | null = useMemo(() => {
     if (submittedApps.length === 0) return null;
@@ -179,52 +189,22 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     await downloadEvidenceFile(file.id, file.name);
   };
 
-  const formatStatusBadge = (app: WhiteBirdApplication) => {
-    if (isWhiteBirdWaitingForSchoolTransfer(app)) {
-      return { label: WAITING_FOR_SCHOOL_TRANSFER_LABEL, cls: 'bg-[#F1F5F9] text-[#475569] border-[#E2E8F0]' };
-    }
-    switch (app.status) {
-      case 'submitted':
-        return {
-          label: 'Thành phố mới tiếp nhận',
-          cls: 'bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]',
-        };
-      case 'under_review':
-        return {
-          label: 'Đang thẩm định cấp Thành phố',
-          cls: 'bg-[#EBF6FC] text-[#0D78AE] border-[#CBE4F5]',
-        };
-      case 'supplement_requested':
-        return {
-          label: 'Đã yêu cầu SV bổ sung',
-          cls: 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]',
-        };
-      case 'supplement_returned':
-        return {
-          label: 'SV đã gửi bổ sung · Chờ xét lại',
-          cls: 'bg-[#E0E7FF] text-[#3730A3] border-[#C7D2FE]',
-        };
-      case 'awaiting_committee':
-        return {
-          label: 'Chờ Hội đồng Thành phố quyết định',
-          cls: 'bg-[#F3E8FF] text-[#6B21A8] border-[#E9D5FF]',
-        };
-      case 'recognized':
-        return {
-          label: 'Đạt Giải thưởng 9/1',
-          cls: 'bg-[#DCFCE7] text-[#15803D] border-[#BBF7D0]',
-        };
-      case 'not_recognized':
-        return {
-          label: 'Chưa đạt Giải thưởng',
-          cls: 'bg-[#FEE2E2] text-[#B91C1C] border-[#FECACA]',
-        };
-      default:
-        return {
-          label: 'Bản nháp',
-          cls: 'bg-[#F1F5F9] text-[#475569] border-[#CBD5E1]',
-        };
-    }
+  const handleExportExcel = () => {
+    if (currentUser.primaryRole !== 'CITY_OFFICER' || filteredApps.length === 0) return;
+    const exportedAt = new Date();
+    const bytes = generateWhiteBirdReviewListXlsx({
+      applications: filteredApps,
+      filters: { searchQuery, category: categoryFilter, status: statusFilter },
+      exporter: currentUser,
+      exportedAt,
+      schoolYear: activeSeasonLabel,
+    });
+    triggerBrowserDownload(
+      new Blob([bytes.buffer as ArrayBuffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+      `DanhSach_GiaiThuong_9_1_${toVietnamInputDateTime(exportedAt, 'date')}.xlsx`,
+    );
   };
 
   const handleSetRequirementJudgment = (
@@ -858,7 +838,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
 
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => setStatusFilter(e.target.value as 'ALL' | WhiteBirdReviewListStatus)}
             className="h-[36px] px-3 text-[12.5px] font-semibold text-[#172A3A] bg-[#F8FBFD] border border-[#DCE7EE] rounded-[8px]"
           >
             <option value="ALL">Tất cả trạng thái ({submittedApps.length})</option>
@@ -873,6 +853,18 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
             <option value="recognized">Đạt Giải thưởng 9/1</option>
             <option value="not_recognized">Chưa đạt Giải thưởng</option>
           </select>
+
+          {currentUser.primaryRole === 'CITY_OFFICER' && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={filteredApps.length === 0}
+              onClick={handleExportExcel}
+            >
+              <Download size={14} /> Xuất Excel (.xlsx)
+            </Button>
+          )}
         </div>
       </div>
 

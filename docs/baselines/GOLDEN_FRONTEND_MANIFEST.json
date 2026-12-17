@@ -1,8 +1,8 @@
 {
   "baselineName": "5TOT_DANANG_GOLDEN_FRONTEND_S487A_R3",
   "version": "2.0.0",
-  "createdAt": "2026-12-15T19:40:15.121Z",
-  "totalProtectedFiles": 582,
+  "createdAt": "2026-12-17T06:03:13.563Z",
+  "totalProtectedFiles": 586,
   "files": [
     {
       "path": "index.html",
@@ -2325,14 +2325,19 @@
       "sha256": "d0eb99149adfaa6acdea8adb489df2499805c2a3025b606820f0f053e9cc4863"
     },
     {
+      "path": "src/staff/export/collectiveListExport.ts",
+      "sizeBytes": 7724,
+      "sha256": "f16eb01e9f1192fdd76ec391ba198ee1c6abfbfe6ecacc507dd1764bd9053a13"
+    },
+    {
       "path": "src/staff/export/exportDataTransform.ts",
       "sizeBytes": 15417,
       "sha256": "4e84cfaddf834666f45a07f8a47ca1b0d3341af45a9ac0c3bd919a6793256b90"
     },
     {
       "path": "src/staff/export/exportGenerators.ts",
-      "sizeBytes": 17433,
-      "sha256": "be48ed4fd4050c4ea9f38b60f4a88fd601f3f9b07af7bb9fd080fb0d65674ead"
+      "sizeBytes": 17514,
+      "sha256": "686b87791134cf32cf473e4cf7a6017f899ebb92736721ab5cc4a27f7269484f"
     },
     {
       "path": "src/staff/export/exportTypes.ts",
@@ -2518,6 +2523,11 @@
       "path": "src/test/collectiveCommitteeIntegration.test.ts",
       "sizeBytes": 10575,
       "sha256": "aec7a25e2fc79f57ea54702fc73bf72f38da6f48f25ee1571e853e91deda481b"
+    },
+    {
+      "path": "src/test/collectiveListExcel.test.ts",
+      "sizeBytes": 3796,
+      "sha256": "94a4fad78d90a47e734180195e27e38a53315bda19a9cbba261d208280acbdbc"
     },
     {
       "path": "src/test/collectiveOfficerReview.test.ts",
@@ -2730,6 +2740,11 @@
       "sha256": "5ca6ab4c1f4f81e766b54d05a89fedfa1dbd885ada7eb1cd032ce4275ca6ecbc"
     },
     {
+      "path": "src/test/whiteBirdListExport.test.ts",
+      "sizeBytes": 3443,
+      "sha256": "f30cac04e33a205fb55c748753728d19a9df1bf5eb42176ff618878af3762500"
+    },
+    {
       "path": "src/test/whiteBirdSubmissionRegression.test.ts",
       "sizeBytes": 102503,
       "sha256": "6d89471c20b773bb5e559ec7a0e65b44bbf55c7ed64ef4d03e492ea652fba649"
@@ -2846,8 +2861,8 @@
     },
     {
       "path": "src/widgets/staff-backoffice/StaffCollectiveReviewRoute.tsx",
-      "sizeBytes": 10942,
-      "sha256": "97356b5e8bfaa9d50b9318805059580bf98257d0abb761288781670eea9465e2"
+      "sizeBytes": 11130,
+      "sha256": "cdac8a438a6f7c5f30343ad06a11f4c9f1ed8c44e7e65e5e0d6e70b9f29e6847"
     },
     {
       "path": "src/widgets/staff-backoffice/StaffOverviewAndWorkload.tsx",
@@ -2856,23 +2871,28 @@
     },
     {
       "path": "src/widgets/staff-backoffice/StaffQueueAndUtilityViews.tsx",
-      "sizeBytes": 34222,
-      "sha256": "bc89fc9c806fc229b390cc059a381c64eb93f2d9680b72fe27b89876dd9e44ae"
+      "sizeBytes": 35483,
+      "sha256": "0d91f5cc9f96df6fc9511994584119d282076e0511a03e257504748c045c306e"
     },
     {
       "path": "src/widgets/staff-backoffice/StaffWhiteBirdReviewRoute.tsx",
-      "sizeBytes": 46525,
-      "sha256": "35a0e4c2c9167f200c89f046d67b67cf58e69bc1431d8ae9429fda591dcdf5ef"
+      "sizeBytes": 46720,
+      "sha256": "888434f024f9cd315549ccc2a4de3927dfef5a07e779068d56164c4433a672d8"
     },
     {
       "path": "src/widgets/staff-backoffice/staffTableColumns.tsx",
-      "sizeBytes": 27423,
-      "sha256": "b6015691bb31518c7d9cb97c6fc9b4b4222d33c9e2b10c4f893cf7ccfe84f11f"
+      "sizeBytes": 26631,
+      "sha256": "186624cb32bab4acd9e0a2f365131b27e90924eeb2dbc31410313bdc3277e2f9"
     },
     {
       "path": "src/widgets/staff-backoffice/useWaitingProgramApplications.ts",
       "sizeBytes": 3215,
       "sha256": "9c83a1a15a355d9c3c1469110e7d44a6fc14f8237bc6b7666c1cf982035e1032"
+    },
+    {
+      "path": "src/widgets/staff-backoffice/whiteBirdReviewList.ts",
+      "sizeBytes": 5974,
+      "sha256": "33ff1fdc525c3b8940096976130b7f164c36e85dff228fed42fd1659baff7198"
     },
     {
       "path": "src/widgets/student-application/StudentApplicationBodySection.tsx",

@@ -30,7 +30,7 @@ import {
 } from '../../staff/components/shared/SharedOperationalTable';
 import { CollectiveApplication } from '../../staff/collectiveTypes';
 import { getAllCollectiveApplications } from '../../staff/collectiveStore';
-import { isCollectiveCityEligible, isCollectiveWaitingForSchoolTransfer } from '../../staff/programCityEligibility';
+import { isCollectiveCityEligible, WAITING_FOR_SCHOOL_TRANSFER_LABEL } from '../../staff/programCityEligibility';
 import {
   loadWaitingCollectiveApplications,
   mergeCollectiveCityRows,
@@ -56,6 +56,12 @@ import {
 import { getStaffApplicationStatusMeta, resolveUserFacingStatus } from '../../staff/statusMap';
 import { isIndividualAtCityForReview } from '../../staff/individualCityEligibility';
 import { getApplicationCriteriaSummary } from '../../staff/schoolSelectors';
+import {
+  COLLECTIVE_LIST_STATUS_OPTIONS,
+  collectiveListStatusLabel,
+  downloadCollectiveListExcel,
+  filterCollectiveList,
+} from '../../staff/export/collectiveListExport';
 
 export interface StaffNotificationsRouteViewProps {
   currentUser: StaffUser;
@@ -268,16 +274,26 @@ export const StaffApplicationQueueRouteView: React.FC<
     useState<DecisionDocumentMetadata | null>(null);
   const [criteriaMetFilter, setCriteriaMetFilter] =
     useState<CriteriaMetFilterKey>('all');
+  const [collectiveStatusFilter, setCollectiveStatusFilter] = useState('all');
   const [isExporting, setIsExporting] = useState(false);
+  const showCollectiveList = applicationTypeFilter === 'collective';
+  const canExportActiveList = !showCollectiveList || currentUser.primaryRole === 'CITY_OFFICER';
   const waitingCollectives = useWaitingProgramApplications(
     currentUser,
     loadWaitingCollectiveApplications,
-    activeRouteId === 'applications' && applicationTypeFilter === 'collective'
+    activeRouteId === 'applications' && showCollectiveList
   );
   const collectiveApplications = mergeCollectiveCityRows(
     getAllCollectiveApplications().filter(isCollectiveCityEligible),
     waitingCollectives
   );
+  const effectiveCollectiveStatusFilter = collectiveStatusFilter === 'waiting_school_transfer' &&
+    (!isOfficer || activeRouteId !== 'applications') ? 'all' : collectiveStatusFilter;
+  const filteredCollectiveApplications = filterCollectiveList(collectiveApplications, {
+    searchQuery,
+    statusFilter: effectiveCollectiveStatusFilter,
+    institutionFilter,
+  });
 
   const baseRouteApplications = (() => {
     if (activeRouteId === 'attention') {
@@ -349,16 +365,27 @@ export const StaffApplicationQueueRouteView: React.FC<
     }
     return true;
   });
-  const exportableApplications = isOfficer
-    ? filteredApplications.filter(isIndividualAtCityForReview)
-    : filteredApplications;
-
   const handleExportExcel = () => {
+    if (!canExportActiveList) return;
     setIsExporting(true);
     try {
-      const rows: FormattedReportRow[] = exportableApplications.map((app) => {
+      if (showCollectiveList) {
+        const institutionLabel = institutions.find((item) => item.id === institutionFilter)?.name;
+        downloadCollectiveListExcel(
+          filteredCollectiveApplications,
+          currentUser,
+          [collectiveListStatusLabel(effectiveCollectiveStatusFilter), institutionLabel, searchQuery.trim()]
+            .filter(Boolean).join(' · '),
+          activeSeasonLabel || CURRENT_STAFF_SEASON.schoolYear
+        );
+        return;
+      }
+
+      const rows: FormattedReportRow[] = filteredApplications.map((app) => {
         const progress = deriveApplicationCriteriaReviewProgress(app);
-        const statusMeta = getStaffApplicationStatusMeta(app.workflowStatus);
+        const statusLabel = isOfficer
+          ? (isIndividualAtCityForReview(app) ? resolveUserFacingStatus(app, 'CITY_OFFICER').label : WAITING_FOR_SCHOOL_TRANSFER_LABEL)
+          : getStaffApplicationStatusMeta(app.workflowStatus).label;
         const isRec =
           app.schoolPreliminaryStatus === 'recommended_forwarding' ||
           app.schoolPreliminaryStatus === 'forwarded_to_city' ||
@@ -373,7 +400,7 @@ export const StaffApplicationQueueRouteView: React.FC<
           institutionName: app.institution.officialName,
           schoolYear: app.schoolYear || '2025–2026',
           submittedAt: app.submittedAt,
-          workflowStatusLabel: statusMeta.label,
+          workflowStatusLabel: statusLabel,
           officerName: app.assignment?.officerName || 'Tổ thẩm định Thành phố',
           assignedAt: app.assignment?.assignedAt || '—',
           reviewProgressLabel: progress.compactProgressLabel,
@@ -403,6 +430,7 @@ export const StaffApplicationQueueRouteView: React.FC<
         REPORT_COLUMNS_CATALOG.submittedAt,
       ];
 
+      const now = new Date();
       const xlsxBytes = generateXlsxBinary({
         report: {
           id: 'ALL_SUBMITTED_APPLICATIONS',
@@ -412,9 +440,15 @@ export const StaffApplicationQueueRouteView: React.FC<
         columns: reportCols,
         rows,
         scopeLabel: `Danh sách hồ sơ (${rows.length} hồ sơ)`,
-        filterSummaryLabel: `Trạng thái: ${statusFilter} | Đơn vị: ${institutionFilter} | Tiêu chí: ${criteriaMetFilter}`,
+        filterSummaryLabel: [
+          `Trạng thái ${statusFilter}`,
+          `Đơn vị ${institutions.find((item) => item.id === institutionFilter)?.name || institutionFilter}`,
+          `Tiêu chí ${criteriaMetFilter}`,
+          searchQuery.trim(),
+        ].filter(Boolean).join(' · '),
         exporter: currentUser,
-        exportedAt: new Date().toLocaleString('vi-VN'),
+        exportedAt: now.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }),
+        schoolYear: activeSeasonLabel || CURRENT_STAFF_SEASON.schoolYear,
       });
 
       const blob = new Blob([xlsxBytes.buffer as ArrayBuffer], {
@@ -422,7 +456,7 @@ export const StaffApplicationQueueRouteView: React.FC<
       });
       triggerBrowserDownload(
         blob,
-        `DanhSach_SV5T_DaNang_${new Date().toISOString().slice(0, 10)}.xlsx`
+        `DanhSach_SV5T_DaNang_${now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' })}.xlsx`
       );
     } finally {
       setIsExporting(false);
@@ -587,8 +621,10 @@ export const StaffApplicationQueueRouteView: React.FC<
 
         <div className="flex flex-wrap items-center gap-2">
           <select
-            value={statusFilter}
-            onChange={(e) => onSetStatusFilter(e.target.value)}
+            value={showCollectiveList ? effectiveCollectiveStatusFilter : statusFilter}
+            onChange={(e) => showCollectiveList
+              ? setCollectiveStatusFilter(e.target.value)
+              : onSetStatusFilter(e.target.value)}
             aria-label="Lọc theo trạng thái xét"
             className="h-[36px] px-3 text-[12.5px] font-semibold text-[#172A3A] bg-[#F8FBFD] border border-[#DCE7EE] rounded-[8px] outline-none cursor-pointer"
           >
@@ -600,15 +636,19 @@ export const StaffApplicationQueueRouteView: React.FC<
             {isOfficer && activeRouteId === 'applications' && (
               <option value="waiting_school_transfer">Chờ Trường chuyển giao</option>
             )}
-            <option value="active_queue">Đang cần xử lý (Chưa hoàn tất)</option>
-            <option value="assigned_not_started">
-              Chờ thẩm định · Chưa bắt đầu
-            </option>
-            <option value="under_review">Đang xét</option>
-            <option value="supplement_requested">Cần bổ sung (Chờ SV)</option>
-            <option value="supplement_returned">Đã nhận bổ sung</option>
-            <option value="needs_recheck">Cần xem lại / Cần xem xét thêm</option>
-            <option value="review_completed">Đã hoàn tất xét</option>
+            {showCollectiveList ? COLLECTIVE_LIST_STATUS_OPTIONS.map((status) => (
+              <option key={status} value={status}>{collectiveListStatusLabel(status)}</option>
+            )) : (
+              <>
+                <option value="active_queue">Đang cần xử lý (Chưa hoàn tất)</option>
+                <option value="assigned_not_started">Chờ thẩm định · Chưa bắt đầu</option>
+                <option value="under_review">Đang xét</option>
+                <option value="supplement_requested">Cần bổ sung (Chờ SV)</option>
+                <option value="supplement_returned">Đã nhận bổ sung</option>
+                <option value="needs_recheck">Cần xem lại / Cần xem xét thêm</option>
+                <option value="review_completed">Đã hoàn tất xét</option>
+              </>
+            )}
           </select>
 
           <select
@@ -645,46 +685,29 @@ export const StaffApplicationQueueRouteView: React.FC<
             </select>
           )}
 
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleExportExcel}
-            disabled={isExporting || exportableApplications.length === 0}
-            iconLeading={<Download size={13} />}
-            className="h-[36px] text-[12.5px] font-bold"
-          >
-            {isExporting ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
-          </Button>
+          {canExportActiveList && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleExportExcel}
+              disabled={isExporting || (showCollectiveList
+                ? filteredCollectiveApplications.length === 0
+                : filteredApplications.length === 0)}
+              iconLeading={<Download size={13} />}
+              className="h-[36px] text-[12.5px] font-bold"
+            >
+              {isExporting ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
+            </Button>
+          )}
         </div>
       </div>
 
-      {applicationTypeFilter === 'collective' ? (
+      {showCollectiveList ? (
         <SharedOperationalTable
           variant="operational"
           ariaLabel="Danh sách hồ sơ Tập thể Sinh viên 5 tốt"
           columns={collectiveTableColumns}
-          data={(() => {
-            return collectiveApplications.filter((app) => {
-              if (statusFilter !== 'all') {
-                const waiting = isCollectiveWaitingForSchoolTransfer(app);
-                if ((statusFilter === 'waiting_school_transfer') !== waiting) return false;
-              }
-              if (
-                institutionFilter !== 'all' &&
-                app.institutionId !== institutionFilter
-              ) {
-                return false;
-              }
-              if (searchQuery.trim()) {
-                const q = searchQuery.trim().toLowerCase();
-                const matchName = app.collectiveName.toLowerCase().includes(q);
-                const matchInst = app.institutionName.toLowerCase().includes(q);
-                const matchId = app.id.toLowerCase().includes(q);
-                if (!matchName && !matchInst && !matchId) return false;
-              }
-              return true;
-            });
-          })()}
+          data={filteredCollectiveApplications}
           getRowKey={(r) => r.id}
           selectedRowKey={selectedCollectiveId}
           onSelectRow={(r) => onSetSelectedCollectiveId(r.id)}

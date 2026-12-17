@@ -33,7 +33,8 @@ import {
   COLLECTIVE_TYPE_LABELS,
 } from '../../staff/collectiveTypes';
 import { Button } from '../../components/buttons/Button';
-import { isCollectiveWaitingForSchoolTransfer, WAITING_FOR_SCHOOL_TRANSFER_LABEL } from '../../staff/programCityEligibility';
+import { isCollectiveWaitingForSchoolTransfer } from '../../staff/programCityEligibility';
+import { collectiveListStatus, collectiveListStatusLabel } from '../../staff/export/collectiveListExport';
 import { deriveApplicationCriteriaReviewProgress } from '../../staff/criteriaProgress';
 import { getApplicationCriteriaSummary } from '../../staff/schoolSelectors';
 import { evaluateCriterionHolisticConditions } from '../../shared/api/copilotApi';
@@ -349,6 +350,17 @@ export function deriveOfficerWorkloadSummaries(
   });
 }
 
+const COLLECTIVE_STATUS_STYLES: Record<string, string> = {
+  waiting_school_transfer: 'bg-[#F1F5F9] text-[#475569] border-[#E2E8F0]',
+  city_unassigned: 'bg-[#EDF9F1] text-[#16A34A] border-[#C6EED5]',
+  city_assigned: 'bg-[#F1F5F9] text-[#475569] border-[#E2E8F0]',
+  city_in_review: 'bg-[#EFF6FF] text-[#1D4ED8] border-[#DBEAFE]',
+  city_supplement_pending: 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA]',
+  city_supplement_returned: 'bg-[#FEF6EB] text-[#D97706] border-[#FADDB6]',
+  city_review_completed: 'bg-[#EDF9F1] text-[#16A34A] border-[#C6EED5]',
+  published: 'bg-[#F5F3FF] text-[#7C3AED] border-[#DDD6FE]',
+};
+
 export function buildCollectiveTableColumns(params: {
   isManager: boolean;
   currentUser: StaffUser;
@@ -490,44 +502,13 @@ export function buildCollectiveTableColumns(params: {
       key: 'status',
       header: 'Trạng thái cấp Thành phố',
       renderCell: (app) => {
-        const prg = getCollectiveReviewProgress(app);
-        let label = 'Đang kê khai';
-        let style = 'bg-[#EAF6FC] text-[#0D78AE] border-[#CFE3F0]';
-        if (isCollectiveWaitingForSchoolTransfer(app)) {
-          label = WAITING_FOR_SCHOOL_TRANSFER_LABEL;
-          style = 'bg-[#F1F5F9] text-[#475569] border-[#E2E8F0]';
-        } else if (app.status === 'city_unassigned') {
-          label = 'Thành phố tiếp nhận';
-          style = 'bg-[#EDF9F1] text-[#16A34A] border-[#C6EED5]';
-        } else if (app.status === 'city_assigned') {
-          if (prg.reviewedRequirementsCount > 0) {
-            label = 'Đang xét';
-            style = 'bg-[#EFF6FF] text-[#1D4ED8] border-[#DBEAFE]';
-          } else {
-            label = 'Chờ xét';
-            style = 'bg-[#F1F5F9] text-[#475569] border-[#E2E8F0]';
-          }
-        } else if (app.status === 'city_in_review') {
-          label = 'Đang xét';
-          style = 'bg-[#EFF6FF] text-[#1D4ED8] border-[#DBEAFE]';
-        } else if (app.status === 'city_supplement_pending') {
-          label = 'Cần bổ sung';
-          style = 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA]';
-        } else if (app.status === 'city_supplement_returned') {
-          label = 'Đã nhận bổ sung';
-          style = 'bg-[#FEF6EB] text-[#D97706] border-[#FADDB6]';
-        } else if (app.status === 'city_review_completed') {
-          label = 'Đã hoàn tất xét';
-          style = 'bg-[#EDF9F1] text-[#16A34A] border-[#C6EED5]';
-        } else if (app.status === 'published') {
-          label = 'Đã công nhận';
-          style = 'bg-[#F5F3FF] text-[#7C3AED] border-[#DDD6FE]';
-        }
+        const status = collectiveListStatus(app);
+        const style = COLLECTIVE_STATUS_STYLES[status] || 'bg-[#EAF6FC] text-[#0D78AE] border-[#CFE3F0]';
         return (
           <span
             className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-bold border whitespace-nowrap ${style}`}
           >
-            {label}
+            {collectiveListStatusLabel(status)}
           </span>
         );
       },
