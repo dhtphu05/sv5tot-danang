@@ -86,7 +86,7 @@ export interface ReviewInspectorProps {
     scope: SelectedReviewScope,
     reasonText: string
   ) => void;
-  onOpenSupplementModal: (scope: SelectedReviewScope, draftText?: string) => void;
+  onOpenSupplementModal?: (scope: SelectedReviewScope, draftText?: string) => void;
   onContinueAfterSupplement: (scope: SelectedReviewScope) => void;
   onOpenFullHistory: () => void;
   onOpenEvidenceViewer?: (
@@ -433,9 +433,9 @@ export const ReviewInspector: React.FC<ReviewInspectorProps> = ({
             triggerNoteSave(note);
             onSaveInternalNote(selectedScope, note);
           }}
-          onOpenSupplementWithDraft={(draft) => {
+          onOpenSupplementWithDraft={onOpenSupplementModal ? (draft) => {
             onOpenSupplementModal(selectedScope, draft);
-          }}
+          } : undefined}
         />
       ) : inspectorMode === 'regulation' ? (
         <InspectorRegulationSection

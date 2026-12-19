@@ -22,6 +22,7 @@ import {
   StudentApplicationData,
   ApplicationDeclaration,
   ApplicationEvidence,
+  ApplicationRequirement,
 } from '../../../demo/fixtures/studentApplication';
 import { StaffApplicationRecord, StaffUser } from '../../types';
 import {
@@ -83,6 +84,10 @@ import { isBackendMode } from '../../../shared/config/executionMode';
 import { BackendApiError } from '../../../shared/api/httpClient';
 import { UnitAmendmentEditor } from '../school/UnitAmendmentEditor';
 import { UnitAmendmentHistory } from '../school/UnitAmendmentHistory';
+import { EvidenceExplanationPanel } from '../school/EvidenceExplanationPanel';
+import { ReviewExplanationNotice } from './ReviewExplanationNotice';
+import { locateIndividualEvidence, type IndividualEvidenceLocation } from './reviewEvidenceLocation';
+import { EXPLANATION_COMMITTEE_BLOCK, explanationBlocksCommittee, useSchoolCityExplanationDetail } from '../school/useSchoolCityExplanations';
 import { OfficerReviewAiQuietSection } from '../../../widgets/officer-review/OfficerReviewAiQuietSection';
 import {
   evaluateDeclarationQuickInsight,
@@ -125,7 +130,8 @@ export interface OfficerReviewWorkspaceProps {
         allowedActions: SupplementRequestFormPayload['allowedActions'];
         deadline: string;
       };
-    }
+    },
+    options?: { cityWrite: 'confirmed' | 'autosaveEvidenceNote' },
   ) => void | Promise<void>;
 }
 
@@ -296,20 +302,12 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     ocrTick,
   ]);
 
-  const [evidenceViewerState, setEvidenceViewerState] = useState<{
-    isOpen: boolean;
-    evidence: ApplicationEvidence | null;
-    evidenceList: ApplicationEvidence[];
-    scope: SelectedReviewScope;
-    requirementTitle: string;
-    declarationTitle?: string;
-  }>({
-    isOpen: false,
-    evidence: null,
-    evidenceList: [],
-    scope: selectedScope,
-    requirementTitle: '',
-  });
+  const [evidenceViewerState, setEvidenceViewerState] = useState<IndividualEvidenceLocation>();
+  const openEvidence = (file: ApplicationEvidence, source?: ApplicationRequirement) => {
+    const location = locateIndividualEvidence(effectiveStudentApp, file, source);
+    if (location) setEvidenceViewerState(location);
+    else showToast('Không xác định được vị trí minh chứng. Vui lòng tải lại hồ sơ.');
+  };
 
   const [supplementModalState, setSupplementModalState] = useState<{
     isOpen: boolean;
@@ -347,6 +345,15 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
   const isSchoolForwarded =
     applicationRecord?.schoolPreliminaryStatus === 'forwarded_to_city' ||
     Boolean(applicationRecord?.schoolReviewSummary?.isForwardedToCity);
+
+  const explanations = useSchoolCityExplanationDetail(
+    'INDIVIDUAL', `${currentUser.id}:${currentUser.primaryRole}`,
+    !isSchoolStage && !awaitingCityTransfer && accessCheck.allowed && currentUser.primaryRole === 'CITY_OFFICER' ? applicationRecord?.applicationId : undefined,
+    effectiveStudentApp?.submittedRevision ?? applicationRecord?.submittedRevision,
+  );
+  const legacySupplementsLocked = explanations.loading || Boolean(explanations.error || explanations.capabilities?.legacySupplementsLocked);
+  const committeeBlocked = explanationBlocksCommittee(explanations);
+  const explanationWrites = explanations.writes;
 
   const canReopenCompletedReview = Boolean(
     applicationRecord &&
@@ -394,10 +401,11 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
   const hasUnitRecheck = Boolean(unitRecheckCriteria?.length);
   const completionCheck = useMemo(() => {
     const check = canCompleteApplicationReview(workspaceState, effectiveStudentApp);
+    if (committeeBlocked) return { ...check, allowed: false, blockerMessage: EXPLANATION_COMMITTEE_BLOCK };
     return hasUnitRecheck
       ? { ...check, allowed: false, blockerMessage: 'Cần xét lại các tiêu chí vừa bổ sung trước khi kết luận.' }
       : check;
-  }, [workspaceState, effectiveStudentApp, hasUnitRecheck]);
+  }, [workspaceState, effectiveStudentApp, hasUnitRecheck, committeeBlocked]);
 
   const selectedRequirementDef: RequirementDefinition =
     useMemo(() => {
@@ -536,12 +544,19 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
   );
 
   const saveReviewMutation = useCallback(async (
-    updater: Parameters<OfficerReviewWorkspaceProps['onMutateWorkspaceState']>[0]
+    updater: Parameters<OfficerReviewWorkspaceProps['onMutateWorkspaceState']>[0],
+    intent?: 'autosaveEvidenceNote',
   ) => {
     if (mutationInProgress.current || submittedVersionStale) return false;
     mutationInProgress.current = true;
     try {
-      await onMutateWorkspaceState(updater);
+      if (explanations.capabilities?.enabled || explanations.error || explanations.loading) {
+        // Notes are emitted per keystroke. Waiting on each one would discard the rest of the text.
+        if (intent === 'autosaveEvidenceNote') await onMutateWorkspaceState(updater, { cityWrite: intent });
+        else await explanationWrites.run(async () => onMutateWorkspaceState(updater, { cityWrite: 'confirmed' }));
+      } else {
+        await onMutateWorkspaceState(updater);
+      }
       return true;
     } catch (error) {
       if (error instanceof BackendApiError && error.code === 'APPLICATION_REVISION_CONFLICT') {
@@ -553,7 +568,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     } finally {
       mutationInProgress.current = false;
     }
-  }, [onMutateWorkspaceState, showToast, submittedVersionStale]);
+  }, [explanations.capabilities?.enabled, explanations.error, explanations.loading, explanationWrites.run, onMutateWorkspaceState, showToast, submittedVersionStale]);
 
   const reloadSubmittedVersion = async () => {
     try {
@@ -582,8 +597,8 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     currentUser,
     applicationRecord,
     studentApp,
-    activeCriterionId,
-    selectedScope,
+    activeCriterionId: evidenceViewerState?.scope.criterionId ?? activeCriterionId,
+    selectedScope: evidenceViewerState?.scope ?? selectedScope,
     effectiveCanMutate,
     effectiveStage,
     isSchoolStage,
@@ -658,6 +673,12 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         schoolReviewUnitName={schoolReviewUnitName}
         isReadOnly={effectiveIsReadOnly}
       />
+
+      <ReviewExplanationNotice key={applicationRecord.applicationId} detail={explanations} onInspect={(item) => {
+        const location = locateIndividualEvidence(effectiveStudentApp, item);
+        if (location) setEvidenceViewerState(location);
+        return Boolean(location);
+      }} />
 
       {isSchoolStage && currentUser.primaryRole === 'SCHOOL_OFFICER' && !awaitingCityTransfer && (
         <>
@@ -1088,22 +1109,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
           activeCriterionId={activeCriterionId}
           onSelectCriterion={(critId) => handleSelectCriterion(critId as any)}
           highlightedRequirementId={selectedScope.requirementId}
-          onInspectEvidence={(ev, req) => {
-            const allScopeFiles = req
-              ? req.declarations.flatMap((d) => d.evidenceFiles || [])
-              : [ev];
-            setEvidenceViewerState({
-              isOpen: true,
-              evidence: ev,
-              evidenceList: allScopeFiles,
-              scope: {
-                criterionId: activeCriterionId,
-                requirementId: req?.id || activeCriterionId,
-              },
-              requirementTitle: req?.title || 'Minh chứng tiêu chí',
-              declarationTitle: req?.declarations?.[0]?.value,
-            });
-          }}
+          onInspectEvidence={openEvidence}
           onOpenRegulation={(critId, reqId) => {
             if (reqId) {
               setSelectedScope((prev) => ({
@@ -1137,6 +1143,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
                   setSupplementModalState({ isOpen: true, scope, initialDraft });
                 }}
                 onSendSupplementRequest={handleConfirmSendSupplement}
+                allowSupplementRequest={!legacySupplementsLocked}
                 isSchoolStage={isSchoolStage}
                 isAlternativeOption={isAlt}
                 groupType={grp?.groupType}
@@ -1157,6 +1164,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
                 setSupplementModalState({ isOpen: true, scope, initialDraft });
               }}
               onSendSupplementRequest={handleConfirmSendSupplement}
+              allowSupplementRequest={!legacySupplementsLocked}
               isSchoolStage={isSchoolStage}
             />
           )}
@@ -1222,21 +1230,12 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
           onUpdateStatus={handleUpdateScopeStatus}
           onSaveInternalNote={handleSaveInternalNote}
           onSaveConsiderationReason={handleSaveConsiderationReason}
-          onOpenSupplementModal={(scope) => {
+          onOpenSupplementModal={legacySupplementsLocked ? undefined : (scope) => {
             setSupplementModalState({ isOpen: true, scope });
           }}
           onContinueAfterSupplement={handleContinueReviewAfterSupplement}
           onOpenFullHistory={() => setIsHistoryDrawerOpen(true)}
-          onOpenEvidenceViewer={(ev, evList, scope, reqTitle, declTitle) => {
-            setEvidenceViewerState({
-              isOpen: true,
-              evidence: ev,
-              evidenceList: evList,
-              scope,
-              requirementTitle: reqTitle,
-              declarationTitle: declTitle,
-            });
-          }}
+          onOpenEvidenceViewer={(ev) => openEvidence(ev)}
           hasStartedReview={workspaceState.hasStartedReview}
           onStartReview={effectiveCanMutate ? handleStartReview : undefined}
           reviewStage={effectiveStage}
@@ -1244,14 +1243,21 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
       )}
 
       {/* MODALS */}
-      {evidenceViewerState.isOpen && evidenceViewerState.evidence && (
+      {evidenceViewerState && (
         <EvidenceReviewViewer
-          isOpen={evidenceViewerState.isOpen}
+          isOpen
           evidence={evidenceViewerState.evidence}
           evidenceList={evidenceViewerState.evidenceList}
           scope={evidenceViewerState.scope}
           requirementTitle={evidenceViewerState.requirementTitle}
-          declaration={selectedDeclaration}
+          declaration={evidenceViewerState.declaration}
+          explanationPanel={legacySupplementsLocked && <EvidenceExplanationPanel
+            detail={explanations}
+            evidenceId={evidenceViewerState.evidence.id}
+            criterionCode={evidenceViewerState.scope.criterionId.toUpperCase()}
+            requirementId={evidenceViewerState.scope.requirementId}
+            declarationId={evidenceViewerState.scope.declarationId}
+          />}
           currentEvidenceStatus={
             workspaceState.evidenceRecords?.[evidenceViewerState.evidence.id]
               ?.status || 'not_reviewed'
@@ -1260,19 +1266,11 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
             workspaceState.evidenceRecords?.[evidenceViewerState.evidence.id]
           }
           evidenceRecordsMap={workspaceState.evidenceRecords}
-          canMutate={effectiveCanMutate}
+          canMutate={effectiveCanMutate && !(explanationWrites.busy && mutationInProgress.current)}
           viewOnly={awaitingCityTransfer}
-          onClose={() =>
-            setEvidenceViewerState((prev) => ({
-              ...prev,
-              isOpen: false,
-              evidence: null,
-            }))
-          }
-          onSelectEvidence={(ev) =>
-            setEvidenceViewerState((prev) => ({ ...prev, evidence: ev }))
-          }
-          onTransitionToSupplementRequest={(sc, draft) =>
+          onClose={() => setEvidenceViewerState(undefined)}
+          onSelectEvidence={(ev) => openEvidence(ev, evidenceViewerState.requirement)}
+          onTransitionToSupplementRequest={legacySupplementsLocked ? undefined : (sc, draft) =>
             setSupplementModalState({ isOpen: true, scope: sc, initialDraft: draft })
           }
           onUpdateEvidenceStatus={handleUpdateEvidenceStatus}
@@ -1282,7 +1280,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         />
       )}
 
-      {effectiveCanMutate && supplementModalState.isOpen && (() => {
+      {effectiveCanMutate && !legacySupplementsLocked && supplementModalState.isOpen && (() => {
         const modalCritDef = CRITERIA_DEFINITIONS[supplementModalState.scope.criterionId];
         let modalReqTitle = selectedRequirementDef.title;
         if (modalCritDef) {

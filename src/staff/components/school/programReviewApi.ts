@@ -239,14 +239,27 @@ export async function resolveProgramEvidence(app: Pick<ProgramReviewApplication,
     const response = await apiRequest<Envelope<{ viewUrl: string }>>(`/api/v2/evidence/${encodeURIComponent(id)}/view-url`);
     if (response.data.viewUrl && /^https?:\/\//i.test(response.data.viewUrl)) return response.data.viewUrl;
   } else {
-    const response = await apiRequest<Envelope<{ name: string; fileType: string; viewUrl?: string; base64Content?: string }>>(`/api/v2/portal/evidence/${encodeURIComponent(id)}`);
-    const { data } = response;
-    if (data.viewUrl && /^https?:\/\//i.test(data.viewUrl)) return data.viewUrl;
-    if (data.base64Content) {
-      const encoded = data.base64Content.split(',').at(-1)!;
-      const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
-      return temporaryObjectUrl(new Blob([bytes], { type: resolveCanonicalMimeType(data.name, data.fileType) }));
-    }
+    return resolveEvidenceDocument(`/api/v2/portal/evidence/${encodeURIComponent(id)}`);
+  }
+  throw new Error('Không mở được tệp minh chứng.');
+}
+
+export function resolveExplanationEvidence(explanationId: string): Promise<string> {
+  return resolveEvidenceDocument(`/api/v2/school-city-explanations/${encodeURIComponent(explanationId)}/evidence`);
+}
+
+async function resolveEvidenceDocument(endpoint: string): Promise<string> {
+  const { data } = await apiRequest<Envelope<{
+    name: string;
+    fileType: string;
+    viewUrl?: string;
+    base64Content?: string;
+  }>>(endpoint);
+  if (data.viewUrl && /^https?:\/\//i.test(data.viewUrl)) return data.viewUrl;
+  if (data.base64Content) {
+    const encoded = data.base64Content.split(',').at(-1)!;
+    const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+    return temporaryObjectUrl(new Blob([bytes], { type: resolveCanonicalMimeType(data.name, data.fileType) }));
   }
   throw new Error('Không mở được tệp minh chứng.');
 }

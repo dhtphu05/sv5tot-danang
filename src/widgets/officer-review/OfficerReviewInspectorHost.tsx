@@ -50,10 +50,10 @@ export const OfficerReviewInspectorHost: React.FC<
         >
           <ReviewInspector
             {...inspectorProps}
-            onOpenSupplementModal={(scope, draftText) => {
+            onOpenSupplementModal={onOpenSupplementModal ? (scope, draftText) => {
               onCloseCompactOverlay();
               onOpenSupplementModal(scope, draftText);
-            }}
+            } : undefined}
             onOpenFullHistory={() => {
               onCloseCompactOverlay();
               onOpenFullHistory();

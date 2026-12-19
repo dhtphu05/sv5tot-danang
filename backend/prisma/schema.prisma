@@ -1186,3 +1186,49 @@ model ApplicationRevisionHistory {
   @@index([evidenceIds], type: Gin)
   @@map("application_revision_history")
 }
+
+enum SchoolCityExplanationStatus {
+  REQUESTED
+  RESPONDED
+  RESOLVED
+}
+
+model SchoolCityExplanation {
+  id                 String                      @id @default(cuid())
+  track              SchoolForwardingTrack
+  applicationId      String
+  seasonId           String
+  schoolReviewUnitId String
+  forwardingBatchId  String
+  submittedRevision  Int
+  applicantLabel     String?
+  criterionCode      String
+  requirementId      String?
+  declarationId      String?
+  evidenceKey        String
+  evidenceId         String
+  evidenceObjectId   String?
+  fileName           String
+  contextLabel       String?
+  question           String
+  status             SchoolCityExplanationStatus @default(REQUESTED)
+  closesAt           DateTime
+  requestedByUserId  String
+  requestedByName    String
+  requestKey         String                      @db.Uuid
+  requestedAt        DateTime                    @default(now())
+  responseText       String?
+  responseKey        String?                     @db.Uuid
+  respondedByUserId  String?
+  respondedByName    String?
+  respondedAt        DateTime?
+  resolutionNote     String?
+  resolutionKey      String?                     @db.Uuid
+  resolvedByUserId   String?
+  resolvedByName     String?
+  resolvedAt         DateTime?
+
+  @@unique([requestedByUserId, requestKey])
+  @@index([track, applicationId, status])
+  @@index([schoolReviewUnitId, seasonId, track, requestedAt(sort: Desc)], map: "SchoolCityExplanation_queue_idx")
+}

@@ -38,7 +38,7 @@ interface InspectorJudgmentSectionProps {
   currentScopeStatus: StaffItemReviewStatus;
   supplementEligibility: { allowed: boolean };
   activeSupplement: unknown;
-  onOpenSupplementModal: (scope: SelectedReviewScope) => void;
+  onOpenSupplementModal?: (scope: SelectedReviewScope) => void;
   hasStartedReview: boolean;
   onStartReview?: () => void;
   disabledReason?: string;
@@ -297,7 +297,7 @@ export const InspectorJudgmentSection: React.FC<InspectorJudgmentSectionProps> =
           })()}
 
           {/* Secondary: Yêu cầu bổ sung */}
-          <button
+          {onOpenSupplementModal && <button
             type="button"
             disabled={!supplementEligibility.allowed && !activeSupplement}
             onClick={() => onOpenSupplementModal(selectedScope)}
@@ -305,7 +305,7 @@ export const InspectorJudgmentSection: React.FC<InspectorJudgmentSectionProps> =
           >
             <MessageSquareWarning size={14} />
             <span>Yêu cầu bổ sung</span>
-          </button>
+          </button>}
 
           {/* Secondary Action: Không đạt yêu cầu */}
           <button

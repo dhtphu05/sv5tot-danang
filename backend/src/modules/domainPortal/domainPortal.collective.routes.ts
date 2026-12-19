@@ -31,6 +31,7 @@ import {
 } from './domainPortal.dbSync';
 import { extractEvidenceWithOpenAI } from '../copilot/openaiOcr.service';
 import { ApiError } from '../../shared/errors/apiError';
+import { assertLegacyCitySupplementAllowed } from '../schoolCityExplanations/guards';
 import { getUdnMemberInstitution, normalizeInstitutionId } from '../institutions/udnMemberInstitutions';
 import { canCityOfficerReadIndividualApplication } from './domainPortal.individual.sync';
 import { canUseApplicationRevision } from '../applicationRevisions/revisionPolicy';
@@ -50,20 +51,7 @@ import {
   requireProgramActor,
   type PortalProgramTrack,
 } from './programSchoolReview.store';
-
-const EXT_TO_MIME: Record<string, string> = {
-  pdf: 'application/pdf',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  png: 'image/png',
-  webp: 'image/webp',
-  heic: 'image/heic',
-  heif: 'image/heif',
-  doc: 'application/msword',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xls: 'application/vnd.ms-excel',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-};
+import { EXT_TO_MIME } from './evidenceMime';
 
 async function resolveProgramEvidenceApplication(applicationId: string, ownerTrack?: string) {
   const preferred = ownerTrack === 'WHITE_BIRD' ? 'white-bird' : 'collective';
@@ -183,6 +171,7 @@ async function assertProgramEvidenceAccess(
   if (!canReadProgram(program.track, actor, program.app, !write)) throw ApiError.forbidden();
   if (write) {
     assertProgramOwner(actor, program.app);
+    await assertLegacyCitySupplementAllowed(undefined, program.track === 'collective' ? 'COLLECTIVE' : 'WHITE_BIRD', record.applicationId);
     if (!canEditProgramDeclarations(program.app, record.requirementOrCriterionId)) {
       throw ApiError.conflict('Minh chứng đã khóa hoặc không thuộc yêu cầu bổ sung.');
     }
@@ -830,6 +819,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     const program = await resolveProgramEvidenceApplication(applicationId, ownerTrack);
     if (program) {
       assertProgramOwner(requireProgramActor(req), program.app);
+      await assertLegacyCitySupplementAllowed(undefined, program.track === 'collective' ? 'COLLECTIVE' : 'WHITE_BIRD', applicationId);
       const code = requirementOrCriterionId.toUpperCase();
       const validCodes = program.track === 'collective' ? ['TT01', 'TT02', 'TT03', 'TT04'] : ['WB01', 'WB02', 'WB03'];
       if (!validCodes.includes(code)) throw ApiError.badRequest('Mã tiêu chuẩn minh chứng không hợp lệ.');
@@ -843,8 +833,10 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       }
     } else if (ownerTrack !== 'INDIVIDUAL') {
       throw ApiError.notFound('hồ sơ chứa minh chứng');
-    } else if (resolveSessionActor(req).role === 'CITY_OFFICER') {
-      throw ApiError.forbidden();
+    } else {
+      if (resolveSessionActor(req).role === 'CITY_OFFICER') throw ApiError.forbidden();
+      await assertLegacyCitySupplementAllowed(undefined, 'INDIVIDUAL', applicationId,
+        typeof clientEvidenceId === 'string' ? clientEvidenceId.trim() : undefined);
     }
 
     const ext = (fileName.split('.').pop() || fileType || 'pdf')
@@ -1192,6 +1184,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       return;
     }
     const program = await assertProgramEvidenceAccess(req, existing, true);
+    if (!program) await assertLegacyCitySupplementAllowed(undefined, 'INDIVIDUAL', existing.applicationId, existing.id);
     if (isRevisionEvidenceId(existing.id) || (isNeonDbSyncEnabled() && (
       await protectedByUnitAmendments(existing, program) ||
       await isRevisionEvidenceRetained(

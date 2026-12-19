@@ -14,6 +14,7 @@ import { getEnvironment } from '../../config/environment';
 import { ApiError } from '../../shared/errors/apiError';
 import { dbManager, executeWithNeonRetry } from '../../shared/database/prismaClient';
 import { isRevisionEvidenceId } from '../applicationRevisions/revisionEvidence';
+import { assertLegacyCitySupplementAllowed } from '../schoolCityExplanations/guards';
 import { canUseApplicationRevision, isApplicationRevisionEnabled } from '../applicationRevisions/revisionPolicy';
 import type { IEvidenceRepository } from './evidence.repository';
 import type {
@@ -56,7 +57,9 @@ async function assertIndividualLinkEditable(
   if (revisionEvidence !== undefined && revisionEvidence?.individualAppId !== app?.id) {
     throw ApiError.forbidden('Minh chứng và mục kê khai phải thuộc cùng một hồ sơ.');
   }
-  if (!app?.submittedToSchoolAt || app.cityWorkflowStatus === 'CITY_SUPPLEMENT_REQUESTED') return;
+  if (!app?.submittedToSchoolAt) return;
+  await assertLegacyCitySupplementAllowed(tx, 'INDIVIDUAL', app.id);
+  if (app.cityWorkflowStatus === 'CITY_SUPPLEMENT_REQUESTED') return;
   const unitPilot = canUseApplicationRevision(process.env.UNIT_AMENDMENTS_ALLOWLIST, {
     track: 'individual', seasonId: app.seasonId, unitId: app.schoolReviewUnitId,
   });
@@ -115,7 +118,9 @@ async function lockCollectiveLinkWrite(
     workflowStatus: string;
     schoolReview?: { status?: string; submittedRevision?: number; lastUnitAmendment?: unknown; supplement?: { criteria: string[] } };
   }>;
-  if (!app || ['DRAFT', 'CITY_SUPPLEMENT_REQUESTED'].includes(app.workflowStatus)) return false;
+  if (!app || app.workflowStatus === 'DRAFT') return false;
+  await assertLegacyCitySupplementAllowed(tx, 'COLLECTIVE', id);
+  if (app.workflowStatus === 'CITY_SUPPLEMENT_REQUESTED') return false;
   const unitPilot = canUseApplicationRevision(process.env.UNIT_AMENDMENTS_ALLOWLIST, {
     track: 'collective', seasonId: app.seasonId, unitId: app.schoolReviewUnitId,
   });

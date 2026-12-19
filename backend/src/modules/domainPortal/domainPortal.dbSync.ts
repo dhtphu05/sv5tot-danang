@@ -176,23 +176,30 @@ export async function compareAndSetPortalProgramRecord(
   collection: PortalProgramCollection,
   id: string,
   previous: Record<string, any> | undefined,
-  next: Record<string, any>
+  next: Record<string, unknown>,
+  beforeWrite?: (tx: RevisionTx) => Promise<void>,
 ): Promise<boolean> {
   const prisma = await dbManager.getClient();
   await ensurePortalDbSchema(prisma);
   const payload = JSON.stringify(next);
-  const written = previous
-    ? await prisma.$executeRawUnsafe(
+  const write = async (tx: RevisionTx) => previous
+    ? tx.$executeRawUnsafe(
         `UPDATE "portal_persistent_records"
           SET "payload" = $3::jsonb, "updated_at" = NOW()
           WHERE "collection" = $1 AND "record_key" = $2 AND "payload" = $4::jsonb`,
         collection, id, payload, JSON.stringify(previous)
       )
-    : await prisma.$executeRawUnsafe(
+    : tx.$executeRawUnsafe(
         `INSERT INTO "portal_persistent_records" ("collection", "record_key", "payload")
           VALUES ($1, $2, $3::jsonb) ON CONFLICT ("collection", "record_key") DO NOTHING`,
         collection, id, payload
       );
+  const written = beforeWrite
+    ? await prisma.$transaction(async (tx) => {
+        await beforeWrite(tx);
+        return write(tx);
+      })
+    : await write(prisma);
   return written === 1;
 }
 

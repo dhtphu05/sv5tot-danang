@@ -70,6 +70,8 @@ export const ROUTE_REQUIRED_CAPABILITIES: Record<
   ],
   attention: ['VIEW_ASSIGNED_APPLICATIONS', 'VIEW_ALL_APPLICATIONS'],
   supplements: ['REQUEST_SUPPLEMENT', 'ASSIGN_APPLICATIONS'],
+  city_explanations: ['REVIEW_CRITERIA'],
+  school_city_explanations: ['VIEW_SCHOOL_APPLICATIONS'],
   assignments: ['ASSIGN_APPLICATIONS'],
   workload: ['VIEW_WORKLOAD'],
   deadlines: ['MANAGE_DEADLINES'],
@@ -120,6 +122,8 @@ export function canAccessStaffRoute(
   if (routeId === 'admin_deadlines') {
     return can(user, 'MANAGE_SEASON') && can(user, 'MANAGE_DEADLINES');
   }
+  if (routeId === 'school_city_explanations' && user.primaryRole !== 'SCHOOL_OFFICER') return false;
+  if (routeId === 'city_explanations' && user.primaryRole !== 'CITY_OFFICER') return false;
   const required = ROUTE_REQUIRED_CAPABILITIES[routeId] || [];
   return hasAnyCapability(user, required);
 }
@@ -140,6 +144,10 @@ export function getPathForStaffRoute(
       return `/staff/applications/${encodeURIComponent(applicationId || 'APP-2026-DN-102220123')}/review`;
     case 'attention':
       return '/staff/attention';
+    case 'school_city_explanations':
+      return '/staff/school/explanations';
+    case 'city_explanations':
+      return '/staff/explanations';
     case 'supplements':
       return '/staff/supplements';
     case 'assignments':
@@ -252,6 +260,10 @@ export function parseStaffUrlPath(pathname: string): {
       return { routeId: 'applications' };
     case '/staff/attention':
       return { routeId: 'attention' };
+    case '/staff/school/explanations':
+      return { routeId: 'school_city_explanations' };
+    case '/staff/explanations':
+      return { routeId: 'city_explanations' };
     case '/staff/supplements':
       return { routeId: 'supplements' };
     case '/staff/assignments':

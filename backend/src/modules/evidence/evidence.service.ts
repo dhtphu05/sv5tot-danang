@@ -25,6 +25,7 @@ import type {
 import { ApiError } from '../../shared/errors/apiError';
 import { dbManager } from '../../shared/database/prismaClient';
 import { isRevisionEvidenceId, readPublishedRevisionEvidence } from '../applicationRevisions/revisionEvidence';
+import { assertLegacyCitySupplementAllowed } from '../schoolCityExplanations/guards';
 import {
   type IObjectStorageClient,
   r2StorageClient,
@@ -55,6 +56,7 @@ export class EvidenceService {
       await this.assertCollectiveEvidenceAccess(actor, input.applicationId, true);
     } else {
       assertIndividualEvidenceOwnerRole(actor);
+      await assertLegacyCitySupplementAllowed(undefined, 'INDIVIDUAL', input.applicationId);
     }
     if (input.sizeBytes <= 0 || input.sizeBytes > MAX_EVIDENCE_SIZE_BYTES) {
       throw ApiError.payloadTooLarge(
@@ -126,6 +128,7 @@ export class EvidenceService {
       await this.assertCollectiveEvidenceAccess(actor, obj.collectiveAppId, true);
     } else {
       assertIndividualEvidenceOwnerRole(actor);
+      if (obj.individualAppId) await assertLegacyCitySupplementAllowed(undefined, 'INDIVIDUAL', obj.individualAppId);
     }
 
     if (obj.isFinalized) {
@@ -188,6 +191,8 @@ export class EvidenceService {
     }
     if (obj.track === 'COLLECTIVE') {
       await this.assertCollectiveEvidenceAccess(actor, obj.collectiveAppId, true);
+    } else if (obj.individualAppId) {
+      await assertLegacyCitySupplementAllowed(undefined, 'INDIVIDUAL', obj.individualAppId);
     }
 
     // Inspect uploaded binary directly on Cloudflare R2 when active (64-byte Range GET)
@@ -448,6 +453,7 @@ export class EvidenceService {
       throw ApiError.forbidden('Minh chứng cần thuộc một hồ sơ tập thể được phân quyền.', 'FORBIDDEN_TRACK_ACCESS');
     }
     await this.collectiveService.assertEvidenceAccess(actor, applicationId, editable);
+    if (editable) await assertLegacyCitySupplementAllowed(undefined, 'COLLECTIVE', applicationId);
   }
 
   public async listOwnerEvidence(actor: AuthenticatedActor): Promise<EvidenceObjectDto[]> {

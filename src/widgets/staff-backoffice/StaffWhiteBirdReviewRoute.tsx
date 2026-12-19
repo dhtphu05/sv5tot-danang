@@ -28,6 +28,10 @@ import {
 import { StaffRouteId, StaffUser } from '../../staff/types';
 import { triggerBrowserDownload } from '../../staff/exportService';
 import { ProgramForwardingDocumentButton } from '../../staff/components/review/ProgramForwardingDocumentButton';
+import { ReviewExplanationNotice } from '../../staff/components/review/ReviewExplanationNotice';
+import { locateProgramEvidence } from '../../staff/components/review/reviewEvidenceLocation';
+import { EvidenceExplanationPanel } from '../../staff/components/school/EvidenceExplanationPanel';
+import { EXPLANATION_COMMITTEE_BLOCK, explanationBlocksCommittee, useSchoolCityExplanationDetail } from '../../staff/components/school/useSchoolCityExplanations';
 import { getProgramError, openProgramDocument, resolveProgramEvidence } from '../../staff/components/school/programReviewApi';
 import { isWhiteBirdCityEligible, isWhiteBirdWaitingForSchoolTransfer, WAITING_FOR_SCHOOL_TRANSFER_LABEL } from '../../staff/programCityEligibility';
 import { loadWaitingWhiteBirdApplications, useWaitingProgramApplications } from './useWaitingProgramApplications';
@@ -62,8 +66,10 @@ import {
   hydrateWhiteBirdStore,
   subscribeToWhiteBirdStore,
   reviewWhiteBirdRequirement,
+  confirmWhiteBirdRequirementReview,
   requestWhiteBirdSupplementFromUdn,
   completeWhiteBirdOfficerReviewForCommittee,
+  confirmWhiteBirdCommitteeSubmission,
   recordWhiteBirdCommitteeDecision,
 } from '../../components/white-bird/whiteBirdStore';
 
@@ -100,6 +106,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   const [storeTick, setStoreTick] = useState(0);
   const { selectedId: selectedAppId, setSelectedId: setSelectedAppId, workspaceOpen, setWorkspaceOpen } =
     useProgramReviewSelection('white_bird_review');
+  const [submittingToCommittee, setSubmittingToCommittee] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | WhiteBirdCategory>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | WhiteBirdReviewListStatus>('ALL');
@@ -111,7 +118,9 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Preview modal state
-  const [previewFile, setPreviewFile] = useState<ApplicationEvidence | null>(null);
+  const [preview, setPreview] = useState<{ file: ApplicationEvidence; code: WhiteBirdRequirementId; appId: string }>();
+  const previewFile = preview?.appId === selectedAppId ? preview.file : null;
+  const previewGeneration = React.useRef(0);
   const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState<boolean>(false);
 
@@ -144,6 +153,14 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     return submittedApps.find((a) => a.id === selectedAppId) || null;
   }, [submittedApps, selectedAppId]);
   const canReviewAtCity = Boolean(activeApp && isWhiteBirdCityEligible(activeApp));
+  const explanations = useSchoolCityExplanationDetail(
+    'WHITE_BIRD', `${currentUser.id}:${currentUser.primaryRole}`,
+    workspaceOpen && canReviewAtCity && currentUser.primaryRole === 'CITY_OFFICER' ? activeApp?.id : undefined,
+    activeApp?.submittedRevision,
+  );
+  const legacySupplementsLocked = explanations.loading || Boolean(explanations.error || explanations.capabilities?.legacySupplementsLocked);
+  const committeeBlocked = explanationBlocksCommittee(explanations);
+  const explanationWrites = explanations.writes;
 
   useEffect(() => {
     if (activeApp) {
@@ -153,21 +170,25 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     }
   }, [activeApp?.id]);
 
-  const handleOpenPreview = async (file: ApplicationEvidence) => {
+  const handleOpenPreview = async (file: ApplicationEvidence, code: WhiteBirdRequirementId) => {
     if (!canReviewAtCity) {
       await openProgramDocument(() => resolveProgramEvidence({ source: 'portal' }, file.id))
         .catch((cause: unknown) => showToast(getProgramError(cause)));
       return;
     }
-    setPreviewFile(file);
+    const generation = ++previewGeneration.current;
+    setPreview({ file, code, appId: selectedAppId });
+    setPreviewBlobUrl(null);
     setIsLoadingPreview(true);
     try {
-      const url = await getEvidenceBlobUrlByIdOrName(file.id, file.name);
-      setPreviewBlobUrl(url || file.url || null);
+      const url = legacySupplementsLocked
+        ? await getEvidenceBlobUrl(file.id)
+        : await getEvidenceBlobUrlByIdOrName(file.id, file.name);
+      if (generation === previewGeneration.current) setPreviewBlobUrl(url || file.url || null);
     } catch {
-      setPreviewBlobUrl(file.url || null);
+      if (generation === previewGeneration.current) setPreviewBlobUrl(file.url || null);
     } finally {
-      setIsLoadingPreview(false);
+      if (generation === previewGeneration.current) setIsLoadingPreview(false);
     }
   };
 
@@ -181,7 +202,8 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
         // ignore
       }
     }
-    setPreviewFile(null);
+    ++previewGeneration.current;
+    setPreview(undefined);
     setPreviewBlobUrl(null);
   };
 
@@ -208,29 +230,29 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     );
   };
 
-  const handleSetRequirementJudgment = (
+  const handleSetRequirementJudgment = async (
     reqId: WhiteBirdRequirementId,
     judgment: WhiteBirdRequirementJudgment
   ) => {
-    if (!activeApp || !canReviewAtCity) return;
+    if (!activeApp || !canReviewAtCity || explanations.loading || explanationWrites.busy) return;
     const note =
       reqId === 'WB01'
         ? activeApp.wb01ReviewerNote || ''
         : reqId === 'WB02'
         ? activeApp.wb02ReviewerNote || ''
         : activeApp.wb03ReviewerNote || '';
-    reviewWhiteBirdRequirement(
-      activeApp.id,
-      reqId,
-      judgment,
-      note,
-      currentUser.fullName
-    );
-    showToast(`Đã cập nhật đánh giá ${reqId}`);
+    try {
+      const result = explanations.capabilities?.enabled || explanations.error
+        ? await explanationWrites.run(() => confirmWhiteBirdRequirementReview(activeApp.id, reqId, judgment, note, currentUser.fullName))
+        : reviewWhiteBirdRequirement(activeApp.id, reqId, judgment, note, currentUser.fullName);
+      if (result) showToast(`Đã cập nhật đánh giá ${reqId}`);
+    } catch (cause) {
+      showToast(getProgramError(cause));
+    }
   };
 
   const handleRequestSupplement = () => {
-    if (!activeApp || !canReviewAtCity) return;
+    if (!activeApp || !canReviewAtCity || legacySupplementsLocked) return;
     if (!supplementNoteInput.trim()) {
       showToast('Vui lòng nhập nội dung yêu cầu sinh viên bổ sung hồ sơ.');
       return;
@@ -243,14 +265,20 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     showToast('Đã gửi yêu cầu bổ sung trực tiếp về tài khoản sinh viên!');
   };
 
-  const handleForwardToCommittee = () => {
-    if (!activeApp || !canReviewAtCity) return;
-    completeWhiteBirdOfficerReviewForCommittee(
-      activeApp.id,
-      councilNoteInput,
-      currentUser.fullName
-    );
-    showToast('Đã hoàn tất thẩm định và trình Hội đồng xét duyệt Giải thưởng 9/1 cấp Thành phố!');
+  const handleForwardToCommittee = async () => {
+    if (!activeApp || !canReviewAtCity || committeeBlocked || explanations.loading || submittingToCommittee || explanationWrites.busy) return;
+    setSubmittingToCommittee(true);
+    try {
+      const result = explanations.capabilities?.enabled || explanations.error
+        ? await explanationWrites.run(() => confirmWhiteBirdCommitteeSubmission(activeApp.id, councilNoteInput, currentUser.fullName))
+        : completeWhiteBirdOfficerReviewForCommittee(activeApp.id, councilNoteInput, currentUser.fullName);
+      if (result) showToast('Đã hoàn tất thẩm định và trình Hội đồng xét duyệt Giải thưởng 9/1 cấp Thành phố!');
+    } catch (cause) {
+      showToast(getProgramError(cause));
+      explanations.reload();
+    } finally {
+      setSubmittingToCommittee(false);
+    }
   };
 
   const handleCommitteeDecision = (outcome: 'recognized' | 'not_recognized') => {
@@ -347,6 +375,17 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
             <span>Email: {activeApp.preparedByUserEmail}</span>
           </div>
         </div>
+
+        <ReviewExplanationNotice key={activeApp.id} detail={explanations} onInspect={(item) => {
+          const location = locateProgramEvidence([
+            { id: 'WB01' as const, evidence: activeApp.requirements.wb01.evidenceFiles },
+            { id: 'WB02' as const, evidence: activeApp.requirements.wb02.evidenceFiles },
+            { id: 'WB03' as const, evidence: activeApp.requirements.wb03.evidenceFiles },
+          ], item);
+          if (!location) return false;
+          void handleOpenPreview(location.file, location.code);
+          return true;
+        }} />
 
         {/* 3 Requirements Review Cards (WB01, WB02, WB03) */}
         <div className="space-y-4">
@@ -574,7 +613,8 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => handleSetRequirementJudgment(sec.id, 'approved')}
+                      disabled={explanations.loading || explanationWrites.busy}
+                      onClick={() => void handleSetRequirementJudgment(sec.id, 'approved')}
                       className={`px-3 py-1 rounded-lg text-[12px] font-bold border transition-colors cursor-pointer inline-flex items-center gap-1 ${
                         sec.judgment === 'approved'
                           ? 'bg-[#DCFCE7] border-[#16A34A] text-[#15803D]'
@@ -583,9 +623,10 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
                     >
                       <CheckCircle2 size={13} /> Đạt
                     </button>
-                    <button
+                    {!legacySupplementsLocked && <button
                       type="button"
-                      onClick={() => handleSetRequirementJudgment(sec.id, 'needs_supplement')}
+                      disabled={explanations.loading || explanationWrites.busy}
+                      onClick={() => void handleSetRequirementJudgment(sec.id, 'needs_supplement')}
                       className={`px-3 py-1 rounded-lg text-[12px] font-bold border transition-colors cursor-pointer inline-flex items-center gap-1 ${
                         sec.judgment === 'needs_supplement'
                           ? 'bg-[#FEF3C7] border-[#D97706] text-[#B45309]'
@@ -593,10 +634,11 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
                       }`}
                     >
                       <AlertCircle size={13} /> Cần bổ sung
-                    </button>
+                    </button>}
                     <button
                       type="button"
-                      onClick={() => handleSetRequirementJudgment(sec.id, 'rejected')}
+                      disabled={explanations.loading || explanationWrites.busy}
+                      onClick={() => void handleSetRequirementJudgment(sec.id, 'rejected')}
                       className={`px-3 py-1 rounded-lg text-[12px] font-bold border transition-colors cursor-pointer inline-flex items-center gap-1 ${
                         sec.judgment === 'rejected'
                           ? 'bg-[#FEE2E2] border-[#DC2626] text-[#B91C1C]'
@@ -638,7 +680,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => handleOpenPreview(file)}
+                            onClick={() => handleOpenPreview(file, sec.id)}
                             className="px-2.5 py-1 rounded bg-white border border-[#DCE7EE] text-[11.5px] font-semibold text-[#0D78AE] hover:bg-[#EBF6FC] inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Eye size={12} /> Xem
@@ -666,7 +708,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
           <div className="bg-white rounded-[14px] border border-[#DCE7EE] p-5 space-y-3">
             <h3 className="text-[14.5px] font-bold text-[#172A3A] flex items-center gap-2">
               <MessageSquareWarning size={17} className="text-[#D97706]" />
-              <span>Thẩm định cấp Thành phố & Yêu cầu bổ sung</span>
+              <span>{legacySupplementsLocked ? 'Thẩm định cấp Thành phố' : 'Thẩm định cấp Thành phố & Yêu cầu bổ sung'}</span>
             </h3>
             {currentUser.primaryRole === 'CITY_COMMITTEE' ? (
               <div className="text-[12.5px] text-[#475569] bg-[#F8FBFD] border border-[#DCE7EE] rounded-lg p-3.5 space-y-1.5">
@@ -686,18 +728,19 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
               </div>
             ) : (
               <>
-                <textarea
+                {!legacySupplementsLocked && <textarea
                   rows={3}
                   value={supplementNoteInput}
                   onChange={(e) => setSupplementNoteInput(e.target.value)}
                   placeholder="Nhập nội dung yêu cầu sinh viên bổ sung minh chứng / thuyết minh (nếu cần)..."
                   className="w-full px-3 py-2 text-[12.5px] border border-[#C8D9E6] rounded-lg"
-                />
+                />}
+                {committeeBlocked && <p className="text-sm text-[#526B7C]">{EXPLANATION_COMMITTEE_BLOCK}</p>}
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <Button type="button" variant="secondary" onClick={handleRequestSupplement}>
+                  {!legacySupplementsLocked && <Button type="button" variant="secondary" onClick={handleRequestSupplement}>
                     Gửi yêu cầu bổ sung cho Sinh viên
-                  </Button>
-                  <Button type="button" variant="primary" onClick={handleForwardToCommittee}>
+                  </Button>}
+                  <Button type="button" variant="primary" disabled={committeeBlocked || explanations.loading || explanationWrites.busy} isLoading={submittingToCommittee} onClick={() => void handleForwardToCommittee()}>
                     <Send size={14} className="mr-1.5" />
                     Hoàn tất thẩm định & Trình Hội đồng Thành phố
                   </Button>
@@ -769,6 +812,9 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
         </div>}
 
         {canReviewAtCity && <CollectiveDocumentPreviewModal
+          reviewPanel={preview && previewFile && explanations.capabilities?.enabled && (
+            <EvidenceExplanationPanel detail={explanations} criterionCode={preview.code} evidenceId={previewFile.id} />
+          )}
           previewFile={previewFile}
           previewBlobUrl={previewBlobUrl}
           isLoadingPreview={isLoadingPreview}

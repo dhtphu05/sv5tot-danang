@@ -7,6 +7,7 @@ import { ApplicationEvidence } from '../../../demo/fixtures/studentApplication';
 
 export interface CollectiveDocumentPreviewModalProps {
   previewFile: ApplicationEvidence | null;
+  reviewPanel?: React.ReactNode;
   previewBlobUrl: string | null;
   isLoadingPreview: boolean;
   onClose: () => void;
@@ -15,6 +16,7 @@ export interface CollectiveDocumentPreviewModalProps {
 
 export const CollectiveDocumentPreviewModal: React.FC<CollectiveDocumentPreviewModalProps> = ({
   previewFile,
+  reviewPanel,
   previewBlobUrl,
   isLoadingPreview,
   onClose,
@@ -57,8 +59,7 @@ export const CollectiveDocumentPreviewModal: React.FC<CollectiveDocumentPreviewM
               <h3 className="font-bold text-[15px] text-[#172A3A] truncate">{previewFile.name}</h3>
               <div className="text-[11.5px] text-[#607483] flex items-center gap-2 mt-0.5">
                 <span>{previewFile.size}</span>
-                <span>·</span>
-                <span>Tải lên {previewFile.uploadedAt}</span>
+                {previewFile.uploadedAt && <span>· Tải lên {previewFile.uploadedAt}</span>}
               </div>
             </div>
           </div>
@@ -98,7 +99,8 @@ export const CollectiveDocumentPreviewModal: React.FC<CollectiveDocumentPreviewM
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 p-6 overflow-y-auto bg-[#F1F5F9] flex items-center justify-center min-h-[460px]">
+        {reviewPanel && <div className="max-h-[43vh] shrink-0 overflow-y-auto px-4 py-2">{reviewPanel}</div>}
+        <div className={`flex-1 p-6 overflow-y-auto bg-[#F1F5F9] flex justify-center ${reviewPanel ? 'min-h-[24vh] items-start' : 'min-h-[460px] items-center'}`}>
           {isLoadingPreview ? (
             <div className="text-center py-12 text-[#607483]">
               <div className="w-8 h-8 border-3 border-[#0D78AE] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
@@ -176,7 +178,7 @@ export const CollectiveDocumentPreviewModal: React.FC<CollectiveDocumentPreviewM
                 <div>
                   <h4 className="font-bold text-[16px] text-[#172A3A]">{previewFile.name}</h4>
                   <p className="text-[12.5px] text-[#607483] mt-1">
-                    Tệp tài liệu văn bản Word ({previewFile.size})
+                    Tệp tài liệu văn bản Word{previewFile.size && ` (${previewFile.size})`}
                   </p>
                 </div>
                 <div className="flex flex-col gap-2 pt-2">
@@ -210,7 +212,7 @@ export const CollectiveDocumentPreviewModal: React.FC<CollectiveDocumentPreviewM
                 <div>
                   <h4 className="font-bold text-[16px] text-[#172A3A]">{previewFile.name}</h4>
                   <p className="text-[12.5px] text-[#607483] mt-1">
-                    Tệp bảng tính danh sách minh chứng ({previewFile.size})
+                    Tệp bảng tính danh sách minh chứng{previewFile.size && ` (${previewFile.size})`}
                   </p>
                 </div>
                 <Button
@@ -231,7 +233,7 @@ export const CollectiveDocumentPreviewModal: React.FC<CollectiveDocumentPreviewM
                 <div>
                   <h4 className="font-bold text-[16px] text-[#172A3A]">{previewFile.name}</h4>
                   <p className="text-[12.5px] text-[#607483] mt-1">
-                    Tệp tài liệu đính kèm ({previewFile.size})
+                    Tệp tài liệu đính kèm{previewFile.size && ` (${previewFile.size})`}
                   </p>
                 </div>
                 <Button
@@ -245,7 +247,7 @@ export const CollectiveDocumentPreviewModal: React.FC<CollectiveDocumentPreviewM
                 </Button>
               </div>
             )
-          ) : isRealisticFixture ? (
+          ) : isRealisticFixture && !reviewPanel ? (
             <RealisticCertificatePreview
               fileName={previewFile.name}
               fileType={previewFile.fileType}
@@ -259,10 +261,8 @@ export const CollectiveDocumentPreviewModal: React.FC<CollectiveDocumentPreviewM
                 <h4 className="font-bold text-[16px] text-[#172A3A]">{previewFile.name}</h4>
                 <div className="text-[12px] text-[#607483] mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
                   <span className="font-semibold text-[#334155]">{previewFile.fileType?.toUpperCase()}</span>
-                  <span>·</span>
-                  <span>{previewFile.size}</span>
-                  <span>·</span>
-                  <span>Tải lên {previewFile.uploadedAt}</span>
+                  {previewFile.size && <span>· {previewFile.size}</span>}
+                  {previewFile.uploadedAt && <span>· Tải lên {previewFile.uploadedAt}</span>}
                 </div>
                 <p className="text-[12.5px] text-[#607483] mt-2 leading-relaxed">
                   Tài liệu minh chứng đã được lưu trữ trong hệ thống đề cử. Nhấn nút bên dưới để tải tệp về máy tính và kiểm tra toàn bộ nội dung.

@@ -1,5 +1,12 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Request, RequestHandler, Response } from 'express';
 import { ApiError } from '../../shared/errors/apiError';
+import type { RevisionTx } from '../applicationRevisions/revisionTypes';
+import {
+  assertLegacyCitySupplementAllowed,
+  assertSchoolCityExplanationsComplete,
+  schoolCityExplanationsConfigured,
+} from '../schoolCityExplanations/guards';
 import { isProgramSchoolReviewAwaitingTransfer, type ProgramSchoolReview } from '../schoolReviews/programSchoolReview.policy';
 import {
   compareAndSetPortalProgramRecord,
@@ -131,6 +138,24 @@ export async function requirePortalProgramApplication(
   return app;
 }
 
+const oldCitySupplementStates = new Set([
+  'city_supplement_pending', 'city_supplement_requested', 'city_supplement_returned',
+  'supplement_requested', 'supplement_returned',
+]);
+const cityDecisionStates = new Set([
+  'city_review_completed', 'committee_pending', 'awaiting_committee',
+  'finalized', 'published', 'recognized', 'not_recognized',
+]);
+const programSubmittedFields = [
+  'institutionId', 'institutionName', 'academicYear', 'facultyName', 'contactPhone',
+  'collectiveId', 'collectiveName', 'collectiveType', 'representative',
+  'nominationTitle', 'category', 'nomineeType', 'nomineeName', 'studentId', 'className',
+  'requirements', 'tt01', 'tt02', 'tt03', 'tt04', 'wb01', 'wb02', 'wb03',
+  'submittedRevision', 'submissionRevisionNumber', 'submittedAt', 'submittedDirectlyToCityAt',
+  'schoolReview', 'correctionHistory', 'institutionalSignOff', 'lastUnitAmendment',
+  'supplementRequestNote', 'supplementRequestedAt', 'supplementRespondedAt',
+];
+
 export async function persistPortalProgramApplication(
   track: PortalProgramTrack,
   previous: PortalProgramApplication | undefined,
@@ -138,8 +163,24 @@ export async function persistPortalProgramApplication(
 ): Promise<void> {
   const records = cacheFor(track);
   const idx = records.findIndex((record) => record.id === next.id);
+  const forwardingTrack = track === 'collective' ? 'COLLECTIVE' : 'WHITE_BIRD';
+  let beforeWrite: ((tx: RevisionTx) => Promise<void>) | undefined;
+  if (previous && isProgramCityEligible(track, previous) && schoolCityExplanationsConfigured(forwardingTrack)) {
+    const changesSubmittedFields = programSubmittedFields.some((key) => !isDeepStrictEqual(previous[key], next[key])) ||
+      !isDeepStrictEqual(previous.supplementRequests ?? [], next.supplementRequests ?? []);
+    const changesSupplementState = previous.status !== next.status && oldCitySupplementStates.has(next.status);
+    const recordsDecision = cityDecisionStates.has(next.status);
+    if (changesSubmittedFields || changesSupplementState || recordsDecision) {
+      beforeWrite = async (tx) => {
+        if (changesSubmittedFields || changesSupplementState) {
+          await assertLegacyCitySupplementAllowed(tx, forwardingTrack, next.id);
+        }
+        if (recordsDecision) await assertSchoolCityExplanationsComplete(tx, forwardingTrack, next.id);
+      };
+    }
+  }
   const saved = isNeonDbSyncEnabled()
-    ? await compareAndSetPortalProgramRecord(collectionFor(track), next.id, previous, next)
+    ? await compareAndSetPortalProgramRecord(collectionFor(track), next.id, previous, next, beforeWrite)
     : (idx < 0 ? !previous : records[idx] === previous);
   if (!saved) throw ApiError.conflict('Hồ sơ đã được cập nhật. Vui lòng tải lại trước khi tiếp tục.', 'APPLICATION_VERSION_CONFLICT');
   cachePortalProgramApplication(track, next);

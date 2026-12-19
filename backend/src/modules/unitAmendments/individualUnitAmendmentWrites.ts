@@ -7,6 +7,8 @@ import {
   lockIndividualRevisionRow, readIndividualRevisionRecords, writePortalApplicationRecord,
 } from '../applicationRevisions/individualRevisionAdapter';
 import { canUseApplicationRevision } from '../applicationRevisions/revisionPolicy';
+import { findSchoolCityWindow, readSchoolCityWindows } from '../schoolCityExplanations/policy';
+import { findSchoolCityTarget } from '../schoolCityExplanations/targets';
 import { submittedRevisionOf, type RevisionActor, type RevisionApplication, type RevisionTx } from '../applicationRevisions/revisionTypes';
 
 export type IndividualUnitWrite = {
@@ -16,6 +18,8 @@ export type IndividualUnitWrite = {
   staff: RevisionApplication;
   actor: RevisionActor;
   evidenceTargets: Map<string, string>;
+  cityExplanationReview?: boolean;
+  initialCityWorkspace?: boolean;
 };
 
 export async function readIndividualSupplementEvidenceTargets(tx: RevisionTx, relational: RevisionApplication) {
@@ -58,13 +62,18 @@ function conflict(): ApiError {
 
 export async function captureIndividualUnitWrite(
   id: string, actor: RevisionActor, expected: unknown,
-  options?: { studentSupplementResponse: boolean },
+  options?: { studentSupplementResponse?: boolean; cityExplanationReview?: 'grading' | 'decision' },
 ): Promise<IndividualUnitWrite | undefined> {
-  if (!isNeonDbSyncEnabled() || !['SCHOOL_OFFICER', 'ADMIN', 'STUDENT'].includes(actor.role)) return;
+  if (!isNeonDbSyncEnabled()) return;
+  const cityWindows = options?.cityExplanationReview && ['CITY_OFFICER', 'CITY_MANAGER', 'CITY_COMMITTEE', 'ADMIN'].includes(actor.role)
+    ? readSchoolCityWindows().filter((window) => window.track === 'INDIVIDUAL') : [];
+  const supportsUnitWrite = ['SCHOOL_OFFICER', 'ADMIN', 'STUDENT'].includes(actor.role);
+  if (!supportsUnitWrite && !cityWindows.length) return;
   const configured = process.env.UNIT_AMENDMENTS_ALLOWLIST;
   const studentSupplementResponse = options?.studentSupplementResponse && actor.role === 'STUDENT';
   const cached = portalState.studentApplications[id];
-  if (!studentSupplementResponse && !configured?.includes('individual:') && !cached?.lastUnitAmendment && !individualUnitWriteVersion(cached ?? {})) return;
+  if (!cityWindows.length && !studentSupplementResponse && !configured?.includes('individual:') &&
+      !cached?.lastUnitAmendment && !individualUnitWriteVersion(cached ?? {})) return;
   const prisma = await dbManager.getClient();
   return prisma.$transaction(async (tx) => {
     const idInDatabase = await lockIndividualRevisionRow(tx, id);
@@ -76,9 +85,24 @@ export async function captureIndividualUnitWrite(
       },
     });
     if (!relational?.submittedToSchoolAt) return;
-    const { application, staff } = await readIndividualRevisionRecords(tx, id, true);
-    if (!application || !staff) return;
-    if (!studentSupplementResponse && !application.lastUnitAmendment && !individualUnitWriteVersion(application) &&
+    const cityTarget = cityWindows.length ? await findSchoolCityTarget(tx, 'INDIVIDUAL', id) : null;
+    const cityWindow = cityTarget && findSchoolCityWindow(cityWindows, cityTarget.season, 'INDIVIDUAL', cityTarget.unitId);
+    const cityExplanationReview = cityWindow && new Date() >= cityWindow.opensAt;
+    if (!cityExplanationReview && !supportsUnitWrite) return;
+    if (cityExplanationReview && options?.cityExplanationReview === 'grading' && !cityTarget?.isCityReview) {
+      throw ApiError.conflict('Hồ sơ đã kết thúc thẩm định. Vui lòng tải lại trước khi tiếp tục.', 'CITY_REVIEW_CLOSED');
+    }
+    const { application, staff: savedStaff } = await readIndividualRevisionRecords(tx, id, true);
+    // Older dossiers can have a submitted application before any staff workspace has been saved.
+    const initialCityWorkspace = !savedStaff && cityExplanationReview && options?.cityExplanationReview === 'grading';
+    const staff = initialCityWorkspace
+      ? portalState.individualStaffRecords.find((record) => record.applicationId === id && record.currentReviewStage === 'CITY')
+      : savedStaff;
+    if (!application || !staff) {
+      if (cityExplanationReview) throw conflict();
+      return;
+    }
+    if (!cityExplanationReview && !studentSupplementResponse && !application.lastUnitAmendment && !individualUnitWriteVersion(application) &&
       !canUseApplicationRevision(configured, {
         track: 'individual', seasonId: relational.seasonId, unitId: relational.schoolReviewUnitId,
       })) return;
@@ -99,7 +123,12 @@ export async function captureIndividualUnitWrite(
     if ((revision > 1 || application.lastUnitAmendment || expected !== undefined) && expected !== revision) {
       throw conflict();
     }
-    return { id, actor, relational, application, staff, evidenceTargets: await readIndividualSupplementEvidenceTargets(tx, relational) };
+    return {
+      id, actor, relational, application, staff,
+      evidenceTargets: cityExplanationReview ? new Map<string, string>() : await readIndividualSupplementEvidenceTargets(tx, relational),
+      ...(cityExplanationReview && { cityExplanationReview: true }),
+      ...(initialCityWorkspace && { initialCityWorkspace: true }),
+    };
   });
 }
 
@@ -124,7 +153,7 @@ export async function commitIndividualUnitWrite(
       relational.currentReviewStage !== guard.relational.currentReviewStage ||
       relational.schoolReviewUnitId !== guard.relational.schoolReviewUnitId ||
       !isDeepStrictEqual(relational.supplementRequests, guard.relational.supplementRequests) ||
-      !isDeepStrictEqual(current.application, guard.application) || !isDeepStrictEqual(current.staff, guard.staff)) {
+      !isDeepStrictEqual(current.application, guard.application) || !isDeepStrictEqual(current.staff, guard.initialCityWorkspace ? undefined : guard.staff)) {
       throw conflict();
     }
     const startedAt = options.beginsReview ? application.revisionReviewStartedAt || new Date().toISOString() : undefined;
@@ -144,7 +173,14 @@ export async function commitIndividualUnitWrite(
     };
     await options.normalized?.(tx);
     await writePortalApplicationRecord(tx, 'student_application', guard.id, nextApplication);
-    await writePortalApplicationRecord(tx, 'staff_record', guard.id, nextStaff);
+    if (guard.initialCityWorkspace) {
+      const inserted = await tx.$executeRaw`INSERT INTO portal_persistent_records (collection, record_key, payload)
+        VALUES ('staff_record', ${guard.id}, ${JSON.stringify(nextStaff)}::jsonb)
+        ON CONFLICT (collection, record_key) DO NOTHING`;
+      if (inserted !== 1) throw conflict();
+    } else {
+      await writePortalApplicationRecord(tx, 'staff_record', guard.id, nextStaff);
+    }
     return { application: nextApplication, staff: nextStaff };
   });
   cacheIndividualUnitWrite(guard.id, committed.application, committed.staff);

@@ -802,17 +802,15 @@ export async function sendWhiteBirdApplication(appId: string): Promise<WhiteBird
 /**
  * Cán bộ xét duyệt cấp Thành phố chấm từng thành phần WB01, WB02, WB03
  */
-export function reviewWhiteBirdRequirement(
+function buildWhiteBirdRequirementReview(
   appId: string,
   reqId: WhiteBirdRequirementId,
   judgment: WhiteBirdRequirementJudgment,
   reviewerNote: string,
   officerName: string
 ): WhiteBirdApplication | null {
-  const idx = storeApps.findIndex((a) => a.id === appId);
-  if (idx < 0) return null;
-  const current = storeApps[idx];
-  if (!isWhiteBirdCityEligible(current)) return null;
+  const current = storeApps.find((app) => app.id === appId);
+  if (!current || !isWhiteBirdCityEligible(current)) return null;
   const now = new Date().toISOString();
 
   const judgmentField =
@@ -833,7 +831,7 @@ export function reviewWhiteBirdRequirement(
       ? 'under_review'
       : current.status;
 
-  const updated: WhiteBirdApplication = {
+  return {
     ...current,
     [judgmentField]: judgment,
     [noteField]: reviewerNote,
@@ -842,12 +840,22 @@ export function reviewWhiteBirdRequirement(
     status: nextStatus,
     updatedAt: now,
   };
+}
 
-  const next = [...storeApps];
-  next[idx] = updated;
-  saveToStorage(next);
+export function reviewWhiteBirdRequirement(...args: Parameters<typeof buildWhiteBirdRequirementReview>) {
+  const updated = buildWhiteBirdRequirementReview(...args);
+  if (!updated) return null;
+  cacheWhiteBirdApplication(updated);
   syncAppToBackend(updated);
   return updated;
+}
+
+export async function confirmWhiteBirdRequirementReview(...args: Parameters<typeof buildWhiteBirdRequirementReview>) {
+  const updated = buildWhiteBirdRequirementReview(...args);
+  if (!updated) return null;
+  const { data } = await persistWhiteBirdApplication(updated, { preserveDraft: false });
+  cacheWhiteBirdApplication(data);
+  return data;
 }
 
 /**
@@ -883,18 +891,16 @@ export function requestWhiteBirdSupplementFromUdn(
 /**
  * Cán bộ / Quản lý cấp Thành phố hoàn tất thẩm định và trình Hội đồng xét duyệt Giải thưởng 9/1
  */
-export function completeWhiteBirdOfficerReviewForCommittee(
+function buildWhiteBirdCommitteeSubmission(
   appId: string,
   summaryNote: string,
-  officerName: string
+  officerName: string,
 ): WhiteBirdApplication | null {
-  const idx = storeApps.findIndex((a) => a.id === appId);
-  if (idx < 0) return null;
-  const current = storeApps[idx];
-  if (!isWhiteBirdCityEligible(current)) return null;
+  const current = storeApps.find((app) => app.id === appId);
+  if (!current || !isWhiteBirdCityEligible(current)) return null;
   const now = new Date().toISOString();
 
-  const updated: WhiteBirdApplication = {
+  return {
     ...current,
     status: 'awaiting_committee',
     wb01Judgment: current.wb01Judgment === 'not_reviewed' ? 'approved' : current.wb01Judgment,
@@ -906,12 +912,23 @@ export function completeWhiteBirdOfficerReviewForCommittee(
     committeeSubmittedAt: now,
     updatedAt: now,
   };
+}
 
-  const next = [...storeApps];
-  next[idx] = updated;
-  saveToStorage(next);
+export function completeWhiteBirdOfficerReviewForCommittee(appId: string, summaryNote: string, officerName: string) {
+  const updated = buildWhiteBirdCommitteeSubmission(appId, summaryNote, officerName);
+  if (!updated) return null;
+  cacheWhiteBirdApplication(updated);
   syncAppToBackend(updated);
   return updated;
+}
+
+export async function confirmWhiteBirdCommitteeSubmission(appId: string, summaryNote: string, officerName: string) {
+  const updated = buildWhiteBirdCommitteeSubmission(appId, summaryNote, officerName);
+  if (!updated) return null;
+  const { data } = await persistWhiteBirdApplication(updated, { preserveDraft: false });
+  if (data.status !== 'awaiting_committee') throw new Error('Máy chủ chưa xác nhận đã trình Hội đồng.');
+  cacheWhiteBirdApplication(data);
+  return data;
 }
 
 /**

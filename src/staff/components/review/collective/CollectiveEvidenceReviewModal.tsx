@@ -1,4 +1,6 @@
 import React from 'react';
+import { EvidenceExplanationPanel } from '../../school/EvidenceExplanationPanel';
+import type { ExplanationDetail } from '../../school/useSchoolCityExplanations';
 import {
   X,
   Check,
@@ -17,6 +19,8 @@ import {
 } from '../../../collectiveTypes';
 
 interface CollectiveEvidenceReviewModalProps {
+  explanations?: ExplanationDetail;
+  legacySupplementsLocked: boolean;
   activeEvidenceModalFile: ApplicationEvidence | null;
   onClose: () => void;
   app: CollectiveApplication;
@@ -34,6 +38,9 @@ interface CollectiveEvidenceReviewModalProps {
 
 export const CollectiveEvidenceReviewModal: React.FC<CollectiveEvidenceReviewModalProps> = ({
   activeEvidenceModalFile,
+  activeReqId,
+  explanations,
+  legacySupplementsLocked,
   onClose,
   app,
   currentReqMeta,
@@ -87,13 +94,14 @@ export const CollectiveEvidenceReviewModal: React.FC<CollectiveEvidenceReviewMod
         <div className="flex-1 flex overflow-hidden">
           {/* Document Preview */}
           <div className="flex-1 bg-[#EEF4F8] overflow-hidden flex flex-col">
-            {!(
+            {legacySupplementsLocked || !(
               activeEvidenceModalFile.fileType === 'xlsx' ||
               activeEvidenceModalFile.fileType === 'xls' ||
               activeEvidenceModalFile.fileType === 'csv' ||
               /\.(xlsx|xls|csv)$/i.test(activeEvidenceModalFile.name)
             ) ? (
               <DocumentViewer
+                submittedOnly={legacySupplementsLocked}
                 fileId={activeEvidenceModalFile.id}
                 fileName={activeEvidenceModalFile.name}
                 fileType={activeEvidenceModalFile.fileType || 'pdf'}
@@ -165,6 +173,8 @@ export const CollectiveEvidenceReviewModal: React.FC<CollectiveEvidenceReviewMod
                 </h4>
               </div>
 
+              {explanations && <EvidenceExplanationPanel detail={explanations} criterionCode={activeReqId} evidenceId={activeEvidenceModalFile.id} />}
+
               <div className="space-y-2">
                 <label className="block text-[12px] font-bold text-[#172A3A]">
                   Kết luận thẩm định minh chứng:
@@ -186,7 +196,7 @@ export const CollectiveEvidenceReviewModal: React.FC<CollectiveEvidenceReviewMod
                     </div>
                   </button>
 
-                  <button
+                  {!legacySupplementsLocked && <button
                     type="button"
                     onClick={() => onChangeEvidenceJudgmentDraft('needs_supplement')}
                     className={`p-2.5 rounded-[8px] border text-left cursor-pointer transition-all ${
@@ -199,7 +209,7 @@ export const CollectiveEvidenceReviewModal: React.FC<CollectiveEvidenceReviewMod
                       <AlertTriangle size={14} className="text-[#D97706]" />
                       <span>Cần bổ sung (Thiếu trang / mờ)</span>
                     </div>
-                  </button>
+                  </button>}
 
                   <button
                     type="button"
@@ -258,6 +268,7 @@ export const CollectiveEvidenceReviewModal: React.FC<CollectiveEvidenceReviewMod
               <Button
                 type="button"
                 variant="primary"
+                disabled={explanations?.loading || explanations?.writes.busy || (legacySupplementsLocked && evidenceJudgmentDraft === 'needs_supplement')}
                 onClick={onSaveEvidenceJudgment}
               >
                 Lưu kết quả xét minh chứng

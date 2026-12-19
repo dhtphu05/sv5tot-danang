@@ -32,6 +32,7 @@ import type { IEmailService } from '../../shared/email/email.types';
 import { logger } from '../../shared/logging/logger';
 import type { AuthenticatedActor } from '../authorization/authorization.types';
 import { ApiError } from '../../shared/errors/apiError';
+import { assertLegacyCitySupplementAllowed } from '../schoolCityExplanations/guards';
 import { isSubmittedIndividualDossier } from './individualApplication.policy';
 import type { IndividualAdvisoryEvaluationResult, DeclarationItemInput } from '../criteria/criteria.types';
 
@@ -182,13 +183,15 @@ export class IndividualApplicationService {
 
     this.enforceAccessScope(actor, app);
 
-    // Guard: Locked against draft edit if already submitted and not in supplement state
     if (
       app.currentReviewStage !== 'STUDENT_DRAFT' &&
       app.schoolPreliminaryStatus !== 'SCHOOL_SUPPLEMENT_REQUESTED' &&
       app.cityWorkflowStatus !== 'CITY_SUPPLEMENT_REQUESTED'
     ) {
       throw ApiError.badRequest('Hồ sơ đã nộp không thể chỉnh sửa thông tin bản nháp.');
+    }
+    if (app.currentReviewStage !== 'STUDENT_DRAFT') {
+      await assertLegacyCitySupplementAllowed(undefined, 'INDIVIDUAL', app.id);
     }
 
     // Optimistic Concurrency Lock: verify version
@@ -232,7 +235,7 @@ export class IndividualApplicationService {
     const app = await this.applicationRepo.findById(applicationId);
     if (!app) throw ApiError.notFound('Hồ sơ ứng viên');
     this.enforceAccessScope(actor, app);
-    this.enforceDraftEditable(app);
+    await this.enforceDraftEditable(app);
 
     const declaration = await this.applicationRepo.addDeclaration(
       {
@@ -294,7 +297,7 @@ export class IndividualApplicationService {
     const app = await this.applicationRepo.findById(applicationId);
     if (!app) throw ApiError.notFound('Hồ sơ ứng viên');
     this.enforceAccessScope(actor, app);
-    this.enforceDraftEditable(app);
+    await this.enforceDraftEditable(app);
 
     const existing = await this.applicationRepo.findDeclarationById(declarationId);
     if (!existing || existing.individualApplicationId !== applicationId) {
@@ -339,7 +342,7 @@ export class IndividualApplicationService {
     const app = await this.applicationRepo.findById(applicationId);
     if (!app) throw ApiError.notFound('Hồ sơ ứng viên');
     this.enforceAccessScope(actor, app);
-    this.enforceDraftEditable(app);
+    await this.enforceDraftEditable(app);
 
     const existing = await this.applicationRepo.findDeclarationById(declarationId);
     if (!existing || existing.individualApplicationId !== applicationId) {
@@ -383,7 +386,7 @@ export class IndividualApplicationService {
     const app = await this.applicationRepo.findById(applicationId);
     if (!app) throw ApiError.notFound('Hồ sơ ứng viên');
     this.enforceAccessScope(actor, app);
-    this.enforceDraftEditable(app);
+    await this.enforceDraftEditable(app);
 
     const declaration = await this.applicationRepo.findDeclarationById(input.declarationItemId);
     if (!declaration || declaration.individualApplicationId !== applicationId) {
@@ -432,7 +435,7 @@ export class IndividualApplicationService {
     const app = await this.applicationRepo.findById(applicationId);
     if (!app) throw ApiError.notFound('Hồ sơ ứng viên');
     this.enforceAccessScope(actor, app);
-    this.enforceDraftEditable(app);
+    await this.enforceDraftEditable(app);
 
     await this.applicationRepo.removeEvidenceLink(linkId);
   }
@@ -629,13 +632,16 @@ export class IndividualApplicationService {
     }
   }
 
-  private enforceDraftEditable(app: IndividualApplicationDto): void {
+  private async enforceDraftEditable(app: IndividualApplicationDto): Promise<void> {
     if (
       app.currentReviewStage !== 'STUDENT_DRAFT' &&
       app.schoolPreliminaryStatus !== 'SCHOOL_SUPPLEMENT_REQUESTED' &&
       app.cityWorkflowStatus !== 'CITY_SUPPLEMENT_REQUESTED'
     ) {
       throw ApiError.badRequest('Hồ sơ đã nộp không thể thêm hoặc sửa đổi nội dung khai báo.');
+    }
+    if (app.currentReviewStage !== 'STUDENT_DRAFT') {
+      await assertLegacyCitySupplementAllowed(undefined, 'INDIVIDUAL', app.id);
     }
   }
 }

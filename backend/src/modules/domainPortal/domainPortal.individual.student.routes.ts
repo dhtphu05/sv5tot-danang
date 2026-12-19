@@ -34,6 +34,7 @@ import {
 } from './domainPortal.individual.sync';
 import { dbManager } from '../../shared/database/prismaClient';
 import { ApiError } from '../../shared/errors/apiError';
+import { assertLegacyCitySupplementAllowed } from '../schoolCityExplanations/guards';
 
 import type { IEmailService } from '../../shared/email/email.types';
 import { getEmailService } from '../../shared/email';
@@ -279,6 +280,7 @@ export function registerIndividualStudentPortalRoutes(
       return;
     }
     if (!allowLegacyIndividualEdit(portalState.studentApplications[id], res)) return;
+    await assertLegacyCitySupplementAllowed(undefined, 'INDIVIDUAL', id);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const incoming = (req.body?.application || req.body || {}) as Record<string, any>;
     const isUserMutation = Boolean(req.body?.isUserMutation);
@@ -572,6 +574,7 @@ export function registerIndividualStudentPortalRoutes(
     const { id } = req.params;
     await refreshIndividualSubmittedRevision(id);
     if (!allowLegacyIndividualEdit(portalState.studentApplications[id], res)) return;
+    await assertLegacyCitySupplementAllowed(undefined, 'INDIVIDUAL', id);
     const { criterionId, requirementId, declaration } = (req.body || {}) as {
       criterionId?: string;
       requirementId?: string;
@@ -758,6 +761,7 @@ export function registerIndividualStudentPortalRoutes(
     const { id, declarationId } = req.params;
     await refreshIndividualSubmittedRevision(id);
     if (!allowLegacyIndividualEdit(portalState.studentApplications[id], res)) return;
+    await assertLegacyCitySupplementAllowed(undefined, 'INDIVIDUAL', id);
     const { requirementId } = (req.body || {}) as { requirementId?: string };
 
     const actor = resolveSessionActor(req);
@@ -1021,6 +1025,7 @@ export function registerIndividualStudentPortalRoutes(
     const { id } = req.params;
     await refreshIndividualSubmittedRevision(id);
     const actor = resolveSessionActor(req);
+    await assertLegacyCitySupplementAllowed(undefined, 'INDIVIDUAL', id);
     const write = await captureIndividualUnitWrite(id, actor, req.body?.expectedSubmittedRevision, { studentSupplementResponse: true });
     let workingApplication = write ? structuredClone(write.application) : portalState.studentApplications[id];
     let scopedStaff: Record<string, any> | undefined;
@@ -1467,6 +1472,7 @@ export function registerIndividualStudentPortalRoutes(
     if (write) {
       committed = await commitIndividualUnitWrite(write, workingApplication, updated, {
         normalized: async (tx) => {
+          await assertLegacyCitySupplementAllowed(tx, 'INDIVIDUAL', id);
           const requests = await tx.supplementRequest.findMany({
             where: {
               individualApplicationId: write.relational.id,

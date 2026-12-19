@@ -1,8 +1,8 @@
 {
   "baselineName": "5TOT_DANANG_GOLDEN_FRONTEND_S487A_R3",
   "version": "2.0.0",
-  "createdAt": "2026-12-19T04:08:32.309Z",
-  "totalProtectedFiles": 590,
+  "createdAt": "2026-12-19T04:43:40.124Z",
+  "totalProtectedFiles": 602,
   "files": [
     {
       "path": "index.html",
@@ -425,6 +425,11 @@
       "sha256": "ba3cc89baec9f130d173671aa48e2c56c774ea747a20f3f992f778ffbc8fca0f"
     },
     {
+      "path": "scripts/test-explanation-browser.mjs",
+      "sizeBytes": 22162,
+      "sha256": "c77295b9aa43db4c468bf497d336a81dc25966472ef61bdac44d6a5ba4a6d5d2"
+    },
+    {
       "path": "scripts/verify-golden-manifest.ts",
       "sizeBytes": 3436,
       "sha256": "c7102c61613cbf8b9f40c84951b45e440e6459cccd35a6e623ba942a97a95aa2"
@@ -576,8 +581,8 @@
     },
     {
       "path": "src/components/collective/forms/CollectiveDocumentPreviewModal.tsx",
-      "sizeBytes": 13433,
-      "sha256": "aab80888bf109427e14f0d9b367824ecf75c310956bf34b6d39fe9d6a2c0ada0"
+      "sizeBytes": 13719,
+      "sha256": "c1b2bb968b2cd89a439b343fafd6f7fd08d720d3f6681bdc8bc4e951340a9625"
     },
     {
       "path": "src/components/collective/forms/CollectiveEvidenceArea.tsx",
@@ -721,8 +726,8 @@
     },
     {
       "path": "src/components/evidence/detail/DocumentViewer.tsx",
-      "sizeBytes": 12911,
-      "sha256": "a868045e3b81e660c456061b1ce4a9b1a844eeca47acb16a60445536ded24ef1"
+      "sizeBytes": 13810,
+      "sha256": "a0c0272e6625694c895708085ae39575a0b940862aa6c72e5f39a7457d350a30"
     },
     {
       "path": "src/components/evidence/detail/EvidenceDetailWorkspace.tsx",
@@ -1191,8 +1196,8 @@
     },
     {
       "path": "src/components/white-bird/whiteBirdStore.ts",
-      "sizeBytes": 34223,
-      "sha256": "399f9d6a7e826e317b8b7a88d94a3af16ea892765641e8dec3d5d1d586566147"
+      "sizeBytes": 35248,
+      "sha256": "17513d006925ce168adc7bbc5437aa159f8e8d70eee5afc2911b68e7d6a62da9"
     },
     {
       "path": "src/components/white-bird/whiteBirdTypes.ts",
@@ -1286,8 +1291,8 @@
     },
     {
       "path": "src/entities/application/programSchoolReview.ts",
-      "sizeBytes": 8494,
-      "sha256": "8692008f8328ee5f773bbac03305819a63cbbf98f1b3e5e77171dfb23773bb1e"
+      "sizeBytes": 8811,
+      "sha256": "b2a64db9cc9d123aa0a2d02759e6d870657f261387913777e540548a208ace0a"
     },
     {
       "path": "src/entities/application/revisionEvidence.ts",
@@ -1591,8 +1596,8 @@
     },
     {
       "path": "src/features/staff-workflow/useStaffWorkflowCoordination.ts",
-      "sizeBytes": 66195,
-      "sha256": "38775835519c0847586dd337b68028bf0ac2cc03e54f8b00a5fa0fbf9ba952fb"
+      "sizeBytes": 66995,
+      "sha256": "cd2fac64d2ebea02c1081ccee724c9ca531f3842f7412f9bbb06f996cfedba7d"
     },
     {
       "path": "src/features/student-application/studentRevisionEvidenceUpload.ts",
@@ -1676,8 +1681,8 @@
     },
     {
       "path": "src/pages/staff-portal/StaffPortalPage.tsx",
-      "sizeBytes": 29299,
-      "sha256": "8911a9a0c77c588106fc00c06b97a52dd73b061eee820d7d3f0712b1c62fe6d9"
+      "sizeBytes": 30996,
+      "sha256": "241bd92291ad24748efe28f0e87035f3a1a85630eb470906d736626bf7eac2e9"
     },
     {
       "path": "src/pages/student-portal/StudentPortalPage.tsx",
@@ -1821,8 +1826,8 @@
     },
     {
       "path": "src/staff/collective/collectiveReviewOperations.ts",
-      "sizeBytes": 21370,
-      "sha256": "cc8b999e2a3fe003effdaaa0328c82a2bb31e2da1c4545e092f582a31e15270c"
+      "sizeBytes": 23147,
+      "sha256": "f19d29538b71122c80abdc765b14e07473848b1cb5eafc4997324c9e4e33fe23"
     },
     {
       "path": "src/staff/collective/collectiveStoreCore.ts",
@@ -2086,8 +2091,8 @@
     },
     {
       "path": "src/staff/components/review/CollectiveOfficerReviewWorkspace.tsx",
-      "sizeBytes": 49860,
-      "sha256": "c1e0bc79fc06b7cf89e16ebe909ce6bd8e3583d418a8673611ca1ee2ec4f8860"
+      "sizeBytes": 52958,
+      "sha256": "888e4293becde357adb5cc569594dde2eb67b6f69aecf9a6ed6aa4c67f3ff0d9"
     },
     {
       "path": "src/staff/components/review/ContextualSupplementEditor.tsx",
@@ -2106,13 +2111,13 @@
     },
     {
       "path": "src/staff/components/review/EvidenceReviewViewer.tsx",
-      "sizeBytes": 56463,
-      "sha256": "534f85175cff7448ecaff528401b41c962ba03e1b9b9a1473e55f7b83f6cc44c"
+      "sizeBytes": 56720,
+      "sha256": "875923677af14781828e4bd28cc21b16fc1ba3c7ec781092734d4e884ade62bc"
     },
     {
       "path": "src/staff/components/review/InlineRowReviewControls.tsx",
-      "sizeBytes": 31892,
-      "sha256": "2f41cb5baa5d4c76de8a3ada22756775753b14b88c6a5698a9f196c2690a501e"
+      "sizeBytes": 32098,
+      "sha256": "f77fa7142da38ef88cb2b2e7295ff761e4138266a3f9ff89ef60a802f2902713"
     },
     {
       "path": "src/staff/components/review/OfficerReviewAuxiliaryModals.tsx",
@@ -2121,8 +2126,8 @@
     },
     {
       "path": "src/staff/components/review/OfficerReviewWorkspace.tsx",
-      "sizeBytes": 60330,
-      "sha256": "0b167d16f7ba14b29fcf1984b56d486b30670d9bd0b668c5d311127b0824a118"
+      "sizeBytes": 62214,
+      "sha256": "05d524af03c641c703e93721601e77f5d8e1ccb6324adb7e7ad9c92be6b89567"
     },
     {
       "path": "src/staff/components/review/ProgramForwardingDocumentButton.tsx",
@@ -2131,8 +2136,8 @@
     },
     {
       "path": "src/staff/components/review/RelationalCollectiveCityWorkspace.tsx",
-      "sizeBytes": 16274,
-      "sha256": "58f41b6678c71faec4c94ae048e29dff8ee4fd6dd4ca1b8f63ab538315d7f4e8"
+      "sizeBytes": 19263,
+      "sha256": "767fd734de61d09014f8458acf5b3b6b458740576f4b71d72af547383427f8de"
     },
     {
       "path": "src/staff/components/review/ReviewApplicationHeader.tsx",
@@ -2145,9 +2150,14 @@
       "sha256": "ab0bc17bd3d3ad988c97b27f32715bd9951db6566397b184cec7fde8bbf0f2ed"
     },
     {
+      "path": "src/staff/components/review/ReviewExplanationNotice.tsx",
+      "sizeBytes": 2154,
+      "sha256": "2913c55ebd602caee9babb22654f8384d908b5b726a514a3f2a7555f488d26c2"
+    },
+    {
       "path": "src/staff/components/review/ReviewInspector.tsx",
-      "sizeBytes": 34131,
-      "sha256": "4a09ba06536704d18750b5f8896e68c3274c71b54780af85c9e9412ba142bdff"
+      "sizeBytes": 34168,
+      "sha256": "bdffb26946b01b0dfa1b90f44590df27ceee7e9c0b6614623ced06d99df46137"
     },
     {
       "path": "src/staff/components/review/SupplementRequestFormModal.tsx",
@@ -2171,8 +2181,8 @@
     },
     {
       "path": "src/staff/components/review/collective/CollectiveEvidenceReviewModal.tsx",
-      "sizeBytes": 11885,
-      "sha256": "682697eeebd5cbc20b4f324b211e57c8a5d5c2a6c7d4ed2fc1d66730ecd5d2ea"
+      "sizeBytes": 12598,
+      "sha256": "af1e4e64be0d620ef625aa73c2a36c5774bbc245dd0c020758d06801ae7e7644"
     },
     {
       "path": "src/staff/components/review/copilot/DossierAiSummaryModal.tsx",
@@ -2181,8 +2191,8 @@
     },
     {
       "path": "src/staff/components/review/copilot/ReviewCopilotPanel.tsx",
-      "sizeBytes": 23374,
-      "sha256": "a6409b3d65409c5f9910566a48d3dc65c4d025e8e2fbcdd6118ecb9fae76c638"
+      "sizeBytes": 23404,
+      "sha256": "f9d5884be68be4ef0f43055acab120019baf94f9acd8b1aa1f7c264a7a2ef0f7"
     },
     {
       "path": "src/staff/components/review/criterion/CriterionDeclarationCard.tsx",
@@ -2206,8 +2216,8 @@
     },
     {
       "path": "src/staff/components/review/inspector/InspectorJudgmentSection.tsx",
-      "sizeBytes": 14061,
-      "sha256": "56ee249a7170506e7cc3b7e29fc98ae54e5026230df4d9f398cbfc8ba7d2fbdb"
+      "sizeBytes": 14089,
+      "sha256": "4cbbe6f1d9921b60fba2cabdba76bfa84c785349f19ddad8118784a9ab166ee8"
     },
     {
       "path": "src/staff/components/review/inspector/InspectorRegulationSection.tsx",
@@ -2220,9 +2230,19 @@
       "sha256": "b3f6c5c8b05330d39e7204eff9710e96d8246d8cfae210afc5d8b32485a0bbdb"
     },
     {
+      "path": "src/staff/components/review/reviewEvidenceLocation.ts",
+      "sizeBytes": 2728,
+      "sha256": "3e4be5e97c2a416057e4c5ef1784454fa125d9881fd6d8cbf70ea3dcb3b64e2e"
+    },
+    {
       "path": "src/staff/components/review/useOfficerReviewMutations.ts",
-      "sizeBytes": 19479,
-      "sha256": "ee735eeb1ad0c4ebf4f1f5672cb336d1199a8416c4c384d69dd93c172a4d955e"
+      "sizeBytes": 19541,
+      "sha256": "d51efa17fb4b55dbbc9414c58599382d02e16eba9981f006e7a9a9ed42799569"
+    },
+    {
+      "path": "src/staff/components/school/EvidenceExplanationPanel.tsx",
+      "sizeBytes": 10134,
+      "sha256": "581ec2c88b960b86f20b050d7ee4339ac60b57fa84339bdd9b26e5e856033e42"
     },
     {
       "path": "src/staff/components/school/ProgramSchoolForwardingPanel.tsx",
@@ -2243,6 +2263,11 @@
       "path": "src/staff/components/school/SchoolBackofficeViews.tsx",
       "sizeBytes": 36290,
       "sha256": "b1796ba9de2681eebf75ccf4ca69d857be965d16e489a8252e5447ae4b732e77"
+    },
+    {
+      "path": "src/staff/components/school/SchoolCityExplanationQueue.tsx",
+      "sizeBytes": 13296,
+      "sha256": "bf70df7cb48a2bc1fadc30167378d9ad24022151f75fd9236d6e83514da76efc"
     },
     {
       "path": "src/staff/components/school/SchoolCollectiveConfirmationQueue.tsx",
@@ -2270,14 +2295,24 @@
       "sha256": "07110fafc9ab551ad2a74f9b0fbd27edcca70a6929526681b43d08d511841dcc"
     },
     {
+      "path": "src/staff/components/school/explanationInbox.ts",
+      "sizeBytes": 3800,
+      "sha256": "9f247e5c45ea25b2628da5bb6030544ae3e3401f78b91f8698e0190396c92798"
+    },
+    {
       "path": "src/staff/components/school/programReviewApi.ts",
-      "sizeBytes": 14936,
-      "sha256": "37e9796f576e1c7b17091c1b39be6db21d1a041aa3f89b205f7d5a05536ba033"
+      "sizeBytes": 15302,
+      "sha256": "ff95afcbcf315b985c0aa839b79d0f0c75028f4ba87a83988af5e8c3d036cba9"
     },
     {
       "path": "src/staff/components/school/programReviewData.ts",
       "sizeBytes": 11168,
       "sha256": "7b23fc2d56049ee7fb4349c837e1ff2c5752d2654fe4d9ee400d9398d490024d"
+    },
+    {
+      "path": "src/staff/components/school/schoolCityExplanationApi.ts",
+      "sizeBytes": 4363,
+      "sha256": "55a5c8791dd75f88e626dcc5464f7f666c660a34f85b0cc152ec0f7a4545e06c"
     },
     {
       "path": "src/staff/components/school/unitAmendmentEditorModel.ts",
@@ -2288,6 +2323,11 @@
       "path": "src/staff/components/school/unitAmendmentProgramFields.ts",
       "sizeBytes": 8099,
       "sha256": "1c7c95900bda0a1a31a52cbb3c9137801730ba49fef9fdabd3771a25ea6d1d9b"
+    },
+    {
+      "path": "src/staff/components/school/useSchoolCityExplanations.ts",
+      "sizeBytes": 6138,
+      "sha256": "7acc7a1efa3a2e7096f2f11b409cd5949226c6dd971b8d130cf1a105e347a5aa"
     },
     {
       "path": "src/staff/components/school/useSchoolForwardingPdf.ts",
@@ -2301,13 +2341,13 @@
     },
     {
       "path": "src/staff/components/shell/AwardProgramContextBar.tsx",
-      "sizeBytes": 10693,
-      "sha256": "0395b8610b5f5d0561f3a2d9adeb6616fd331f8b89070dac2d0931b096bff4bc"
+      "sizeBytes": 10943,
+      "sha256": "490852cea8385f4cd9f69f2b8c86310479a851486c5f506b390fdc66484ecd2d"
     },
     {
       "path": "src/staff/components/shell/StaffAppShell.tsx",
-      "sizeBytes": 21241,
-      "sha256": "7f6f761c7b98370263c774b30df28959428e95282dcbffcdb72deba373b52215"
+      "sizeBytes": 21852,
+      "sha256": "b30e3526971f8879eb55c5f91fee5a24f40177aadde330894a31629f39961738"
     },
     {
       "path": "src/staff/components/views/StaffBackofficeViews.tsx",
@@ -2446,8 +2486,8 @@
     },
     {
       "path": "src/staff/permissions.ts",
-      "sizeBytes": 11806,
-      "sha256": "cf792c5879e0ec9b729d0576229f6e4ea2281c49854ff74a2431ea78f51b9022"
+      "sizeBytes": 12417,
+      "sha256": "22544e0a04955764140ff95b381f0405bf12a2eba4f4d1dd231b8bedf8e0e211"
     },
     {
       "path": "src/staff/programCityEligibility.ts",
@@ -2486,8 +2526,8 @@
     },
     {
       "path": "src/staff/types.ts",
-      "sizeBytes": 11172,
-      "sha256": "cd1d00071cd6dbc155b9e8aa8f5df6b6bb736ea9a0e5c5f4ae5fc0f7aaa91934"
+      "sizeBytes": 11259,
+      "sha256": "c6078f61c313328a561414318ab55c039714f1a5c4c9761f620b781effe6c6b6"
     },
     {
       "path": "src/test/adminSeasonSchedule.test.ts",
@@ -2548,6 +2588,21 @@
       "path": "src/test/dual-mode-backend.test.ts",
       "sizeBytes": 44769,
       "sha256": "1ea6c1f111e7e6f2b36b0e1c2fa09460b7a668b427e3fa021ca336560f1d1527"
+    },
+    {
+      "path": "src/test/evidenceExplanationPanel.test.ts",
+      "sizeBytes": 3414,
+      "sha256": "7ce97f0558157ced385f5c8ddb55d4c0460a2ce8c2b5a76faf79a8115904f2d7"
+    },
+    {
+      "path": "src/test/explanationInbox.test.ts",
+      "sizeBytes": 8895,
+      "sha256": "30ba0afc8c5b4585ede34e2afc20e73b35ba5ad8d01680c935d730b784d8ced0"
+    },
+    {
+      "path": "src/test/explanationReviewWrites.test.ts",
+      "sizeBytes": 3780,
+      "sha256": "1144f040e8e8c54099ecfd828d74dbdff78168f752f0b32eddd6ae2eb33616a9"
     },
     {
       "path": "src/test/individualFirstSubmission.test.ts",
@@ -2633,6 +2688,11 @@
       "path": "src/test/relationalCollectiveCity.test.ts",
       "sizeBytes": 7009,
       "sha256": "63c88792b1801d762c763a08df932f00d8e2f4764eddc4c13598fc819031ebce"
+    },
+    {
+      "path": "src/test/reviewEvidenceLocation.test.ts",
+      "sizeBytes": 3931,
+      "sha256": "56f5befce32ecbe7e4a1d102ac687de348cf1e6dd8295d52e697d79e086f574d"
     },
     {
       "path": "src/test/revisionEvidenceClient.test.ts",
@@ -2821,8 +2881,8 @@
     },
     {
       "path": "src/widgets/officer-review/OfficerReviewInspectorHost.tsx",
-      "sizeBytes": 2235,
-      "sha256": "440080c49d8f05bd02ef3a1b1ce495be56d3deda0bacd152ee171ea19671112a"
+      "sizeBytes": 2271,
+      "sha256": "abfb5bee94f06497fdb36b4433b6c8f32a0e12026c2b9240969ceb6dba40f316"
     },
     {
       "path": "src/widgets/officer-review/OfficerReviewOverlaysAndDemoBar.tsx",
@@ -2871,8 +2931,8 @@
     },
     {
       "path": "src/widgets/staff-backoffice/StaffCollectiveReviewRoute.tsx",
-      "sizeBytes": 11487,
-      "sha256": "dad18b4977b54d6232151cdb29537153a3ec1071f49dfc506625260d677cdc63"
+      "sizeBytes": 11962,
+      "sha256": "41ea2fd30d9435b8a0ce6b7055a80829b6b964d098585dfdc46696088b52ead1"
     },
     {
       "path": "src/widgets/staff-backoffice/StaffOverviewAndWorkload.tsx",
@@ -2881,8 +2941,8 @@
     },
     {
       "path": "src/widgets/staff-backoffice/StaffQueueAndUtilityViews.tsx",
-      "sizeBytes": 35912,
-      "sha256": "caf5ab677f9a935c6591430b22011bf58d9181448c5c82d4e9130e4bb0fd88da"
+      "sizeBytes": 36573,
+      "sha256": "cb587ebc891e5292f6a08006f7b7487dd23196a3190c89d369ba95d235859c49"
     },
     {
       "path": "src/widgets/staff-backoffice/StaffReviewLink.tsx",
@@ -2891,8 +2951,8 @@
     },
     {
       "path": "src/widgets/staff-backoffice/StaffWhiteBirdReviewRoute.tsx",
-      "sizeBytes": 47352,
-      "sha256": "2016f9441dfb97e8e637417bba3592c20ffebecdc7676d0f75dbaaee86bbc3ba"
+      "sizeBytes": 51365,
+      "sha256": "b282d5db3efcfd3f73cc7576ac4638b4080ea0dbcf15676c2fdbe80a9ab2380c"
     },
     {
       "path": "src/widgets/staff-backoffice/staffTableColumns.tsx",

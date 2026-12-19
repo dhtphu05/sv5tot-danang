@@ -11,6 +11,7 @@ import {
   SharedOperationalTable,
 } from '../../staff/components/shared/SharedOperationalTable';
 import { CollectiveOfficerReviewWorkspace } from '../../staff/components/review/CollectiveOfficerReviewWorkspace';
+import { useSchoolCityExplanationDetail } from '../../staff/components/school/useSchoolCityExplanations';
 import { RelationalCollectiveCityWorkspace } from '../../staff/components/review/RelationalCollectiveCityWorkspace';
 import { isRelationalCityCollective } from '../../staff/components/review/relationalCollectiveCity';
 import { CollectiveCommitteeWorkspace } from '../../staff/components/committee/CollectiveCommitteeWorkspace';
@@ -79,6 +80,11 @@ export const StaffCollectiveReviewRoute: React.FC<
     ? collectiveApps.find((a) => a.assignedOfficerId === currentUser.id) || collectiveApps[0]
     : undefined);
   const currentAppIsWaiting = Boolean(currentApp && isCollectiveWaitingForSchoolTransfer(currentApp));
+  const explanations = useSchoolCityExplanationDetail(
+    'COLLECTIVE', `${currentUser.id}:${currentUser.primaryRole}`,
+    collectiveWorkspaceOpen && !currentAppIsWaiting && currentUser.primaryRole === 'CITY_OFFICER' ? currentApp?.id : undefined,
+    currentApp?.submittedRevision,
+  );
 
   // Simplified for SRW-4 Business Correction: All authorized City reviewers access the shared collective review queue
   const assignedCollectiveApps = collectiveApps;
@@ -141,6 +147,7 @@ export const StaffCollectiveReviewRoute: React.FC<
             application={currentApp}
             currentUser={currentUser}
             onApplicationUpdated={cacheCollectiveApplication}
+            explanations={explanations}
           />
         ) : isCommitteeRole ? (
           <CollectiveCommitteeWorkspace
@@ -157,6 +164,7 @@ export const StaffCollectiveReviewRoute: React.FC<
             currentOfficerId={currentUser.id}
             currentUserRole={currentUser.roleLabel}
             isManager={isManager}
+            explanations={explanations}
           />
         )}
       </div>

@@ -10,6 +10,7 @@
  * Respects BACKEND_DATABASE_MODE="offline" safety gate.
  */
 
+import { assertSchoolCityExplanationsComplete } from '../schoolCityExplanations/guards';
 import type { Prisma, PrismaClient, PrismaTransactionScope } from '@prisma/client';
 import { getEnvironment } from '../../config/environment';
 import { ApiError } from '../../shared/errors/apiError';
@@ -179,6 +180,7 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
 
     // Atomic transaction: deactivate previous decisions, insert new decision, update application status
     return prisma.$transaction(async (tx) => {
+      await assertSchoolCityExplanationsComplete(tx, data.track, data.applicationId);
       if (data.track === 'INDIVIDUAL') {
         await tx.committeeDecisionRecord.updateMany({
           where: { individualApplicationId: data.applicationId, isCurrentActive: true },
@@ -312,6 +314,7 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
     }
 
     await prisma.$transaction(async (tx) => {
+      await assertSchoolCityExplanationsComplete(tx, data.track, data.applicationId);
       if (data.track === 'INDIVIDUAL') {
         await tx.committeeDecisionRecord.updateMany({
           where: { individualApplicationId: data.applicationId, isCurrentActive: true },
@@ -429,6 +432,7 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
     }
 
     return prisma.$transaction(async (tx) => {
+      await assertSchoolCityExplanationsComplete(tx, data.track, data.applicationIds);
       const batch = await tx.recognitionDecisionBatch.create({
         data: {
           seasonId: data.seasonId,

@@ -56,7 +56,7 @@ export interface ReviewCopilotPanelProps {
   evidenceList: ApplicationEvidence[];
   onApplyStatus: (status: StaffItemReviewStatus, unsuitableReason?: string, considerationReason?: string) => void;
   onInsertInternalNote: (note: string) => void;
-  onOpenSupplementWithDraft: (draftMessage: string) => void;
+  onOpenSupplementWithDraft?: (draftMessage: string) => void;
 }
 
 export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
@@ -335,7 +335,7 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
                   </button>
                 )}
 
-                {analysis.draftSupplementMessage && (
+                {analysis.draftSupplementMessage && onOpenSupplementWithDraft && (
                   <button
                     type="button"
                     onClick={() => onOpenSupplementWithDraft(analysis.draftSupplementMessage!)}

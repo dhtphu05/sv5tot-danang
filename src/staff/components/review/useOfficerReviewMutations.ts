@@ -59,7 +59,8 @@ export interface UseOfficerReviewMutationsProps {
     updater: (
       prevWorkspace: ApplicationReviewWorkspaceState,
       prevStudentApp: StudentApplicationData
-    ) => any
+    ) => any,
+    intent?: 'autosaveEvidenceNote',
   ) => Promise<boolean>;
   showToast: (msg: string) => void;
 }
@@ -271,7 +272,7 @@ export function useOfficerReviewMutations({
             },
           },
         };
-      });
+      }, 'autosaveEvidenceNote');
     },
     [
       effectiveCanMutate,

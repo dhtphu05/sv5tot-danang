@@ -13,6 +13,8 @@ import {
   getCollectiveApplicationById,
   getAllCollectiveApplications,
   saveCollectiveApplication,
+  cacheCollectiveApplication,
+  persistCollectiveApplication,
 } from "./collectiveStoreCore";
 import { CITY_REVIEW_OFFICERS } from "../fixtures/staffDataset";
 import { isCollectiveCityEligible } from "../programCityEligibility";
@@ -188,15 +190,15 @@ export function startCityReview(
   return true;
 }
 
-export function saveCityRequirementJudgment(
+function buildCityRequirementJudgment(
   appId: string,
   reqId: CollectiveRequirementId,
   judgment: CityRequirementJudgment,
   notes: string | undefined,
   actor: { name: string; role?: string }
-): boolean {
+): CollectiveApplication | null {
   const app = getCollectiveApplicationById(appId);
-  if (!app || !isCollectiveCityEligible(app)) return false;
+  if (!app || !isCollectiveCityEligible(app)) return null;
 
   const now = new Date().toISOString();
   const prevRecord = app.cityRequirementReviews?.[reqId];
@@ -300,7 +302,7 @@ export function saveCityRequirementJudgment(
     failed: 'Chưa đạt',
   };
 
-  const updatedApp: CollectiveApplication = {
+  return {
     ...app,
     status: nextStatus,
     cityRequirementReviews: updatedReviews,
@@ -323,21 +325,36 @@ export function saveCityRequirementJudgment(
       },
     ],
   };
+}
 
-  saveCollectiveApplication(updatedApp);
+export function saveCityRequirementJudgment(...args: Parameters<typeof buildCityRequirementJudgment>) {
+  const updated = buildCityRequirementJudgment(...args);
+  if (!updated) return false;
+  saveCollectiveApplication(updated);
   return true;
 }
 
-export function saveCityEvidenceJudgment(
+async function confirmCityJudgment(updated: CollectiveApplication | null) {
+  if (!updated) return false;
+  const { data } = await persistCollectiveApplication(updated, { preserveDraft: false });
+  cacheCollectiveApplication(data);
+  return true;
+}
+
+export function confirmCityRequirementJudgment(...args: Parameters<typeof buildCityRequirementJudgment>) {
+  return confirmCityJudgment(buildCityRequirementJudgment(...args));
+}
+
+function buildCityEvidenceJudgment(
   appId: string,
   reqId: CollectiveRequirementId,
   evidenceId: string,
   status: CityEvidenceJudgment | string,
   notes: string | undefined,
   actor: { name: string; role?: string }
-): boolean {
+): CollectiveApplication | null {
   const app = getCollectiveApplicationById(appId);
-  if (!app || !isCollectiveCityEligible(app)) return false;
+  if (!app || !isCollectiveCityEligible(app)) return null;
 
   const now = new Date().toISOString();
   const prevRecord = app.cityEvidenceReviews?.[evidenceId];
@@ -371,7 +388,7 @@ export function saveCityEvidenceJudgment(
       ? 'city_in_review'
       : app.status;
 
-  const updatedApp: CollectiveApplication = {
+  return {
     ...app,
     status: nextStatus,
     cityEvidenceReviews: updatedEvidenceReviews,
@@ -390,9 +407,17 @@ export function saveCityEvidenceJudgment(
       },
     ],
   };
+}
 
-  saveCollectiveApplication(updatedApp);
+export function saveCityEvidenceJudgment(...args: Parameters<typeof buildCityEvidenceJudgment>) {
+  const updated = buildCityEvidenceJudgment(...args);
+  if (!updated) return false;
+  saveCollectiveApplication(updated);
   return true;
+}
+
+export function confirmCityEvidenceJudgment(...args: Parameters<typeof buildCityEvidenceJudgment>) {
+  return confirmCityJudgment(buildCityEvidenceJudgment(...args));
 }
 
 export function getCollectiveReviewProgress(app: CollectiveApplication): {
@@ -495,7 +520,7 @@ export function canCompleteCityReview(app: CollectiveApplication): {
   return { canComplete: true, unreviewedRequirements: [] };
 }
 
-export function completeCityReview(
+function buildCityReviewCompletion(
   appId: string,
   summaryNote: string,
   actor: { name: string; role: string }
@@ -533,12 +558,26 @@ export function completeCityReview(
     ],
   };
 
-  saveCollectiveApplication(updatedApp);
   return {
     success: true,
     message: 'Đã hoàn tất xét hồ sơ tập thể cấp Thành phố thành công!',
     application: updatedApp,
   };
+}
+
+export function completeCityReview(appId: string, summaryNote: string, actor: { name: string; role: string }) {
+  const result = buildCityReviewCompletion(appId, summaryNote, actor);
+  if (result.application) saveCollectiveApplication(result.application);
+  return result;
+}
+
+export async function confirmCityReviewCompletion(appId: string, summaryNote: string, actor: { name: string; role: string }) {
+  const result = buildCityReviewCompletion(appId, summaryNote, actor);
+  if (!result.application) return result;
+  const { data } = await persistCollectiveApplication(result.application, { preserveDraft: false });
+  if (data.status !== 'city_review_completed') throw new Error('Máy chủ chưa xác nhận đã hoàn tất thẩm định.');
+  cacheCollectiveApplication(data);
+  return { ...result, application: data };
 }
 
 export function reopenCityReview(

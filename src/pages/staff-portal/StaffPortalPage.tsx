@@ -55,6 +55,9 @@ import { isCollectiveCityEligible } from '../../staff/programCityEligibility';
 import { StaffAppShell } from '../../staff/components/shell/StaffAppShell';
 import { StaffBackofficeViews } from '../../staff/components/views/StaffBackofficeViews';
 import { OfficerReviewWorkspace } from '../../staff/components/review/OfficerReviewWorkspace';
+import { explanationNotifications } from '../../staff/components/school/explanationInbox';
+import { SchoolCityExplanationQueue } from '../../staff/components/school/SchoolCityExplanationQueue';
+import { useSchoolCityExplanationQueue } from '../../staff/components/school/useSchoolCityExplanations';
 import { SchoolBackofficeViews } from '../../staff/components/school/SchoolBackofficeViews';
 import { CommitteeApplicationWorkspace } from '../../staff/components/committee/CommitteeApplicationWorkspace';
 import { PrototypeDemoToolbar } from '../../components/demo/PrototypeDemoToolbar';
@@ -382,6 +385,22 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
   handleDeleteOperationalApplication,
 }) => {
   const isCityOfficer = staffUser.primaryRole === 'CITY_OFFICER';
+  const isSchoolOfficer = staffUser.primaryRole === 'SCHOOL_OFFICER';
+  const currentSeason = getCurrentSeason(adminSeasons);
+  const explanationActorId = isBackendMode() && (isSchoolOfficer || isCityOfficer)
+    ? [staffUser.primaryRole, staffUser.id, staffUser.schoolReviewUnitId].join(':')
+    : '';
+  const inExplanationQueue = (isSchoolOfficer && staffRouteId === 'school_city_explanations') ||
+    (isCityOfficer && staffRouteId === 'city_explanations');
+  // Staff season data is bootstrapped from fixtures. Ask the API for its active season.
+  const explanationQueue = useSchoolCityExplanationQueue(explanationActorId, '', inExplanationQueue);
+  const visibleNotifications = explanationQueue.visible &&
+    (staffRouteId === 'school_notifications' || staffRouteId === 'notifications')
+    ? [...explanationNotifications(explanationQueue.items, staffUser.primaryRole), ...staffNotifications]
+    : staffNotifications;
+  const explanationCount = explanationQueue.visible
+    ? explanationQueue.items.filter(item => isSchoolOfficer ? item.canRespond : item.canResolve).length
+    : undefined;
   const cityReviewId = isBackendMode() && isCityOfficer && handleReloadOfficerWorkspace &&
     staffRouteId === 'application_review'
     ? selectedStaffAppId
@@ -522,11 +541,12 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
         assignedCount={assignedCount}
         attentionCount={attentionCount}
         supplementCount={supplementCount}
+        explanationCount={explanationCount}
         unassignedCount={unassignedCount}
         committeeCount={committeeSummary.totalInCommitteeScope}
         committeeWaitingDecisionCount={committeeWaitingList.length}
         unreadNotificationCount={unreadStaffNotifs}
-        currentSeason={getCurrentSeason(adminSeasons)}
+        currentSeason={currentSeason}
         seasons={staffUser.primaryRole === 'ADMIN' ? adminSeasons : undefined}
         onSwitchSeason={
           staffUser.primaryRole === 'ADMIN'
@@ -547,7 +567,14 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
           ).length
         }
       >
-        {staffRouteId === 'application_review' &&
+        {inExplanationQueue && explanationActorId ? (
+          <SchoolCityExplanationQueue
+            key={explanationActorId + ':' + currentSeason?.id}
+            actorId={explanationActorId}
+            school={isSchoolOfficer}
+            queue={explanationQueue}
+          />
+        ) : staffRouteId === 'application_review' &&
         staffUser.primaryRole === 'CITY_COMMITTEE' &&
         selectedStaffRecord &&
         activeCommitteeCase ? (
@@ -624,9 +651,9 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
           <SchoolBackofficeViews
             currentUser={staffUser}
             activeRouteId={staffRouteId}
-            currentSeason={getCurrentSeason(adminSeasons)}
+            currentSeason={currentSeason}
             applications={staffApplications}
-            notifications={staffNotifications}
+            notifications={visibleNotifications}
             schoolWorkspaces={officerWorkspaceMap}
             onOpenApplicationReview={handleOpenStaffApplicationReview}
             onSelectRoute={(nextRoute) => {
@@ -651,7 +678,7 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
             applications={isCityOfficer && staffRouteId === 'applications'
               ? officerListApplications
               : effectiveStaffApplications}
-            notifications={staffNotifications}
+            notifications={visibleNotifications}
             committeeCases={committeeCasesMap}
             activeCommitteeScenarioId={activeCommitteeScenarioId}
             onSelectCommitteeScenario={(scId) =>

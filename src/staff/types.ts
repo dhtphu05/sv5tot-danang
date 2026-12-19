@@ -336,6 +336,7 @@ export interface StaffNotificationItem {
   tone: 'brand' | 'warning' | 'success' | 'neutral';
   targetRoute: StaffRouteId;
   targetApplicationId?: string;
+  targetExplanationId?: string;
 }
 
 export type StaffRouteId =
@@ -367,6 +368,8 @@ export type StaffRouteId =
   | 'school_applications'
   | 'school_pending'
   | 'school_supplements'
+  | 'school_city_explanations'
+  | 'city_explanations'
   | 'school_collective_queue'
   | 'school_awaiting_forward'
   | 'school_forwarded'

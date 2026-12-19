@@ -65,6 +65,7 @@ export interface InlineRowReviewControlsProps {
     payload: SupplementRequestFormPayload
   ) => boolean | Promise<boolean>;
   isSchoolStage?: boolean;
+  allowSupplementRequest?: boolean;
   compact?: boolean;
   isAlternativeOption?: boolean;
   groupType?: string;
@@ -81,6 +82,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
   onOpenSupplementModal,
   onSendSupplementRequest,
   isSchoolStage = false,
+  allowSupplementRequest = true,
   compact = false,
   isAlternativeOption = false,
   groupType,
@@ -537,7 +539,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
               <span className="text-[10.5px] font-medium text-[#B45309] leading-tight">
                 {quickInsight.reasonText}
               </span>
-              {quickInsight.draftSupplementMessage && !isNeedsSupplement && (
+              {allowSupplementRequest && quickInsight.draftSupplementMessage && !isNeedsSupplement && (
                 <button
                   type="button"
                   onClick={(e) => handleOpenSupplement(e, quickInsight.draftSupplementMessage)}
@@ -575,7 +577,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
       {hasNoEvidence && (
         <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-[#FEF6EB] border border-[#FADDB6] text-[11px] text-[#B45309] font-medium select-none">
           <AlertTriangle size={12} className="shrink-0 text-[#D97706]" />
-          <span>Theo Hướng dẫn số 14-HD/BTK-HSVTP: Chưa có tệp minh chứng đối chiếu (bấm Yêu cầu bổ sung)</span>
+          <span>Theo Hướng dẫn số 14-HD/BTK-HSVTP: Chưa có tệp minh chứng đối chiếu{allowSupplementRequest ? ' (bấm Yêu cầu bổ sung)' : ''}</span>
         </div>
       )}
 
@@ -667,6 +669,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
           </span>
         </button>
 
+        {allowSupplementRequest && <>
         <span className="text-[#CBD5E1]">·</span>
 
         <button
@@ -682,6 +685,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
           <AlertTriangle size={11.5} />
           <span>{isNeedsSupplement ? 'Đang yêu cầu BS' : 'Yêu cầu bổ sung'}</span>
         </button>
+        </>}
       </div>
 
       {/* Comparison diff preview for returned supplement */}
@@ -719,7 +723,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
       )}
 
       {/* Inline Contextual Supplement Editor (fallback when modal handler is not provided) */}
-      {!onOpenSupplementModal && isContextualSupplementOpen && (
+      {allowSupplementRequest && !onOpenSupplementModal && isContextualSupplementOpen && (
         <ContextualSupplementEditor
           criterionId={criterionId}
           requirementId={requirement.id}

@@ -23,6 +23,7 @@ import {
   StaffRouteId,
   StaffUser,
 } from '../../staff/types';
+import { getPathForStaffRoute } from '../../staff/permissions';
 import { CURRENT_STAFF_SEASON } from '../../staff/fixtures/staffDataset';
 import {
   SharedOperationalTable,
@@ -114,7 +115,7 @@ export const StaffNotificationsRouteView: React.FC<
           {roleNotifications.map((notif) => (
             <div
               key={notif.id}
-              className={`p-4 flex items-start justify-between gap-4 ${
+              className={`p-4 flex flex-wrap items-start justify-between gap-4 ${
                 notif.isUnread ? 'bg-[#F8FCFF]' : 'bg-white'
               }`}
             >
@@ -134,20 +135,28 @@ export const StaffNotificationsRouteView: React.FC<
                 </h3>
                 <p className="text-[13px] text-[#4A6275]">{notif.summary}</p>
               </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  onMarkNotificationRead?.(notif.id);
-                  if (notif.targetApplicationId) {
-                    onOpenApplicationReview(notif.targetApplicationId);
-                  } else {
-                    onSelectRoute(notif.targetRoute);
-                  }
-                }}
-              >
-                Mở xử lý
-              </Button>
+              {notif.targetExplanationId ? (
+                <a href={getPathForStaffRoute(notif.targetRoute, notif.targetApplicationId) + '?explanationId=' + encodeURIComponent(notif.targetExplanationId)}
+                  target="_blank" rel="noopener noreferrer"
+                  className="shrink-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#096892] hover:bg-slate-50">
+                  Mở giải trình<span className="sr-only"> trong tab mới</span>
+                </a>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    onMarkNotificationRead?.(notif.id);
+                    if (notif.targetApplicationId) {
+                      onOpenApplicationReview(notif.targetApplicationId);
+                    } else {
+                      onSelectRoute(notif.targetRoute);
+                    }
+                  }}
+                >
+                  Mở xử lý
+                </Button>
+              )}
             </div>
           ))}
         </div>

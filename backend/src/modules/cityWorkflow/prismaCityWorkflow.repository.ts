@@ -33,6 +33,7 @@ import { collectiveAtCityWhere } from '../collectiveApplications/collectiveAppli
 import type { CollectiveApplicationDto, CollectiveWorkflowStatus } from '../collectiveApplications/collectiveApplication.types';
 import { assertCollectiveAtCity, collectiveReviewCriteria } from '../schoolReviews/programSchoolReview.policy';
 import { readCityApplicationCounts } from './prismaCityApplicationCounts';
+import { assertSchoolCityExplanationsComplete, schoolCityExplanationsConfigured } from '../schoolCityExplanations/guards';
 
 const editableCollectiveReviewStages: readonly CollectiveWorkflowStatus[] = [
   'CITY_UNASSIGNED',
@@ -447,51 +448,56 @@ export class PrismaCityWorkflowRepository implements ICityWorkflowRepository {
     expectedVersion?: number
   ): Promise<void> {
     const prisma = await this.getPrisma();
-    const current = await this.requireIndividualAtCity(prisma, applicationId);
+    const complete = async (tx: PrismaTransactionScope): Promise<void> => {
+      await assertSchoolCityExplanationsComplete(tx, 'INDIVIDUAL', applicationId);
+      const current = await this.requireIndividualAtCity(tx, applicationId);
 
-    if (
-      current.cityWorkflowStatus === 'COMMITTEE_PENDING' ||
-      current.currentReviewStage === 'COMMITTEE_FINALIZATION' ||
-      current.currentReviewStage === 'COMPLETED'
-    ) {
-      throw ApiError.conflict(
-        'Hồ sơ đã được hoàn tất thẩm định và đang ở giai đoạn Hội đồng xét chọn.',
-        'APPLICATION_ALREADY_COMPLETED'
-      );
-    }
+      if (
+        current.cityWorkflowStatus === 'COMMITTEE_PENDING' ||
+        current.currentReviewStage === 'COMMITTEE_FINALIZATION' ||
+        current.currentReviewStage === 'COMPLETED'
+      ) {
+        throw ApiError.conflict(
+          'Hồ sơ đã được hoàn tất thẩm định và đang ở giai đoạn Hội đồng xét chọn.',
+          'APPLICATION_ALREADY_COMPLETED'
+        );
+      }
 
-    const validStages = ['CITY_IN_REVIEW', 'CITY_UNASSIGNED', 'CITY_ASSIGNED', 'CITY_SUPPLEMENT_RESUBMITTED'];
-    if (!validStages.includes(current.cityWorkflowStatus)) {
-      throw ApiError.badRequest(
-        `Trạng thái hồ sơ không hợp lệ để hoàn tất thẩm định (${current.cityWorkflowStatus}).`,
-        'INVALID_WORKFLOW_STATE'
-      );
-    }
+      const validStages = ['CITY_IN_REVIEW', 'CITY_UNASSIGNED', 'CITY_ASSIGNED', 'CITY_SUPPLEMENT_RESUBMITTED'];
+      if (!validStages.includes(current.cityWorkflowStatus)) {
+        throw ApiError.badRequest(
+          `Trạng thái hồ sơ không hợp lệ để hoàn tất thẩm định (${current.cityWorkflowStatus}).`,
+          'INVALID_WORKFLOW_STATE'
+        );
+      }
 
-    if (current.openSupplementCount > 0) {
-      throw ApiError.badRequest(
-        `Không thể hoàn tất thẩm định khi còn ${current.openSupplementCount} yêu cầu bổ sung chưa xử lý.`,
-        'OPEN_SUPPLEMENTS_PENDING'
-      );
-    }
+      if (current.openSupplementCount > 0) {
+        throw ApiError.badRequest(
+          `Không thể hoàn tất thẩm định khi còn ${current.openSupplementCount} yêu cầu bổ sung chưa xử lý.`,
+          'OPEN_SUPPLEMENTS_PENDING'
+        );
+      }
 
-    if (expectedVersion !== undefined && (current as any).version !== undefined && (current as any).version !== expectedVersion) {
-      throw ApiError.conflict(
-        'Hồ sơ đã bị thay đổi bởi phiên làm việc khác (xung đột phiên bản).',
-        'VERSION_CONFLICT'
-      );
-    }
+      if (expectedVersion !== undefined && current.version !== undefined && current.version !== expectedVersion) {
+        throw ApiError.conflict(
+          'Hồ sơ đã bị thay đổi bởi phiên làm việc khác (xung đột phiên bản).',
+          'VERSION_CONFLICT'
+        );
+      }
 
-    await prisma.individualApplication.update({
-      where: { id: applicationId },
-      data: {
-        cityWorkflowStatus: 'COMMITTEE_PENDING',
-        currentReviewStage: 'COMMITTEE_FINALIZATION',
-        cityReviewCompletedAt: new Date(),
-        cityOfficerSummaryNote: note,
-        version: { increment: 1 },
-      },
-    });
+      await tx.individualApplication.update({
+        where: { id: applicationId },
+        data: {
+          cityWorkflowStatus: 'COMMITTEE_PENDING',
+          currentReviewStage: 'COMMITTEE_FINALIZATION',
+          cityReviewCompletedAt: new Date(),
+          cityOfficerSummaryNote: note,
+          version: { increment: 1 },
+        },
+      });
+    };
+    if (schoolCityExplanationsConfigured('INDIVIDUAL')) await prisma.$transaction(complete);
+    else await complete(prisma);
   }
 
   public async completeCollectiveReview(
@@ -502,6 +508,7 @@ export class PrismaCityWorkflowRepository implements ICityWorkflowRepository {
   ): Promise<void> {
     const prisma = await this.getPrisma();
     await prisma.$transaction(async (tx) => {
+      await assertSchoolCityExplanationsComplete(tx, 'COLLECTIVE', applicationId);
       const current = await this.requireCollectiveAtCity(tx, applicationId);
       if (current.workflowStatus !== 'CITY_REVIEW_COMPLETED') {
         this.assertCollectiveReviewEditable(current.workflowStatus);

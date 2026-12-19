@@ -64,6 +64,10 @@ import { CollectiveCompleteReviewDialog } from './collective/CollectiveCompleteR
 import { CollectiveAuditHistoryModal } from './collective/CollectiveAuditHistoryModal';
 import { ApplicationEvidence } from '../../../demo/fixtures/studentApplication';
 import { ProgramForwardingDocumentButton } from './ProgramForwardingDocumentButton';
+import { confirmCityEvidenceJudgment, confirmCityRequirementJudgment, confirmCityReviewCompletion } from '../../collective/collectiveReviewOperations';
+import { EXPLANATION_COMMITTEE_BLOCK, explanationBlocksCommittee, type ExplanationDetail } from '../school/useSchoolCityExplanations';
+import { ReviewExplanationNotice } from './ReviewExplanationNotice';
+import { locateProgramEvidence } from './reviewEvidenceLocation';
 import { getProgramError, openProgramDocument, resolveProgramEvidence } from '../school/programReviewApi';
 import {
   isCollectiveCityEligible,
@@ -78,6 +82,7 @@ export interface CollectiveOfficerReviewWorkspaceProps {
   currentOfficerId?: string;
   currentUserRole?: string;
   isManager?: boolean;
+  explanations?: ExplanationDetail;
 }
 
 export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewWorkspaceProps> = ({
@@ -87,7 +92,12 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
   currentOfficerId = 'staff-off-nam',
   currentUserRole = 'Cán bộ xét duyệt',
   isManager = false,
+  explanations,
 }) => {
+  const explanationCommitteeBlocked = explanations && explanationBlocksCommittee(explanations);
+  const explanationWrites = explanations?.capabilities?.enabled || explanations?.error ? explanations.writes : undefined;
+  const explanationLoading = Boolean(explanations?.loading);
+  const legacySupplementsLocked = explanationLoading || Boolean(explanations?.error || explanations?.capabilities?.legacySupplementsLocked);
   // Sync live application data from store
   const [app, setApp] = useState<CollectiveApplication>(initialApp);
   const [activeReqId, setActiveReqId] = useState<CollectiveRequirementId>('TT01');
@@ -103,6 +113,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
 
   // Complete Review Dialog & Audit History Modal
   const [isCompleteModalOpen, setIsCompleteModalOpen] = useState(false);
+  const [completingReview, setCompletingReview] = useState(false);
   const [completeSummaryNote, setCompleteSummaryNote] = useState(
     'Cán bộ đã thẩm định độc lập 4/4 điều kiện xét chọn cấp Thành phố Đà Nẵng và chuyển hồ sơ lên Hội đồng.'
   );
@@ -165,7 +176,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
     setReqNoteDraft(
       rev?.officerNotes || (rev as { notes?: string } | undefined)?.notes || ''
     );
-  }, [activeReqId, cityRequirementReviews]);
+  }, [activeReqId, currentReqReview?.judgment, currentReqReview?.officerNotes, (currentReqReview as { notes?: string } | undefined)?.notes]);
 
   // Calculations for TT02 (100% threshold)
   const tt02ParticipationRate =
@@ -209,7 +220,8 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
   };
 
   // Handler: Save Requirement Review Judgment (Section 35, 37)
-  const handleSaveRequirementJudgment = (overrideJudgment?: CityRequirementJudgment) => {
+  const handleSaveRequirementJudgment = async (overrideJudgment?: CityRequirementJudgment) => {
+    if (explanationLoading || explanationWrites?.busy) return;
     if (isReadOnly) {
       if (app.status === 'city_review_completed') {
         showToast('Hồ sơ đã hoàn tất thẩm định. Vui lòng mở lại hồ sơ nếu muốn điều chỉnh.');
@@ -217,6 +229,10 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
       return;
     }
     const judgmentToSave = overrideJudgment || reqJudgmentDraft;
+    if (legacySupplementsLocked && judgmentToSave === 'needs_supplement') {
+      showToast('Hãy chọn kết luận hoặc yêu cầu giải trình tại từng minh chứng.');
+      return;
+    }
 
     // P0 Business Requirement: Reviewer must verify each supporting evidence file before saving positive conclusion
     if (judgmentToSave === 'suitable') {
@@ -246,36 +262,41 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
       }
     }
 
-    saveCityRequirementJudgment(
-      app.id,
-      activeReqId,
-      judgmentToSave,
-      reqNoteDraft,
-      { name: currentOfficerName, role: currentUserRole }
-    );
-    refreshApp();
-    showToast(`Đã lưu kết quả thẩm định ${activeReqId}: ${getJudgmentLabel(judgmentToSave)}`);
+    const actor = { name: currentOfficerName, role: currentUserRole };
+    try {
+      const saved = explanationWrites
+        ? await explanationWrites.run(() => confirmCityRequirementJudgment(app.id, activeReqId, judgmentToSave, reqNoteDraft, actor))
+        : saveCityRequirementJudgment(app.id, activeReqId, judgmentToSave, reqNoteDraft, actor);
+      if (!saved) return;
+      refreshApp();
+      showToast(`Đã lưu kết quả thẩm định ${activeReqId}: ${getJudgmentLabel(judgmentToSave)}`);
+    } catch (cause) {
+      showToast(getProgramError(cause));
+    }
   };
 
-  // Handler: Quick Set Evidence Judgment Inline
-  const handleQuickSetEvidenceJudgment = (
-    fileId: string,
-    fileName: string,
-    judgment: CityEvidenceJudgment
+  const saveEvidenceJudgment = async (
+    file: ApplicationEvidence,
+    judgment: CityEvidenceJudgment,
+    notes?: string,
   ) => {
-    if (isReadOnly) return;
-    saveCityEvidenceJudgment(
-      app.id,
-      activeReqId,
-      fileId,
-      judgment,
-      judgment === 'suitable'
-        ? 'Minh chứng phù hợp theo quy chế'
-        : 'Minh chứng chưa đáp ứng yêu cầu',
-      { name: currentOfficerName, role: currentUserRole }
-    );
-    refreshApp();
-    showToast(`Đã ghi nhận minh chứng "${fileName}": ${getEvidenceJudgmentLabel(judgment)}`);
+    if (isReadOnly || explanationLoading || explanationWrites?.busy) return;
+    if (legacySupplementsLocked && judgment === 'needs_supplement') return;
+    const actor = { name: currentOfficerName, role: currentUserRole };
+    const note = notes ?? (judgment === 'suitable'
+      ? 'Minh chứng phù hợp theo quy chế'
+      : 'Minh chứng chưa đáp ứng yêu cầu');
+    try {
+      const saved = explanationWrites
+        ? await explanationWrites.run(() => confirmCityEvidenceJudgment(app.id, activeReqId, file.id, judgment, note, actor))
+        : saveCityEvidenceJudgment(app.id, activeReqId, file.id, judgment, note, actor);
+      if (!saved) return;
+      refreshApp();
+      showToast(`Đã ghi nhận minh chứng "${file.name}": ${getEvidenceJudgmentLabel(judgment)}`);
+      setActiveEvidenceModalFile((current) => current === file ? null : current);
+    } catch (cause) {
+      showToast(getProgramError(cause));
+    }
   };
 
   // Handler: Open Evidence Inspector Modal (Viewing != Reviewing!)
@@ -296,35 +317,26 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
     }
   };
 
-  // Handler: Save Evidence Review Judgment (Section 34)
-  const handleSaveEvidenceJudgment = () => {
-    if (isReadOnly || !activeEvidenceModalFile) return;
-    saveCityEvidenceJudgment(
-      app.id,
-      activeReqId,
-      activeEvidenceModalFile.id,
-      evidenceJudgmentDraft,
-      evidenceNoteDraft,
-      { name: currentOfficerName, role: currentUserRole }
-    );
-    refreshApp();
-    showToast(`Đã lưu kết quả xét minh chứng: ${activeEvidenceModalFile.name} (${getEvidenceJudgmentLabel(evidenceJudgmentDraft)})`);
-    setActiveEvidenceModalFile(null);
-  };
-
   // Handler: Complete Review (Section 45, 46, 47)
-  const handleConfirmCompleteReview = () => {
-    if (isReadOnly) return;
-    const res = completeCityReview(app.id, completeSummaryNote, {
-      name: currentOfficerName,
-      role: currentUserRole,
-    });
-    if (res.success) {
-      refreshApp();
-      setIsCompleteModalOpen(false);
-      showToast('Đã hoàn tất xét duyệt hồ sơ tập thể cấp Thành phố Đà Nẵng!');
-    } else {
-      showToast(res.message);
+  const handleConfirmCompleteReview = async () => {
+    if (isReadOnly || explanationCommitteeBlocked || explanationLoading || completingReview || explanationWrites?.busy) return;
+    setCompletingReview(true);
+    try {
+      const actor = { name: currentOfficerName, role: currentUserRole };
+      const res = explanationWrites
+        ? await explanationWrites.run(() => confirmCityReviewCompletion(app.id, completeSummaryNote, actor))
+        : completeCityReview(app.id, completeSummaryNote, actor);
+      if (res.success) {
+        refreshApp();
+        setIsCompleteModalOpen(false);
+        showToast('Đã hoàn tất xét duyệt hồ sơ tập thể cấp Thành phố Đà Nẵng!');
+      } else {
+        showToast(res.message);
+      }
+    } catch (cause) {
+      showToast(getProgramError(cause));
+    } finally {
+      setCompletingReview(false);
     }
   };
 
@@ -535,8 +547,8 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
                 variant="primary"
                 size="sm"
                 onClick={() => setIsCompleteModalOpen(true)}
-                disabled={isReadOnly || !completionCheck.canComplete}
-                title={completionCheck.reason}
+                disabled={isReadOnly || !completionCheck.canComplete || explanationCommitteeBlocked || explanationLoading || explanationWrites?.busy}
+                title={explanationCommitteeBlocked ? EXPLANATION_COMMITTEE_BLOCK : completionCheck.reason}
                 className="gap-1.5 shadow-sm"
               >
                 <CheckCircle2 size={15} />
@@ -548,6 +560,18 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
       </header>
 
       {/* Main Workspace Body: 3 Areas */}
+      {explanations && <ReviewExplanationNotice detail={explanations} onInspect={(item) => {
+        const location = locateProgramEvidence([
+          { id: 'TT01' as const, evidence: tt01.evidenceFiles },
+          { id: 'TT02' as const, evidence: tt02.evidenceFiles },
+          { id: 'TT03' as const, evidence: tt03.evidenceFiles },
+          { id: 'TT04' as const, evidence: tt04.evidenceFiles },
+        ], item);
+        if (!location) return false;
+        setActiveReqId(location.code);
+        handleOpenEvidenceInspector(location.file);
+        return true;
+      }} />}
       <div className="flex-1 max-w-7xl w-full mx-auto px-6 py-5 flex gap-6 overflow-hidden">
         {/* AREA 1 (LEFT RAIL): 4 Requirements Navigation (Section 12 & 15) */}
         <div className="w-76 shrink-0 flex flex-col gap-2.5 overflow-y-auto">
@@ -751,7 +775,8 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
                             <>
                               <button
                                 type="button"
-                                onClick={() => handleQuickSetEvidenceJudgment(file.id, file.name, 'suitable')}
+                                disabled={explanationLoading || explanationWrites?.busy}
+                                onClick={() => void saveEvidenceJudgment(file, 'suitable')}
                                 className={`h-[30px] px-2.5 rounded-[7px] text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                                   evStatus === 'suitable' || evStatus === 'valid'
                                     ? 'bg-[#16A34A] text-white shadow-2xs'
@@ -764,7 +789,8 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleQuickSetEvidenceJudgment(file.id, file.name, 'unsuitable')}
+                                disabled={explanationLoading || explanationWrites?.busy}
+                                onClick={() => void saveEvidenceJudgment(file, 'unsuitable')}
                                 className={`h-[30px] px-2.5 rounded-[7px] text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                                   evStatus === 'unsuitable' || evStatus === 'invalid'
                                     ? 'bg-[#DC2626] text-white shadow-2xs'
@@ -908,7 +934,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
                   </div>
                 </button>
 
-                <button
+                {!legacySupplementsLocked && <button
                   type="button"
                   onClick={() => setReqJudgmentDraft('needs_supplement')}
                   disabled={isReadOnly}
@@ -922,7 +948,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
                     <AlertTriangle size={14} className="text-[#D97706]" />
                     <span className="text-[12px]">Cần bổ sung</span>
                   </div>
-                </button>
+                </button>}
 
                 <button
                   type="button"
@@ -998,7 +1024,8 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
                 type="button"
                 variant="primary"
                 size="md"
-                onClick={() => handleSaveRequirementJudgment()}
+                disabled={explanationLoading || explanationWrites?.busy}
+                onClick={() => void handleSaveRequirementJudgment()}
                 className="w-full justify-center gap-1.5 shadow-sm"
               >
                 <CheckCircle2 size={15} />
@@ -1048,6 +1075,8 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
       </div>
 
       <CollectiveEvidenceReviewModal
+        explanations={explanations}
+        legacySupplementsLocked={legacySupplementsLocked}
         activeEvidenceModalFile={activeEvidenceModalFile}
         onClose={() => setActiveEvidenceModalFile(null)}
         app={app}
@@ -1057,7 +1086,9 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
         onChangeEvidenceJudgmentDraft={setEvidenceJudgmentDraft}
         evidenceNoteDraft={evidenceNoteDraft}
         onChangeEvidenceNoteDraft={setEvidenceNoteDraft}
-        onSaveEvidenceJudgment={handleSaveEvidenceJudgment}
+        onSaveEvidenceJudgment={() => {
+          if (activeEvidenceModalFile) void saveEvidenceJudgment(activeEvidenceModalFile, evidenceJudgmentDraft, evidenceNoteDraft);
+        }}
       />
 
       <CollectiveCompleteReviewDialog

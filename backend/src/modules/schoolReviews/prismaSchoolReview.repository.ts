@@ -33,6 +33,7 @@ import { getEnvironment } from '../../config/environment';
 import { ApiError } from '../../shared/errors/apiError';
 import { dbManager } from '../../shared/database/prismaClient';
 import { lockIndividualRelationalReview } from '../applicationRevisions/individualRevisionProtection';
+import { assertLegacyCitySupplementAllowed } from '../schoolCityExplanations/guards';
 import type { PrismaClient } from '@prisma/client';
 
 interface RawSchoolJudgmentRecord {
@@ -425,6 +426,7 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
     return prisma.$transaction(async (tx) => {
       const stage = data.requestedByRole === 'CITY_OFFICER' ? 'CITY' : 'SCHOOL';
       const resolvedAppId = await lockIndividualRelationalReview(tx, data.applicationId, data.expectedSubmittedRevision);
+      await assertLegacyCitySupplementAllowed(tx, 'INDIVIDUAL', resolvedAppId);
       const created = (await tx.supplementRequest.create({
         data: {
           track: 'INDIVIDUAL',
@@ -555,6 +557,7 @@ export class PrismaSchoolReviewRepository implements ISchoolReviewRepository {
       if (!current || current.individualApplicationId !== applicationId || current.status !== 'OPEN') {
         throw ApiError.conflict('Yêu cầu bổ sung đã thay đổi. Vui lòng tải lại hồ sơ.', 'UNIT_AMENDMENT_SUPPLEMENT_CONFLICT');
       }
+      await assertLegacyCitySupplementAllowed(tx, 'INDIVIDUAL', applicationId);
       const { expectedSubmittedRevision: _expectedSubmittedRevision, ...response } = data;
       const created = await tx.supplementResponse.create({ data: response }) as RawSupplementResponseRecord;
       await tx.supplementRequest.update({

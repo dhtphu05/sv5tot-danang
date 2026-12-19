@@ -16,6 +16,7 @@ import {
 
 export interface DocumentViewerProps {
   fileId?: string;
+  submittedOnly?: boolean;
   fileName: string;
   fileType?: string;
   fileUrl?: string;
@@ -46,6 +47,7 @@ function resolvePreviewUrl(
  */
 export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   fileId,
+  submittedOnly = false,
   fileName,
   fileType = 'pdf',
   fileUrl,
@@ -65,7 +67,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
     setResolvedBlobUrl(null);
     setIsResolvingBlobUrl(true);
 
-    getEvidenceBlobUrlByIdOrName(fileId, fileName)
+    getEvidenceBlobUrlByIdOrName(fileId, submittedOnly ? undefined : fileName)
       .then((storedUrl) => {
         if (!cancelled) {
           if (storedUrl) {
@@ -83,7 +85,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [fileId, fileName, fileUrl]);
+  }, [fileId, fileName, fileUrl, submittedOnly]);
 
   const handleRelinkLocalFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -105,6 +107,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   const handleZoomOut = () => setZoomLevel((z) => Math.max(65, z - 15));
   const handleResetZoom = () => setZoomLevel(100);
 
+  const needsDownload = submittedOnly && (/\.(docx?|xlsx?|csv)$/i.test(fileName) || /^(docx?|xlsx?|csv)$/i.test(fileType));
   const isPdf = fileName.toLowerCase().endsWith('.pdf') || fileType === 'pdf';
   const usableExplicitUrl =
     fileUrl &&
@@ -121,7 +124,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   return (
     <div className="relative flex-1 h-full bg-[#EEF3F7] overflow-auto flex flex-col min-w-0 select-none">
       {/* Floating Viewer Toolbar for Image files (PDFs use the browser's built-in native PDF toolbar) */}
-      {!isPdf && !effectiveLoading && !isFailed && !isMissingLocalBinary && (
+      {!isPdf && !needsDownload && !effectiveLoading && !isFailed && !isMissingLocalBinary && (
         <div className="sticky top-4 z-20 mx-auto pointer-events-none mt-3">
           <div className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/95 backdrop-blur-md rounded-full shadow-[0_4px_20px_rgba(23,42,58,0.12)] border border-[#DCE7EE] text-[12px] text-[#172A3A]">
             <button
@@ -196,7 +199,12 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
       )}
 
       {/* Missing Local Binary State (for files attached before IndexedDB binary persistence) */}
-      {isMissingLocalBinary && (
+      {isMissingLocalBinary && submittedOnly && (
+        <div role="alert" className="p-6 text-center text-sm text-[#526B7C]">
+          Không mở được minh chứng gốc. Vui lòng đóng và mở lại tệp.
+        </div>
+      )}
+      {isMissingLocalBinary && !submittedOnly && (
         <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
           <div className="p-8 bg-white rounded-[12px] border border-[#DCE7EE] shadow-sm max-w-md flex flex-col items-center">
             <div className="w-12 h-12 rounded-full bg-[#EAF6FC] text-[#126A9C] flex items-center justify-center mb-3">
@@ -271,7 +279,14 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
 
       {/* Render Document: Full-bleed Native Browser PDF Viewer for PDFs, Zoomable Card for Images */}
       {!effectiveLoading && !isFailed && !isMissingLocalBinary && (
-        isPdf ? (
+        needsDownload ? (
+          <div className="m-auto space-y-3 p-5 text-center text-sm">
+            <p>Hãy mở tệp gốc để kiểm tra nội dung minh chứng.</p>
+            <a href={effectiveUrl} download={fileName} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#126A9C] underline">
+              Mở tài liệu gốc
+            </a>
+          </div>
+        ) : isPdf ? (
           <div className="flex-1 w-full h-full min-h-[680px] flex flex-col bg-[#525659]">
             <iframe
               key={effectiveUrl}

@@ -14,9 +14,15 @@ import {
   refreshIndividualSubmittedRevision,
   refreshIndividualSubmittedRevisions,
 } from '../applicationRevisions/individualRevisionProtection';
+import { submittedRevisionOf } from '../applicationRevisions/revisionTypes';
 import { isProtectedIndividualSnapshot } from '../applicationRevisions/individualRevisionStatus';
 import { portalProgramHandler } from './programSchoolReview.store';
 import { ApiError } from '../../shared/errors/apiError';
+import {
+  assertLegacyCitySupplementAllowed,
+  assertSchoolCityExplanationsComplete,
+  schoolCityExplanationsConfigured,
+} from '../schoolCityExplanations/guards';
 import {
   SCHOOL_UNIT_MAP,
   STAFF_SEED_ACCOUNTS,
@@ -365,7 +371,8 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       await refreshIndividualSubmittedRevision(id);
       const actor = resolveSessionActor(req);
       const write = await captureIndividualUnitWrite(
-        id, { ...actor, unitId: normalizeUnitId(actor.unitId) }, req.body?.expectedSubmittedRevision
+        id, { ...actor, unitId: normalizeUnitId(actor.unitId) }, req.body?.expectedSubmittedRevision,
+        { cityExplanationReview: 'grading' },
       );
       const workspaceReview = req.body?.workspaceState ?? req.body?.workspace;
       const beginsReview = requestedOnPortalReview(req.body?.workflowStatus, req.body?.schoolPreliminaryStatus) ||
@@ -506,6 +513,9 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
           )
         : [];
       const waitingSupp = activeWaitingSupps[0];
+      if (isAtCity && (studentSupplementCreated || waitingSupp || workflowStatus === 'supplement_requested')) {
+        await assertLegacyCitySupplementAllowed(undefined, 'INDIVIDUAL', id);
+      }
       const returnedSupp = activeReturnedSupps[0];
       const completedCount = Object.values(completedMap).filter(Boolean).length;
 
@@ -620,11 +630,22 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         nextCriteriaReview.reduce((sum: number, cr: Record<string, any>) => sum + (cr.evidenceCount || 0), 0) +
         otherAchievementsEvidenceCount;
 
-      const isCityReviewCompleted =
-        isAtCity &&
-        actor.role !== 'SCHOOL_OFFICER' &&
-        ((workflowStatus || current.workflowStatus) === 'review_completed' ||
-          completedCount === 5);
+      const canReviewAtCity = isAtCity && actor.role !== 'SCHOOL_OFFICER';
+      const explicitCityCompletion = canReviewAtCity &&
+        ['review_completed', 'needs_committee_review', 'ready_for_finalization', 'finalized_recognized', 'finalized_not_recognized']
+          .includes(workflowStatus);
+      let isCityReviewCompleted = canReviewAtCity &&
+        ((workflowStatus || current.workflowStatus) === 'review_completed' || completedCount === 5);
+      // A fifth criterion can be graded while answers are pending. Explicit completion
+      // remains guarded inside the same transaction as the official decision.
+      if (!explicitCityCompletion && isCityReviewCompleted && write?.cityExplanationReview) {
+        try {
+          await assertSchoolCityExplanationsComplete(undefined, 'INDIVIDUAL', id);
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.code !== 'SCHOOL_CITY_EXPLANATION_PENDING_REVIEW') throw error;
+          isCityReviewCompleted = false;
+        }
+      }
       const flaggedCrit = nextCriteriaReview.find(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (cr: Record<string, any>) =>
@@ -767,11 +788,30 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
           }
         }
       }
-      if (write && resolvedSchoolStatus === 'preliminary_completed' &&
+      if (write && !write.cityExplanationReview && resolvedSchoolStatus === 'preliminary_completed' &&
           (completedCount < 5 || waitingSupp || getIndividualStudentOpenRequests(write).length || updated.unitAmendmentNeedsRecheck?.length)) {
         throw ApiError.conflict('Cần xét lại đầy đủ các tiêu chí trước khi kết luận.', 'SCHOOL_REVIEW_INCOMPLETE');
       }
-      const committed = write ? await commitIndividualUnitWrite(write, reviewApplication, updated, { beginsReview }) : undefined;
+      const committed = write ? await commitIndividualUnitWrite(write, reviewApplication, updated, {
+        beginsReview,
+        normalized: write.cityExplanationReview && (explicitCityCompletion || isCityReviewCompleted)
+          ? async (tx) => {
+              await assertSchoolCityExplanationsComplete(tx, 'INDIVIDUAL', id);
+              if (isCityReviewCompleted) {
+                await tx.individualApplication.update({
+                  where: { id: write.relational.id },
+                  data: {
+                    currentReviewStage: 'COMMITTEE_FINALIZATION',
+                    cityWorkflowStatus: 'COMMITTEE_PENDING',
+                    cityReviewCompletedAt: new Date(),
+                    cityOfficerSummaryNote: latestOperationalNote,
+                    version: { increment: 1 },
+                  },
+                });
+              }
+            }
+          : undefined,
+      }) : undefined;
       if (!write) {
         if (reviewApplication) portalState.studentApplications[id] = reviewApplication;
         portalState.individualStaffRecords[idx] = updated;
@@ -1094,7 +1134,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
   router.post(
     '/individual/applications/:id/committee-decision',
     requireAllowedRoles('CITY_COMMITTEE'),
-    (req: Request, res: Response): void => {
+    portalProgramHandler(async (req, res) => {
       const { id } = req.params;
       const { outcome, internalNote } = (req.body || {}) as {
         outcome?: string;
@@ -1107,14 +1147,16 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       }
 
       const actor = resolveSessionActor(req);
-      const current = portalState.individualStaffRecords[idx];
+      const write = await captureIndividualUnitWrite(
+        id, actor, submittedRevisionOf(portalState.studentApplications[id] ?? {}), { cityExplanationReview: 'decision' }
+      );
+      const current = write?.staff ?? portalState.individualStaffRecords[idx];
       const resolvedOutcome = outcome || 'recognized';
-
-      if (portalState.studentApplications[id]) {
-        portalState.studentApplications[id].status =
-          resolvedOutcome === 'not_recognized' ? 'not_recognized' : 'recognized';
-        portalState.studentApplications[id].reviewStage = 'COMPLETED';
-        portalState.studentApplications[id].councilFeedback = internalNote || '';
+      const application = write ? structuredClone(write.application) : portalState.studentApplications[id];
+      if (application) {
+        application.status = resolvedOutcome === 'not_recognized' ? 'not_recognized' : 'recognized';
+        application.reviewStage = 'COMPLETED';
+        application.councilFeedback = internalNote || '';
       }
 
       const updated = {
@@ -1137,9 +1179,15 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
           decidedAt: new Date().toISOString(),
           decidedBy: actor.name,
         },
-        studentApplication: portalState.studentApplications[id] || current.studentApplication,
+        studentApplication: application || current.studentApplication,
       };
-      portalState.individualStaffRecords[idx] = updated;
+      if (write) {
+        await commitIndividualUnitWrite(write, application, updated, {
+          normalized: (tx) => assertSchoolCityExplanationsComplete(tx, 'INDIVIDUAL', id),
+        });
+      } else {
+        portalState.individualStaffRecords[idx] = updated;
+      }
       savePortalStateToDisk();
 
       appendPortalAuditLog({
@@ -1153,16 +1201,21 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       });
 
       res.status(200).json({ success: true, data: updated });
-    }
+    })
   );
 
   router.post(
     '/individual/results/publish',
     requireAllowedRoles('CITY_COMMITTEE'),
-    (req: Request, res: Response): void => {
+    portalProgramHandler(async (req, res) => {
       const { decisionNumber } = (req.body || {}) as { decisionNumber?: string };
       const finalDecisionNo = decisionNumber || '108/QĐ-HSVTP';
       let publishedCount = 0;
+      if (schoolCityExplanationsConfigured('INDIVIDUAL')) {
+        const ids = portalState.individualStaffRecords.filter((record) => record.finalResultSummary?.outcome)
+          .map((record) => record.applicationId);
+        await assertSchoolCityExplanationsComplete(undefined, 'INDIVIDUAL', ids);
+      }
 
       portalState.individualStaffRecords = portalState.individualStaffRecords.map((rec) => {
         if (rec.finalResultSummary?.outcome) {
@@ -1214,6 +1267,6 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         publishedCount,
         decisionNumber: finalDecisionNo,
       });
-    }
+    })
   );
 }

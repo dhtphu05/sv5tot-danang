@@ -1048,7 +1048,7 @@ export function useStaffWorkflowCoordination({
   const handleMutateOfficerWorkspace = useCallback<
     React.ComponentProps<typeof OfficerReviewWorkspace>['onMutateWorkspaceState']
   >(
-    async (updater) => {
+    async (updater, options) => {
       const targetRecord =
         staffApplications.find((a) => a.applicationId === selectedStaffAppId) ||
         staffApplications[0];
@@ -1103,6 +1103,7 @@ export function useStaffWorkflowCoordination({
       );
 
       let confirmedSchoolReview: StaffApplicationRecord | undefined;
+      let confirmedCityReview: (StaffApplicationRecord & { workspaceState?: ApplicationReviewWorkspaceState }) | undefined;
       const nextSchoolStatus =
         result.nextSchoolPreliminaryStatus ||
         (staffUser.primaryRole === 'SCHOOL_OFFICER'
@@ -1150,17 +1151,22 @@ export function useStaffWorkflowCoordination({
             actor: staffActor,
           }
         );
-        if (staffUser.primaryRole === 'SCHOOL_OFFICER') {
+        const isSchoolReview = staffUser.primaryRole === 'SCHOOL_OFFICER';
+        const explicitlyCompletesCityReview = !isSchoolReview && result.nextStaffStatus === 'review_completed';
+        if (isSchoolReview || options?.cityWrite === 'confirmed') {
           const saved = await saveReview;
-          if (getApiActorContext()?.userId !== currentActor?.userId) {
+          const latestActor = getApiActorContext();
+          if (latestActor?.userId !== currentActor?.userId || latestActor?.role !== currentActor?.role) {
             throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng mở lại hồ sơ.');
           }
           const startsReview = !currentWorkspace.hasStartedReview && result.nextWorkspace.hasStartedReview;
           if (!saved.success || saved.data?.applicationId !== appId ||
-              (startsReview && !saved.data.workspaceState?.hasStartedReview)) {
+              (startsReview && !saved.data.workspaceState?.hasStartedReview) ||
+              (explicitlyCompletesCityReview && !['review_completed', 'needs_committee_review'].includes(saved.data.workflowStatus))) {
             throw new Error('Máy chủ chưa xác nhận thao tác xét duyệt.');
           }
-          confirmedSchoolReview = saved.data;
+          if (isSchoolReview) confirmedSchoolReview = saved.data;
+          else confirmedCityReview = saved.data;
         } else {
           void saveReview.catch(() => {});
         }
@@ -1169,7 +1175,7 @@ export function useStaffWorkflowCoordination({
       setOfficerWorkspaceMap((prev) => {
         const next = {
           ...prev,
-          [appId]: result.nextWorkspace,
+          [appId]: confirmedCityReview?.workspaceState || result.nextWorkspace,
         };
         savePersistedOfficerWorkspaces(next);
         return next;
@@ -1190,6 +1196,7 @@ export function useStaffWorkflowCoordination({
       setStaffApplications((prev) => {
         const nextApps = prev.map((app): StaffApplicationRecord => {
           if (app.applicationId !== appId) return app;
+          if (confirmedCityReview) return { ...app, ...confirmedCityReview };
           const baseCriteriaReview = normalizeCriteriaReviewArray(
             app.criteriaReview
           );
@@ -1262,6 +1269,7 @@ export function useStaffWorkflowCoordination({
             nextSchoolStatus === 'under_review';
           const isCityReviewCompleted =
             staffUser.primaryRole !== 'SCHOOL_OFFICER' &&
+            options?.cityWrite !== 'autosaveEvidenceNote' &&
             ((result.nextStaffStatus || app.workflowStatus) === 'review_completed' ||
               completedCount === 5);
           const flaggedCrit = nextCriteriaReview.find(

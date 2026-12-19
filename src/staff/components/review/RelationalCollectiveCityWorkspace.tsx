@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Eye } from 'lucide-react';
 import { formatVietnamTimestampVi } from '@5tot/contracts';
 import { Button } from '../../../components/buttons/Button';
+import { CollectiveDocumentPreviewModal } from '../../../components/collective/forms/CollectiveDocumentPreviewModal';
 import { Dialog } from '../../../components/feedback/Dialog';
 import { COLLECTIVE_STATUS_LABELS, type CollectiveRequirementId } from '../../collectiveTypes';
 import { isCollectiveCityEligible, isCollectiveWaitingForSchoolTransfer, WAITING_FOR_SCHOOL_TRANSFER_LABEL } from '../../programCityEligibility';
@@ -9,6 +10,10 @@ import type { StaffUser } from '../../types';
 import { getProgramError, openProgramDocument, resolveProgramEvidence } from '../school/programReviewApi';
 import { getRelationalCollectiveCriteria, type ProgramReviewCriterion } from '../school/programReviewData';
 import { ProgramForwardingDocumentButton } from './ProgramForwardingDocumentButton';
+import { EXPLANATION_COMMITTEE_BLOCK, explanationBlocksCommittee, type ExplanationDetail } from '../school/useSchoolCityExplanations';
+import { ReviewExplanationNotice } from './ReviewExplanationNotice';
+import { locateProgramEvidence } from './reviewEvidenceLocation';
+import { EvidenceExplanationPanel } from '../school/EvidenceExplanationPanel';
 import {
   completeRelationalCityReview, loadRelationalCityDetail, projectRelationalCityCollective, publishRelationalCommitteeDecision,
   recordRelationalCommitteeDecision, RELATIONAL_JUDGMENT_LABELS, reopenRelationalCityReview,
@@ -23,10 +28,14 @@ interface RelationalCollectiveCityWorkspaceProps {
   application: RelationalCityCollective;
   currentUser: StaffUser;
   onApplicationUpdated?: (application: RelationalCityCollective) => void;
+  explanations?: ExplanationDetail;
 }
 
-export function RelationalCollectiveCityWorkspace({ application, currentUser, onApplicationUpdated }: RelationalCollectiveCityWorkspaceProps) {
+export function RelationalCollectiveCityWorkspace({ application, currentUser, onApplicationUpdated, explanations }: RelationalCollectiveCityWorkspaceProps) {
+  const explanationCommitteeBlocked = explanations && explanationBlocksCommittee(explanations);
+  const explanationWrites = explanations?.capabilities?.enabled ? explanations.writes : undefined;
   const [detail, setDetail] = useState<RelationalCityDetail | null>(null);
+  const [preview, setPreview] = useState<RelationalPreview>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -70,7 +79,8 @@ export function RelationalCollectiveCityWorkspace({ application, currentUser, on
     setError('');
     setNotice('');
     try {
-      await operation();
+      if (explanationWrites) await explanationWrites.run(operation);
+      else await operation();
       const loaded = await loadRelationalCityDetail(id);
       const projection = projectRelationalCityCollective(loaded);
       if (!projection) throw new Error('Hồ sơ hiện chưa được tiếp nhận ở cấp Thành phố.');
@@ -85,8 +95,9 @@ export function RelationalCollectiveCityWorkspace({ application, currentUser, on
     }
   }
 
-  function openEvidence(evidenceId: string) {
-    void openProgramDocument(() => resolveProgramEvidence({ source: 'relational' }, evidenceId)).catch((cause: unknown) => setError(getProgramError(cause)));
+  function openEvidence(code: string, file: RelationalPreview['file']) {
+    if (explanations?.capabilities?.enabled) return setPreview({ code, file });
+    void openProgramDocument(() => resolveProgramEvidence({ source: 'relational' }, file.id)).catch((cause: unknown) => setError(getProgramError(cause)));
   }
 
   return (
@@ -110,22 +121,32 @@ export function RelationalCollectiveCityWorkspace({ application, currentUser, on
       {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
       {detail && latest && (
         <>
+          {explanations && <ReviewExplanationNotice detail={explanations} onInspect={(item) => {
+            const location = locateProgramEvidence(getRelationalCollectiveCriteria(detail), item);
+            if (!location) return false;
+            setPreview(location);
+            return true;
+          }} />}
+          {preview && explanations && <RelationalEvidencePreview
+            key={preview.file.id} {...preview} explanations={explanations} onClose={() => setPreview(undefined)}
+          />}
           {getRelationalCollectiveCriteria(detail).map((criterion) => (
             <RelationalCriterionCard
               key={`${id}:${criterion.id}`}
               criterion={criterion}
               judgment={judgments.find((item) => item.requirementCode === criterion.id)}
               canJudge={canJudge}
-              busy={busy}
+              busy={busy || Boolean(explanationWrites?.busy)}
               onOpenEvidence={openEvidence}
               onSave={(status, reviewerNote) => void run(() => saveRelationalCityJudgment(id, criterion.id as CollectiveRequirementId, status, reviewerNote), `Đã lưu đánh giá ${criterion.id}.`).catch(() => undefined)}
             />
           ))}
           {canReviewAtCity && isOfficer && (reviewable || reviewed) && <div className={cardClass}>
             <h2 className="text-sm font-bold text-[#172A3A]">Hoàn tất thẩm định Thành phố</h2>
+            {explanationCommitteeBlocked && <p className="text-sm text-[#526B7C]">{EXPLANATION_COMMITTEE_BLOCK}</p>}
             {hasOpenSupplements && <p className="text-sm text-[#526B7C]">Hồ sơ còn yêu cầu bổ sung đang mở.</p>}
             <label className="block text-xs font-semibold text-[#526B7C]">Nhận xét tổng hợp<textarea className={`${fieldClass} mt-1`} value={note} maxLength={2000} rows={2} onChange={(event) => setNote(event.target.value)} /></label>
-            <Button size="sm" variant="primary" disabled={busy || !hasAllJudgments || hasOpenSupplements} onClick={() => void run(() => completeRelationalCityReview(id, detail.application.version, note.trim()), 'Đã hoàn tất thẩm định và chuyển hồ sơ đến Hội đồng.').catch(() => undefined)}>Hoàn tất và trình Hội đồng</Button>
+            <Button size="sm" variant="primary" disabled={busy || !hasAllJudgments || hasOpenSupplements || explanationCommitteeBlocked || explanationWrites?.busy} onClick={() => void run(() => completeRelationalCityReview(id, detail.application.version, note.trim()), 'Đã hoàn tất thẩm định và chuyển hồ sơ đến Hội đồng.').catch(() => undefined)}>Hoàn tất và trình Hội đồng</Button>
           </div>}
           {canReviewAtCity && (awaitingCouncil || reviewed) && (isOfficer || isManager) && (
             <div className={cardClass}>
@@ -149,12 +170,42 @@ export function RelationalCollectiveCityWorkspace({ application, currentUser, on
   );
 }
 
+type RelationalPreview = { code: string; file: ProgramReviewCriterion['evidence'][number] };
+
+function RelationalEvidencePreview({ code, file, explanations, onClose }: RelationalPreview & {
+  explanations: ExplanationDetail;
+  onClose: () => void;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let disposed = false;
+    void resolveProgramEvidence({ source: 'relational' }, file.id).then(
+      value => { if (!disposed) setUrl(value); },
+      cause => { if (!disposed) setError(getProgramError(cause)); },
+    );
+    return () => { disposed = true; };
+  }, [file.id]);
+  return <CollectiveDocumentPreviewModal
+    previewFile={{ ...file, size: '', uploadedAt: '', status: 'has_evidence' }}
+    previewBlobUrl={url}
+    isLoadingPreview={!url && !error}
+    onClose={onClose}
+    onDownload={() => void openProgramDocument(() => resolveProgramEvidence({ source: 'relational' }, file.id))
+      .catch((cause: unknown) => setError(getProgramError(cause)))}
+    reviewPanel={<>
+      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+      <EvidenceExplanationPanel detail={explanations} criterionCode={code} evidenceId={file.id} />
+    </>}
+  />;
+}
+
 interface RelationalCriterionCardProps {
   criterion: ProgramReviewCriterion;
   judgment?: RelationalCityJudgment;
   canJudge: boolean;
   busy: boolean;
-  onOpenEvidence: (id: string) => void;
+  onOpenEvidence: (code: string, file: RelationalPreview['file']) => void;
   onSave: (status: RelationalCityJudgmentStatus, note: string) => void;
 }
 
@@ -171,7 +222,9 @@ function RelationalCriterionCard({ criterion, judgment, canJudge, busy, onOpenEv
         {criterion.details?.map(({ label, value }) => <div key={label}><dt className="text-xs text-[#526B7C]">{label}</dt><dd className="whitespace-pre-wrap break-words text-[#172A3A]">{value}</dd></div>)}
       </dl>}
       {criterion.evidence.length > 0 && <div className="flex flex-wrap gap-2">
-        {criterion.evidence.map((file) => <Button key={file.id} size="sm" iconLeading={<Eye size={14} />} onClick={() => onOpenEvidence(file.id)}>{file.name}</Button>)}
+        {criterion.evidence.map((file) => (
+          <Button key={file.id} size="sm" iconLeading={<Eye size={14} />} onClick={() => onOpenEvidence(criterion.id, file)}>{file.name}</Button>
+        ))}
       </div>}
       {canJudge ? <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs font-semibold text-[#526B7C]">Đánh giá {criterion.id}<select className={`${fieldClass} mt-1`} value={status} disabled={busy} onChange={(event) => setStatus(event.target.value as RelationalCityJudgmentStatus)}>

@@ -16,6 +16,7 @@ import {
   FolderKanban,
   AlertCircle,
   MessageSquareWarning,
+  MessagesSquare,
   UserCheck,
   BarChart3,
   Clock,
@@ -59,6 +60,7 @@ export interface StaffAppShellProps {
   assignedCount?: number;
   attentionCount?: number;
   supplementCount?: number;
+  explanationCount?: number;
   unassignedCount?: number;
   committeeCount?: number;
   committeeWaitingDecisionCount?: number;
@@ -93,6 +95,7 @@ interface StaffNavItemConfig {
     | 'assigned'
     | 'attention'
     | 'supplement'
+    | 'explanation'
     | 'unassigned'
     | 'committee'
     | 'committee_decisions'
@@ -127,6 +130,13 @@ const ALL_STAFF_NAV_ITEMS: StaffNavItemConfig[] = [
     badgeKey: 'school_awaiting_forward',
   },
   {
+    id: 'school_city_explanations',
+    label: 'Giải trình',
+    icon: <MessagesSquare size={15.5} />,
+    group: 'school',
+    badgeKey: 'explanation',
+  },
+  {
     id: 'school_notifications',
     label: 'Thông báo',
     icon: <Bell size={15.5} />,
@@ -155,6 +165,13 @@ const ALL_STAFF_NAV_ITEMS: StaffNavItemConfig[] = [
     icon: <AlertCircle size={15.5} />,
     group: 'core',
     badgeKey: 'attention',
+  },
+  {
+    id: 'city_explanations',
+    label: 'Giải trình',
+    icon: <MessagesSquare size={15.5} />,
+    group: 'core',
+    badgeKey: 'explanation',
   },
   {
     id: 'supplements',
@@ -287,6 +304,7 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
   assignedCount = 0,
   attentionCount = 0,
   supplementCount = 0,
+  explanationCount,
   unassignedCount = 0,
   committeeCount = 0,
   committeeWaitingDecisionCount = 0,
@@ -309,6 +327,9 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
   const activeSidebarId = resolveActiveSidebarNavId(activeRouteId, currentUser);
 
   const visibleNavItems = ALL_STAFF_NAV_ITEMS.filter((item) => {
+    if (item.badgeKey === 'explanation') {
+      return explanationCount !== undefined && canAccessStaffRoute(currentUser, item.id);
+    }
     if (currentUser.primaryRole === 'SCHOOL_OFFICER') {
       return item.group === 'school';
     }
@@ -363,6 +384,8 @@ export const StaffAppShell: React.FC<StaffAppShellProps> = ({
         return assignedCount;
       case 'attention':
         return attentionCount;
+      case 'explanation':
+        return explanationCount ?? 0;
       case 'supplement':
         return supplementCount;
       case 'unassigned':

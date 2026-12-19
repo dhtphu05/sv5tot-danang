@@ -79,6 +79,7 @@ export interface EvidenceReviewViewerProps {
   evidenceRecordsMap?: Record<string, StaffEvidenceReviewRecord>;
   canMutate: boolean;
   viewOnly?: boolean;
+  explanationPanel?: React.ReactNode;
   onClose: () => void;
   onSelectEvidence: (file: ApplicationEvidence) => void;
   onSaveEvidenceNote: (evidenceId: string, note: string) => void;
@@ -89,7 +90,7 @@ export interface EvidenceReviewViewerProps {
     unsuitableReason?: string,
     considerationReason?: string
   ) => void;
-  onTransitionToSupplementRequest: (
+  onTransitionToSupplementRequest?: (
     scope: SelectedReviewScope,
     initialDraft?: string
   ) => void;
@@ -449,6 +450,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
   evidenceRecordsMap = {},
   canMutate,
   viewOnly = false,
+  explanationPanel,
   onClose,
   onSelectEvidence,
   onSaveEvidenceNote,
@@ -563,7 +565,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
 
   const criterionToken = CRITERIA[scope.criterionId];
   const statusMeta = EVIDENCE_REVIEW_STATUS_META[currentEvidenceStatus] || EVIDENCE_REVIEW_STATUS_META.not_reviewed;
-  const currentIndex = evidenceList.findIndex((f) => f.id === evidence.id);
+  const currentIndex = evidenceList.indexOf(evidence);
   const hasPrev = currentIndex > 0;
   const hasNext = currentIndex >= 0 && currentIndex < evidenceList.length - 1;
 
@@ -677,7 +679,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
           {/* Breadcrumb Context: Criterion -> Requirement -> Declaration */}
           <div className="flex items-center gap-2 min-w-0">
             <span className="px-2.5 py-0.5 rounded-[6px] bg-white/12 text-[#7CC4EE] text-[11.5px] font-bold shrink-0">
-              0{criterionToken.number} · {criterionToken.name}
+              {criterionToken ? `0${criterionToken.number} · ${criterionToken.name}` : 'Thành tích khác'}
             </span>
             <span className="text-white/30">→</span>
             <span className="text-[12.5px] text-[#D6E6F2] font-medium truncate max-w-[240px]">
@@ -762,7 +764,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
               Minh chứng của kê khai ({evidenceList.length}):
             </span>
             {evidenceList.map((item, idx) => {
-              const isSelected = item.id === evidence.id;
+              const isSelected = idx === currentIndex;
               const isNew = item.id.includes('supp-new');
               const itemRec = evidenceRecordsMap[item.id];
               const itemStatus = itemRec?.status || 'not_reviewed';
@@ -770,7 +772,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
 
               return (
                 <button
-                  key={item.id}
+                  key={`${item.id}:${idx}`}
                   type="button"
                   onClick={() => onSelectEvidence(item)}
                   className={`px-3 py-1.5 rounded-[10px] text-[11.5px] font-semibold inline-flex items-center gap-2 transition-all shrink-0 cursor-pointer border ${
@@ -840,6 +842,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
             <div className="flex-1 min-h-0 overflow-hidden">
               <DocumentViewer
                 fileId={evidence.id}
+                submittedOnly={Boolean(explanationPanel)}
                 fileName={evidence.name}
                 fileType={evidence.fileType}
                 fileUrl={evidence.url}
@@ -877,6 +880,8 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
                   <span>{statusMeta.label}</span>
                 </span>
               </div>
+
+              {explanationPanel}
 
               {/* 1. Context Kê khai sinh viên */}
               <section className="p-3.5 rounded-[14px] bg-[#F5F8FB] space-y-1">
@@ -1073,7 +1078,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
                   {/* AI Action Shortcuts */}
                   {aiInsight && (
                     <div className="pt-1 flex items-center gap-2 flex-wrap">
-                      {aiInsight.draftSupplementMessage && canMutate && (
+                      {aiInsight.draftSupplementMessage && canMutate && onTransitionToSupplementRequest && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1263,7 +1268,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
                   </button>
 
                   {/* Yêu cầu bổ sung (Transitions cleanly to modal with this evidence context) */}
-                  <button
+                  {onTransitionToSupplementRequest && <button
                     type="button"
                     onClick={() => {
                       onTransitionToSupplementRequest({
@@ -1279,7 +1284,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
                   >
                     <MessageSquareWarning size={13} />
                     <span>Bổ sung</span>
-                  </button>
+                  </button>}
 
                   {/* Không phù hợp */}
                   <button

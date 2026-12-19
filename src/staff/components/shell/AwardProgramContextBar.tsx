@@ -56,6 +56,10 @@ export const AwardProgramContextBar: React.FC<AwardProgramContextBarProps> = ({
         return 'Không gian thẩm định chi tiết hồ sơ';
       case 'attention':
         return 'Hồ sơ cần xử lý & bổ sung';
+      case 'city_explanations':
+        return 'Giải trình của các đơn vị';
+      case 'school_city_explanations':
+        return 'Giải trình với Thành phố';
       case 'supplements':
         return 'Quản lý yêu cầu bổ sung minh chứng';
       case 'collective_review':
@@ -115,6 +119,7 @@ export const AwardProgramContextBar: React.FC<AwardProgramContextBarProps> = ({
 
   const currentProgram = CANONICAL_AWARD_PROGRAM;
   const schoolOfficer = currentUser.primaryRole === 'SCHOOL_OFFICER';
+  const allPrograms = schoolOfficer || activeRouteId === 'city_explanations';
   const seasonYearLabel = formatAcademicYearLabel(
     currentSeason?.schoolYear || '2025–2026'
   );
@@ -140,7 +145,7 @@ export const AwardProgramContextBar: React.FC<AwardProgramContextBarProps> = ({
       {/* Right: Program, Season Switcher & Track Filter */}
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 shrink-0 ml-auto text-[11.5px]">
         <span className="hidden xl:inline font-semibold text-[#475569]">
-          {schoolOfficer ? 'Xét chọn danh hiệu và giải thưởng sinh viên' : `${currentProgram.name} (${currentProgram.organizationLevel})`}
+          {allPrograms ? 'Xét chọn danh hiệu và giải thưởng sinh viên' : `${currentProgram.name} (${currentProgram.organizationLevel})`}
         </span>
 
         <span className="hidden xl:inline text-[#CBD5E1]" aria-hidden="true">
@@ -188,7 +193,7 @@ export const AwardProgramContextBar: React.FC<AwardProgramContextBarProps> = ({
           )}
         </div>
 
-        {!schoolOfficer && <div className="hidden md:flex items-center gap-1.5 pl-2.5 border-l border-[#DFE5EC]">
+        {!allPrograms && <div className="hidden md:flex items-center gap-1.5 pl-2.5 border-l border-[#DFE5EC]">
           <Layers size={12.5} className="text-[#10A37F] shrink-0" />
           {onSelectTrack ? (
             <div className="inline-flex rounded-[4px] p-0.5 bg-[#F1F5F9] border border-[#DFE5EC] text-[11px] font-semibold">

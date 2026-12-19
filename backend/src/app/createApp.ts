@@ -72,6 +72,7 @@ import { PrismaSchoolForwardingBatchRepository } from '../modules/schoolReviews/
 import { SchoolForwardingBatchService } from '../modules/schoolReviews/schoolForwardingBatch.service';
 import { SchoolForwardingBatchController } from '../modules/schoolReviews/schoolForwardingBatch.controller';
 import { createSchoolForwardingBatchRouter } from '../modules/schoolReviews/schoolForwardingBatch.routes';
+import { createSchoolCityExplanationRouter } from '../modules/schoolCityExplanations/routes';
 
 // Collective Applications
 import type { ICollectiveApplicationRepository } from '../modules/collectiveApplications/collectiveApplication.repository';
@@ -305,6 +306,7 @@ export function createApp(dependencies: AppDependencies = {}): Express {
   v2Router.use('/school-reviews', createSchoolReviewRouter(schoolReviewController, sessionService));
   v2Router.use('/collective-applications', createCollectiveApplicationRouter(collectiveController, sessionService));
   v2Router.use('/evidence', createEvidenceRouter(evidenceController, sessionService));
+  v2Router.use('/school-city-explanations', createSchoolCityExplanationRouter(sessionService));
   v2Router.use('/city-workflow', createCityWorkflowRouter(cityWorkflowController, sessionService));
   v2Router.use('/committee', createCommitteeRouter(committeeController, sessionService));
   v2Router.use('/copilot', createCopilotRouter());

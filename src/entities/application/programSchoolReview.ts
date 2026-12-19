@@ -129,7 +129,7 @@ export function createProgramApplicationWriter<T extends ProgramApplicationDraft
     listeners.forEach((listener) => listener());
   };
 
-  const save = (application: T) => {
+  const save = (application: T, { preserveDraft = true } = {}) => {
     const scope = scopeFor();
     const key = `${scope}:${application.id}`;
     const revision = application.updatedAt ?? '';
@@ -142,22 +142,30 @@ export function createProgramApplicationWriter<T extends ProgramApplicationDraft
         `/api/v2/portal/${track}/applications/${encodeURIComponent(application.id)}`,
         { method: 'PUT', body: { application } }
       );
+      if (!preserveDraft && scope !== scopeFor()) {
+        throw new Error('Phiên làm việc đã thay đổi. Vui lòng mở lại hồ sơ.');
+      }
       if (response?.success !== true || response.data?.id !== application.id) {
         throw new Error('Máy chủ chưa xác nhận lưu hồ sơ.');
       }
       return response;
     });
-    const saving: ProgramSaveState<T> = { status: 'saving', revision, draft: application };
+    const saving: ProgramSaveState<T> = { status: 'saving', revision, draft: preserveDraft ? application : undefined };
     writes.set(application.id, write);
     saveStates.set(key, saving);
-    savePending(scope, application.id, application);
+    savePending(scope, application.id, saving.draft);
     publish();
 
     const finish = (status: 'saved' | 'failed', confirmedAt?: string) => {
       if (writes.get(application.id) === write) writes.delete(application.id);
       if (saveStates.get(key) !== saving) return;
       if (status === 'saved') {
-        saveStates.set(key, { status, revision, confirmedAt, confirmation: ++confirmations });
+        saveStates.set(key, {
+          status,
+          revision: preserveDraft ? revision : confirmedAt ?? revision,
+          confirmedAt,
+          confirmation: ++confirmations,
+        });
         savePending(scope, application.id);
       } else {
         saveStates.set(key, { ...saving, status });
