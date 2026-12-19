@@ -534,7 +534,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
   }, [evidence?.id, evidenceRecord, canUseOcr, backend]);
 
   const handleRescanOcr = async () => {
-    if (!canUseOcr || !evidence || isScanningOcr) return;
+    if (backend || !canUseOcr || !evidence || isScanningOcr) return;
     setIsScanningOcr(true);
     try {
       const res = await triggerEvidenceOcr(
@@ -576,7 +576,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
   const hasPrev = currentIndex > 0;
   const hasNext = currentIndex >= 0 && currentIndex < evidenceList.length - 1;
 
-  const baseRecognizedFields = getOfficerRecognizedFields(evidence, declaration);
+  const baseRecognizedFields = backend ? [] : getOfficerRecognizedFields(evidence, declaration);
   const recognizedFields: SystemRecognizedInfoRow[] = ocrResult
     ? [
         {
@@ -592,19 +592,19 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
         },
         {
           label: 'Đơn vị cấp & Thời gian',
-          value: `${ocrResult.issuingAuthority} (${ocrResult.issueDate})`,
+          value: [ocrResult.issuingAuthority, ocrResult.issueDate].filter(Boolean).join(' · ') || 'Đối chiếu trên tệp gốc',
           highlightRegionId: 'authority',
         },
         {
           label: 'Tình trạng dấu & chữ ký xác nhận',
           value:
             ocrResult.hasRedStampOrSignature === 'verified'
-              ? 'Có dấu xác nhận và chữ ký hợp lệ'
+              ? 'AI nhận diện dấu hoặc chữ ký. Cần đối chiếu bản gốc.'
               : 'Chưa rõ dấu xác nhận — Cần kiểm tra trực tiếp',
           highlightRegionId: 'authority',
         },
       ]
-    : backend ? [] : baseRecognizedFields;
+    : baseRecognizedFields;
   const rawAiInsight = backend ? undefined : getEvidenceAiInsight(evidence.id);
   const isRealMinhChungFile = Boolean(evidence.url?.includes('/minhchung_test/'));
   const aiInsight =
@@ -962,7 +962,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
               </div>
 
               {/* 2. Level 4: Contextual AI Evidence Insights (City-Level Only) */}
-              {canUseOcr && (
+              {canUseOcr && (!backend || cityAi.data) && (
                 <section className="space-y-2">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-1.5">
@@ -972,7 +972,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
                       </h4>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      {!cityAi.data && ocrResult && (
+                      {!backend && ocrResult && (
                         <span
                           className={`inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded-full border ${
                             ocrResult.matchWithDeclaration === 'matched' &&
@@ -995,7 +995,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
                           </span>
                         </span>
                       )}
-                      {!cityAi.data && !cityAi.loading && <button
+                      {!backend && <button
                         type="button"
                         onClick={handleRescanOcr}
                         disabled={isScanningOcr}

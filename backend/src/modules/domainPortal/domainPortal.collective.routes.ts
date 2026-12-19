@@ -19,7 +19,6 @@ import {
   appendPortalAuditLog,
   savePortalStateToDisk,
   resolveSessionActor,
-  isTestRuntime,
   requireAllowedRoles,
   type StoredEvidenceRecord,
 } from './domainPortal.state';
@@ -29,8 +28,6 @@ import {
   persistEvidenceRecordToNeonDb,
   deleteEvidenceRecordFromNeonDb,
 } from './domainPortal.dbSync';
-import { isCityAiEnabled } from '../cityAi/config';
-import { extractEvidenceWithOpenAI } from '../copilot/openaiOcr.service';
 import { ApiError } from '../../shared/errors/apiError';
 import { assertLegacyCitySupplementAllowed } from '../schoolCityExplanations/guards';
 import { getUdnMemberInstitution, normalizeInstitutionId } from '../institutions/udnMemberInstitutions';
@@ -1019,28 +1016,6 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       details: `Tải lên minh chứng "${metadataRecord.name}" (${metadataRecord.size}) cho ${requirementOrCriterionId}`,
     });
     savePortalStateToDisk();
-
-    // The City worker processes the official forwarded version, not drafts at upload time.
-    const studentApp = portalState.studentApplications[applicationId] as Record<string, any> | undefined;
-    const dossier = program?.app ?? studentApp;
-    const usesCityWorker = isCityAiEnabled(
-      program?.app.schoolReview?.seasonId ?? dossier?.seasonId,
-      program?.app.schoolReview?.unitId ?? dossier?.schoolReviewUnitId,
-    );
-    if (!isTestRuntime() && !usesCityWorker) void extractEvidenceWithOpenAI({
-      evidenceId,
-      fileName,
-      mimeType: EXT_TO_MIME[ext] || 'application/pdf',
-      fileBase64: base64Content,
-      fileUrl: resolvedViewUrl,
-      studentFullName: studentApp?.fullName || studentApp?.studentName,
-      studentCode: studentApp?.studentCode,
-      schoolName: studentApp?.schoolName || studentApp?.university,
-      criterionId: requirementOrCriterionId,
-      declaredValue: typeof (req.body as any)?.declaredValue === 'string' ? (req.body as any).declaredValue : undefined,
-    }).catch(() => {
-      // background OCR failure is non-blocking for student upload
-    });
 
     res.status(201).json({
       success: true,

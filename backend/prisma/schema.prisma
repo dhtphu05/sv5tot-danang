@@ -1251,3 +1251,18 @@ model CityAiJob {
   @@index([seasonId, status, availableAt])
   @@index([status, leaseUntil])
 }
+
+// Shared across workers and all three tracks. Contains no application data.
+model CityAiDailyUsage {
+  day          DateTime @id @db.Date
+  reservations Int      @default(0)
+  measured     Int      @default(0)
+  inputTokens  BigInt   @default(0)
+  outputTokens BigInt   @default(0)
+  costMicros   BigInt   @default(0)
+}
+
+model CityAiWorkerState {
+  scopeId    String   @id
+  lastSeenAt DateTime @default(now()) @db.Timestamptz(3)
+}

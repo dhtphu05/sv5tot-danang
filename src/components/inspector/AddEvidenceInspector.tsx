@@ -89,11 +89,6 @@ export const AddEvidenceInspector: React.FC<AddEvidenceInspectorProps> = ({
               : undefined;
           saveEvidenceFile(evId, file, file.name, ext, {
             size: sizeStr,
-            ocrContext: {
-              criterionName,
-              requirementTitle,
-              declaredValue: requirementTitle,
-            },
           }).catch(() => {});
           return {
             id: evId,
@@ -101,7 +96,7 @@ export const AddEvidenceInspector: React.FC<AddEvidenceInspectorProps> = ({
             fileType: ext,
             size: sizeStr,
             uploadedAt: new Date().toLocaleDateString('vi-VN'),
-            status: 'reading_document',
+            status: 'ready',
             url: objectUrl,
           };
         });
@@ -272,10 +267,10 @@ export const AddEvidenceInspector: React.FC<AddEvidenceInspectorProps> = ({
               <div className="p-3 bg-[#EAF6FC] border border-[#D0E8F5] rounded-[9px] flex flex-col gap-1 text-[12px] text-[#0D78AE]">
                 <div className="flex items-center gap-2 font-semibold">
                   <span className="w-2 h-2 rounded-full bg-[#18A6E0] animate-ping" />
-                  <span>Đang đọc tài liệu...</span>
+                  <span>Đang đính kèm minh chứng...</span>
                 </div>
                 <span className="text-[11.5px] text-[#466474]">
-                  Hệ thống đang đọc tài liệu. Bạn có thể tiếp tục hoàn thiện các phần khác.
+                  Bạn có thể tiếp tục hoàn thiện các phần khác.
                 </span>
               </div>
             )}

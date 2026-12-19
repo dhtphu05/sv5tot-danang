@@ -7,11 +7,15 @@ import { logger } from '../shared/logging/logger';
 
 async function main() {
   if (!isCityAiEnabled()) {
-    logger.info('City AI is disabled. Set CITY_AI_ENABLED and CITY_AI_SEASON_ID to start.');
+    logger.info('City AI is disabled. Check season, pilot units and daily limits.');
     return;
   }
   const env = getEnvironment();
-  if (env.BACKEND_DATABASE_MODE !== 'online' || !normalizeOpenAiKey(env.OPENAI_API_KEY)) {
+  // The reservation and privacy policy apply only to this model and endpoint.
+  const localMock = process.env.NODE_ENV === 'test' && /^http:\/\/127\.0\.0\.1:\d+\/v1$/.test(env.OPENAI_BASE_URL);
+  const workerKey = normalizeOpenAiKey(process.env.CITY_AI_API_KEY);
+  if (env.BACKEND_DATABASE_MODE !== 'online' || !workerKey || workerKey === env.OPENAI_API_KEY ||
+      env.OPENAI_MODEL !== 'gpt-5' || (!localMock && env.OPENAI_BASE_URL !== 'https://api.openai.com/v1')) {
     throw new Error('Missing city AI configuration');
   }
   const stop = new AbortController();

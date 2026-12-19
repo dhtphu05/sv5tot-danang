@@ -2,11 +2,12 @@
  * 5TOT Đà Nẵng — Officer Review Preliminary OCR & Criteria Assessment Bar
  * - Scannable at a glance for non-tech officers ("Nhìn là hiểu")
  * - 100% Lucide icons (zero emojis)
- * - 1-Click batch accept for valid preliminary items + Live OpenAI re-analysis trigger
+ * - Batch acceptance and simulated reports are reserved for demo mode.
  * - Advisory only: Final judgment always belongs to the reviewing officer
  */
 
 import React, { useState } from 'react';
+import { isBackendMode } from '../../shared/config/executionMode';
 import {
   Sparkles,
   ChevronDown,
@@ -48,6 +49,7 @@ export const OfficerReviewAiQuietSection: React.FC<
   onSelectCriterion,
 }) => {
   const [isExpanded, setIsExpanded] = useState<boolean>(true);
+  if (isBackendMode()) return null;
 
   const passedCritCount =
     typeof verdict.consistentCriteriaCount === 'number'

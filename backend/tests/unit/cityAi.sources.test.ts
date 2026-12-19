@@ -108,7 +108,14 @@ test('portal TT and WB use only published sections and forwarded status, ignorin
     assert.ok(dossier);
     assert.deepEqual(dossier.files.map(f => f.criterionCode), track === 'COLLECTIVE' ? ['TT02', 'TT03'] : ['WB02']);
     assert.doesNotMatch(JSON.stringify(dossier.files), /secret/);
-    if (track === 'WHITE_BIRD') assert.equal(dossier.files[0].declaredValue, 'Sáng kiến');
+    if (track === 'WHITE_BIRD') {
+      assert.equal(dossier.files[0].declaredValue, 'Sáng kiến');
+      const project = (await load({ ...payload, category: 'UOM_MAM' }))!.files[0];
+      const officer = (await load({ ...payload, category: 'TRUYEN_LUA' }))!.files[0];
+      assert.equal(project.category, 'UOM_MAM');
+      assert.equal(officer.category, 'TRUYEN_LUA');
+      assert.notEqual(project.fingerprint, officer.fingerprint);
+    }
     else {
       assert.match(dossier.files[0].declaredValue!, /Tham gia 12.*Tổng số 12/);
       assert.equal(dossier.files[1].declaredValue, 'Tổng số 12');
@@ -134,12 +141,40 @@ test('WB02 uses bounded declaration content, WB03 references invalidate only the
   };
   const baseline = await load('QD-1');
   const next = await load('QD-2');
-  assert.match(baseline[0].declaredDetail!, /Bí thư.*Chiến dịch.*Kết quả/);
+  assert.equal(baseline[0].officerTerms?.[0].position, 'Bí thư');
+  assert.match(baseline[0].declaredDetail!, /Chiến dịch.*Kết quả/);
   assert.ok(baseline[0].declaredDetail!.length <= 2000);
   assert.doesNotMatch(JSON.stringify(baseline), /secret/);
   assert.match(next[1].declaredDetail!, /QD-2/);
   assert.notEqual(baseline[1].fingerprint, next[1].fingerprint);
   assert.equal(baseline[2].fingerprint, next[2].fingerprint);
+});
+
+test('WB02 fingerprints all officer term fields locally, excluding contact, notes and organizational names', async () => {
+  const term = { position: 'Chi hội trưởng', unitType: 'WITH_HOI', startMonthYear: '09/2022', endMonthYear: '08/2024', isCurrent: false };
+  const load = async (change: object = {}) => {
+    const payload = {
+      id: 'APP1', status: 'submitted', category: 'TRUYEN_LUA',
+      schoolReview: { status: 'forwarded', seasonId: 'season', unitId: 'u', forwardingBatchId: batch.id },
+      requirements: {
+        wb02: { evidenceFiles: [one], officerTerms: [{ ...term, unit: 'private unit', notes: 'private notes', ...change }] },
+        wb03: { evidenceFiles: [two] },
+      },
+    };
+    const tx = db([[{ hasPortal: true }], [{ key: 'APP1', payload }], []]);
+    return (await loadCityAiDossier(tx, 'WHITE_BIRD', 'APP1'))!.files;
+  };
+  const [report, other] = await load();
+  assert.deepEqual(report.officerTerms, [term]);
+  assert.doesNotMatch(JSON.stringify(report), /private/);
+  assert.equal(other.officerTerms, undefined);
+  for (const change of [{ unitType: 'WITHOUT_HOI' }, { position: 'Bí thư Chi đoàn' }, { isCurrent: true },
+    { startMonthYear: '09/2021' }, { endMonthYear: '08/2025' }]) {
+    const next = await load(change);
+    assert.notEqual(next[0].fingerprint, report.fingerprint);
+    assert.equal(next[1].fingerprint, other.fingerprint);
+  }
+  assert.equal((await load({ unit: 'unrelated', notes: 'updated' }))[0].fingerprint, report.fingerprint);
 });
 
 test('a missing or unsupported attachment cannot prevent analysis of another submitted file', async () => {

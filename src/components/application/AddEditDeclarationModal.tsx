@@ -32,12 +32,6 @@ import { Button } from '../buttons/Button';
 import { CRITERIA } from '../../tokens';
 import { saveEvidenceFile } from '../../staff/demoEvidenceStorage';
 import { uploadStudentRevisionFiles } from '../../features/student-application/studentRevisionEvidenceUpload';
-import {
-  triggerEvidenceOcr,
-  subscribeCopilotOcrUpdates,
-  isEvidenceOcrInFlight,
-  getExactEvidenceOcrResult,
-} from '../../shared/api/copilotApi';
 
 export interface AddEditDeclarationModalProps {
   isOpen: boolean;
@@ -194,14 +188,6 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
   const [saveError, setSaveError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isUploadingRevision, setIsUploadingRevision] = useState(false);
-  const [, setOcrTick] = useState(0);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    return subscribeCopilotOcrUpdates(() => {
-      setOcrTick((t) => t + 1);
-    });
-  }, [isOpen]);
 
   const draftStorageKey = reqId && !uploadForRevision
     ? `5tot_decl_modal_draft_${reqId}_${declaration?.id || 'new'}`
@@ -361,12 +347,6 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
       saveEvidenceFile(evId, f, f.name, ext, {
         size: sizeStr,
         reqId,
-        ocrContext: {
-          criterionId: criterion.id,
-          criterionName: criterion.name,
-          requirementTitle: requirement.title,
-          declaredValue: content.trim() || requirement.title,
-        },
       }).catch(() => {});
 
       return {
@@ -406,15 +386,6 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
       return;
     }
     setDuplicateNotice(null);
-    void triggerEvidenceOcr({
-      evidenceId: item.id,
-      fileName: item.name,
-      fileUrl: item.url,
-      criterionId: criterion.id,
-      criterionName: criterion.name,
-      requirementTitle: requirement.title,
-      declaredValue: content.trim() || item.title || requirement.title,
-    });
     setAttachedFiles((prev) => [
       ...prev,
       {
@@ -467,40 +438,8 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
       requirementId: reqId,
     };
 
-    const finalEvidenceFiles = uploadForRevision ? attachedFiles : attachedFiles.map((file) => {
-      const exactOcr = getExactEvidenceOcrResult(file.id);
-      if (!exactOcr && !isEvidenceOcrInFlight(file.id)) {
-        void triggerEvidenceOcr({
-          evidenceId: file.id,
-          fileName: file.name,
-          fileUrl: file.url,
-          criterionId: criterion.id,
-          criterionName: criterion.name,
-          requirementTitle: requirement.title,
-          declaredValue: finalValue || requirement.title,
-        });
-      }
-      if (exactOcr) {
-        metadataObj.ocrDocumentType = exactOcr.documentType;
-        metadataObj.ocrExtractedValue = exactOcr.extractedValue;
-        metadataObj.ocrIssuingAuthority = exactOcr.issuingAuthority;
-        metadataObj.ocrIssueDate = exactOcr.issueDate;
-        metadataObj.ocrMatchStatus = exactOcr.matchWithDeclaration;
-        return {
-          ...file,
-          aiSuggestedInfo: {
-            title: exactOcr.extractedValue,
-            date: exactOcr.issueDate,
-            issuer: exactOcr.issuingAuthority,
-            criterionId: criterion.id,
-          },
-        };
-      }
-      return file;
-    });
-
-    if (!uploadForRevision && finalEvidenceFiles.length > 0) {
-      syncEvidenceFilesToPersonalLibrary(finalEvidenceFiles, {
+    if (!uploadForRevision && attachedFiles.length > 0) {
+      syncEvidenceFilesToPersonalLibrary(attachedFiles, {
         criterionId: criterion.id,
         criterionName: criterion.name,
         title: finalValue || requirement.title,
@@ -517,7 +456,7 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
         date: declaration?.date || new Date().toLocaleDateString('vi-VN'),
         metadata: metadataObj,
       },
-      finalEvidenceFiles,
+      attachedFiles,
       declaration?.id
     );
 

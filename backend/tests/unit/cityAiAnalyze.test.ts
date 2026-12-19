@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { maxOutputTokens } from '../../src/modules/cityAi/config';
+import { ocrPdf } from '../fixtures/ocrPdf';
 import { resetEnvironmentCache } from '../../src/config/environment';
 import { analyzeCityAiFile } from '../../src/modules/cityAi/analyze';
 import type { AiInput } from '../../src/modules/cityAi/types';
@@ -7,13 +9,14 @@ import { extractEvidenceWithOpenAI, getOcrExtractionByEvidenceId, getCachedOcrEx
 
 const file = {
   evidenceId: 'ev-city-test', fileName: 'bang-diem.pdf', mimeType: 'application/pdf',
-  fileBase64: Buffer.from('%PDF-1.7 test').toString('base64'), fingerprint: 'different-file',
+  fileBase64: ocrPdf().toString('base64'), fingerprint: 'different-file',
   criterionCode: 'ACADEMIC', schoolName: 'Trường Đại học A', studentCode: '20260001',
   declaredValue: 'Điểm trung bình', declaredDetail: 'GPA năm học 2025-2026',
 } satisfies AiInput;
+const png = { ...file, fileName: 'test.png', mimeType: 'image/png', fileBase64: 'iVBORw0KGgo=' };
 const facts = {
   isReadable: true, documentType: 'Bảng điểm', extractedStudentName: 'Nguyễn A',
-  extractedStudentCode: file.studentCode, extractedValue: 'GPA 3.5/4', numericMetric: 3.5,
+  extractedStudentCode: file.studentCode, extractedValue: 'GPA năm học 3.5/4', numericMetric: 3.5,
   issuingAuthority: 'Trường Đại học A', issueDate: '2026', hasRedStampOrSignature: 'verified',
   matchWithDeclaration: 'matched', discrepancyNote: null,
 };
@@ -29,10 +32,11 @@ describe('City AI worker — one authorized file at a time', () => {
       const body = JSON.parse(String(init?.body));
       assert.ok(init?.signal);
       assert.equal(body.response_format.type, 'json_schema');
+      assert.equal(body.max_completion_tokens, maxOutputTokens);
       const [context, attachment] = body.messages[1].content;
-      assert.ok(context.text.includes(file.declaredDetail));
+      assert.ok(!context.text.includes(file.declaredDetail));
       assert.equal(attachment.file.file_data, 'data:application/pdf;base64,' + file.fileBase64);
-      return response({ ...facts, extractedValue: 'GPA 3.1/4', numericMetric: 3.1 });
+      return response({ ...facts, extractedValue: 'GPA năm học 3.1/4', numericMetric: 3.1 });
     };
     const result = await analyzeCityAiFile(file, { ...config, fetchImpl });
     assert.equal(result.ocr.aiSource, 'openai');
@@ -56,8 +60,7 @@ describe('City AI worker — one authorized file at a time', () => {
         assert.equal(messages[1].content[1].image_url.url, fileBase64);
         return response({ ...facts, extractedValue: 'Xác nhận phong trào', extractedStudentCode: '', numericMetric: null });
       } });
-      assert.equal(result.preliminaryStatus, 'preliminary_meets');
-      assert.ok(result.summary.includes('Xác nhận phong trào'));
+      assert.equal(result.preliminaryStatus, 'insufficient_evidence');
       assert.equal(result.ocr.extractedStudentCode, undefined);
     });
   }
@@ -75,7 +78,7 @@ describe('City AI worker — one authorized file at a time', () => {
         if (String(url) === fileUrl) {
           assert.equal(init?.redirect, 'error');
           assert.ok(init?.signal);
-          return new Response('%PDF-1.7 test');
+          return new Response(new Uint8Array(ocrPdf()));
         }
         assert.doesNotMatch(String(init?.body), /X-Amz-Signature/);
         return response(facts);
@@ -109,15 +112,39 @@ describe('City AI worker — one authorized file at a time', () => {
     assert.equal(calls, 0);
   });
 
+  it('rejects malformed and oversized page trees before a provider request', async () => {
+    for (const source of [Buffer.from('not even a PDF'), Buffer.from('%PDF-truncated'), ocrPdf(11)]) {
+      let calls = 0;
+      await assert.rejects(analyzeCityAiFile({ ...file, fileBase64: source.toString('base64') }, {
+        ...config, fetchImpl: async () => { calls++; return response(facts); },
+      }), /CITY_AI_INVALID_PDF/);
+      assert.equal(calls, 0);
+    }
+  });
+
+  it('forwards provider token counts and does not ask for a GPA when checking research papers', async () => {
+    const usage: number[] = [];
+    await analyzeCityAiFile({ ...png, requirementId: 'academic-paper' }, {
+      ...config, onUsage: (input, output) => usage.push(input, output), fetchImpl: async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        assert.equal(body.store, false);
+        assert.doesNotMatch(body.messages[1].content[0].text, /GPA/);
+        return Response.json({ usage: { prompt_tokens: 145, completion_tokens: 70 },
+          choices: [{ message: { content: JSON.stringify(facts) } }] });
+      },
+    });
+    assert.deepEqual(usage, [145, 70]);
+  });
+
   it('separates shared service interruptions from per-file rejections', async () => {
-    await assert.rejects(analyzeCityAiFile(file, { ...config, fetchImpl: async () => {
+    await assert.rejects(analyzeCityAiFile(png, { ...config, fetchImpl: async () => {
       throw new DOMException('Document took too long', 'TimeoutError');
     } }), /CITY_AI_PROVIDER_ERROR/);
     for (const status of [401, 403, 429, 503]) {
-      await assert.rejects(analyzeCityAiFile(file, { ...config, fetchImpl: async () => new Response(null, { status }) }),
+      await assert.rejects(analyzeCityAiFile(png, { ...config, fetchImpl: async () => new Response(null, { status }) }),
         /CITY_AI_PROVIDER_UNAVAILABLE/);
     }
-    await assert.rejects(analyzeCityAiFile(file, { ...config, fetchImpl: async () => new Response(null, { status: 400 }) }),
+    await assert.rejects(analyzeCityAiFile(png, { ...config, fetchImpl: async () => new Response(null, { status: 400 }) }),
       /CITY_AI_PROVIDER_ERROR/);
   });
 
@@ -131,14 +158,14 @@ describe('City AI worker — one authorized file at a time', () => {
       async () => response({ ...facts, isReadable: 'false' }),
       async () => response({ ...facts, extractedValue: '' }),
     ]) {
-      await assert.rejects(analyzeCityAiFile(file, { ...config, fetchImpl }), error => !String(error).includes('private'));
+      await assert.rejects(analyzeCityAiFile(png, { ...config, fetchImpl }), error => !String(error).includes('private'));
     }
   });
 
   it('flags unreadable, conflicting and unconfirmed facts for manual inspection', async () => {
     for (const change of [{ isReadable: false }, { matchWithDeclaration: 'mismatch' },
       { hasRedStampOrSignature: 'unclear' }, { extractedStudentCode: 'other' }]) {
-      const result = await analyzeCityAiFile(file, { ...config, fetchImpl: async () => response({ ...facts, ...change }) });
+      const result = await analyzeCityAiFile(png, { ...config, fetchImpl: async () => response({ ...facts, ...change }) });
       assert.equal(result.preliminaryStatus, 'insufficient_evidence');
     }
   });

@@ -1,5 +1,5 @@
 import { createContext, useEffect, useMemo, useState } from 'react';
-import type { DeclarationQuickOcrInsight, OcrEvidenceExtractionResult, OcrLookup } from '../../../shared/api/copilotApi';
+import { isConfirmedOcr, type DeclarationQuickOcrInsight, type OcrEvidenceExtractionResult, type OcrLookup } from '../../../shared/api/copilotApi';
 import { apiRequest, BackendApiError, getApiActorContext } from '../../../shared/api/httpClient';
 import { isBackendMode } from '../../../shared/config/executionMode';
 import type { SchoolProgramTab } from '../school/programReviewData';
@@ -32,7 +32,9 @@ export interface CityAiReviewData {
   submittedRevision: number;
   ready: number;
   pending: number;
+  pauseReason?: 'BUDGET' | 'PROVIDER' | 'WORKER';
   failed: number;
+  retryable?: number;
   total: number;
   items: CityAiItem[];
 }
@@ -66,6 +68,11 @@ export async function getCityAiReview(request: CityAiRequest, retry = false) {
   }
 }
 
+export function isCityAiMatch(item: CityAiItem) {
+  return item.status === 'READY' && item.result?.preliminaryStatus === 'preliminary_meets' &&
+    isConfirmedOcr(item.result.ocr, item.evidenceId);
+}
+
 // A single upload can support multiple declarations. Never share its assessment across occurrences.
 export function indexCityAiReview(items: CityAiItem[]): OcrLookup {
   const key = (evidenceId: string, criterion: string, requirement?: string | null, declaration?: string | null) =>
@@ -73,17 +80,22 @@ export function indexCityAiReview(items: CityAiItem[]): OcrLookup {
   const results = new Map<string, OcrEvidenceExtractionResult>();
   for (const item of items) {
     if (item.status === 'READY' && item.result?.ocr?.evidenceId === item.evidenceId) {
-      const { ocr, preliminaryStatus, summary } = item.result;
+      const { ocr, summary } = item.result;
       // The server also compares the nominee and program thresholds. A text match alone cannot override a warning.
-      const assessment = preliminaryStatus === 'preliminary_meets' ? ocr : {
+      const assessment = isCityAiMatch(item) ? ocr : {
         ...ocr,
         matchWithDeclaration: ocr.matchWithDeclaration === 'matched' ? 'partial' as const : ocr.matchWithDeclaration,
-        discrepancyNote: summary || ocr.discrepancyNote,
+        discrepancyNote: item.result.preliminaryStatus === 'preliminary_meets'
+          ? 'Cần đối chiếu trực tiếp với tệp gốc.' : summary || ocr.discrepancyNote,
       };
       results.set(key(item.evidenceId, item.criterionCode, item.requirementId, item.declarationId), assessment);
     }
   }
   return (id, criterion, requirement, declaration) => results.get(key(id, criterion, requirement, declaration));
+}
+
+export function canRetryCityAi(data?: CityAiReviewData) {
+  return !!data && !data.pauseReason && data.failed > 0 && (data.retryable ?? data.failed) > 0;
 }
 
 export interface CityAiReview {
@@ -104,7 +116,7 @@ export function watchCityAiReview(request: CityAiRequest, setState: (review: Cit
   let delay = 15_000;
   let data: CityAiReviewData | undefined;
   const refresh = async (retry = false) => {
-    if (disposed || busy || (retry && !data?.failed)) return;
+    if (disposed || busy || (retry && !canRetryCityAi(data))) return;
     busy = true;
     window.clearTimeout(timer);
     if (retry || !data) setState({ request, data, refresh, loading: !data, retrying: retry });
@@ -115,7 +127,7 @@ export function watchCityAiReview(request: CityAiRequest, setState: (review: Cit
       setState({ request, data, refresh });
       if (data?.pending && !document.hidden) {
         delay = !retry && data.pending === previousPending ? Math.min(60_000, delay * 2) : 15_000;
-        timer = window.setTimeout(refresh, delay);
+        timer = window.setTimeout(refresh, data.pauseReason ? 300_000 : delay);
       }
     } catch {
       if (!disposed) setState({ request, error: true, refresh });

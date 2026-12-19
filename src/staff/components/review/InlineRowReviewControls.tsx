@@ -45,6 +45,7 @@ import { ContextualSupplementEditor } from './ContextualSupplementEditor';
 import { SupplementRequestFormPayload } from './SupplementRequestFormModal';
 import { SupplementAllowedAction } from '../../../components/supplement/supplementTypes';
 import { CityAiContext } from './CityAiReview';
+import { isBackendMode } from '../../../shared/config/executionMode';
 import {
   evaluateDeclarationQuickInsight,
   subscribeCopilotOcrUpdates,
@@ -89,11 +90,12 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
   groupType,
 }) => {
   const { lookup } = React.useContext(CityAiContext);
+  const showAiDemo = !isSchoolStage && !isBackendMode();
   const decl = declaration || requirement.declarations[0];
   const declarationCount = requirement.declarations.length;
   const isMultiDeclaration = declarationCount > 1 && !declaration;
 
-  // Multi-declaration summary in collapsed row (always shows AI status on the row!)
+  // Multi-declaration summary in collapsed row
   if (isMultiDeclaration) {
     let passCount = 0;
     let failCount = 0;
@@ -118,6 +120,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
       else if (st === 'needs_supplement') supplementCount++;
       else unreviewedCount++;
 
+      if (!showAiDemo) continue;
       const insight = evaluateDeclarationQuickInsight({
         lookup, declarationId: d.id,
         criterionId,
@@ -147,7 +150,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
     return (
       <div className="flex flex-col items-end gap-1.5 select-none w-full">
         {/* AI Preliminary Status on Multi-Declaration Row (City-Level Only) */}
-        {!isSchoolStage && (
+        {showAiDemo && (
           <div
             className={`w-full max-w-[340px] rounded-[8px] px-2.5 py-1.5 border text-left space-y-1 ${
               isAiAllPass
@@ -258,7 +261,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
 
     return (
       <div className="flex flex-col items-end gap-1.5 select-none">
-        {!isSchoolStage && (
+        {showAiDemo && (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[10.5px] font-bold bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]">
             <AlertTriangle size={11} className="shrink-0" />
             <span>AI: Cần kiểm tra thêm (Thiếu kê khai bắt buộc)</span>
@@ -327,6 +330,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
     allRequirementDeclarations: requirement.declarations,
   });
 
+  const showAi = showAiDemo || (!isSchoolStage && quickInsight.aiSource === 'openai');
   const isPledge = requirement.id === 'ethics-law' || requirement.id === 'TC1.2';
   const declEvidenceFiles = (decl?.evidenceFiles || (decl as any)?.evidence || []).filter(
     (f: any) => f && typeof f.name === 'string' && f.name.trim().length > 0
@@ -439,7 +443,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
   if (!canMutate) {
     return (
       <div className="flex flex-col items-end gap-1 select-none">
-        {!isSchoolStage && (
+        {showAi && (
           <span
             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] text-[10px] font-bold border ${
               quickInsight.status === 'preliminary_meets'
@@ -453,7 +457,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
               <AlertTriangle size={10.5} className="shrink-0" />
             )}
             <span>
-              AI: {quickInsight.status === 'preliminary_meets' ? quickInsight.badgeLabel : 'Cần kiểm tra thêm'}
+              AI · {quickInsight.status === 'preliminary_meets' ? quickInsight.badgeLabel : 'Cần kiểm tra thêm'}
             </span>
           </span>
         )}
@@ -495,7 +499,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
       onClick={(e) => e.stopPropagation()}
     >
       {/* Non-Tech Friendly Preliminary OCR & Criteria Check Card (City-Level Only) */}
-      {!isSchoolStage && (
+      {showAi && (
         <div
           className={`w-full max-w-[340px] rounded-[8px] px-2.5 py-2 border text-left space-y-1 transition-colors ${
             quickInsight.status === 'preliminary_meets'
@@ -517,13 +521,13 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
                 <AlertTriangle size={11} className="shrink-0" />
               )}
               <span>
-                AI: {quickInsight.status === 'preliminary_meets' ? quickInsight.badgeLabel : 'Cần kiểm tra thêm'}
+                AI · {quickInsight.status === 'preliminary_meets' ? quickInsight.badgeLabel : 'Cần kiểm tra thêm'}
               </span>
             </span>
 
             <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#526B7C]">
               <FileCheck2 size={11} className="text-[#0D78AE] shrink-0" />
-              <span>{quickInsight.stampVerified ? 'Có dấu xác nhận' : 'Cần kiểm tra tệp'}</span>
+              <span>{quickInsight.stampVerified ? 'AI nhận diện dấu hoặc chữ ký' : 'Cần kiểm tra tệp'}</span>
             </span>
           </div>
 

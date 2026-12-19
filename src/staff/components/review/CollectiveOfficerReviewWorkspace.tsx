@@ -66,6 +66,7 @@ import { ApplicationEvidence } from '../../../demo/fixtures/studentApplication';
 import { ProgramForwardingDocumentButton } from './ProgramForwardingDocumentButton';
 import { confirmCityEvidenceJudgment, confirmCityRequirementJudgment, confirmCityReviewCompletion } from '../../collective/collectiveReviewOperations';
 import { EXPLANATION_COMMITTEE_BLOCK, explanationBlocksCommittee, type ExplanationDetail } from '../school/useSchoolCityExplanations';
+import { isBackendMode } from '../../../shared/config/executionMode';
 import { ReviewExplanationNotice } from './ReviewExplanationNotice';
 import { locateProgramEvidence } from './reviewEvidenceLocation';
 import { getProgramError, openProgramDocument, resolveProgramEvidence } from '../school/programReviewApi';
@@ -841,7 +842,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
             </div>
 
             {/* AI Review Copilot Assistant (Quiet, advisory only, collapsed by default) */}
-            <div className="rounded-[8px] border border-[#BFDBFE] bg-[#F1F7FD] overflow-hidden">
+            {!isBackendMode() && <div className="rounded-[8px] border border-[#BFDBFE] bg-[#F1F7FD] overflow-hidden">
               <button
                 type="button"
                 onClick={() => setIsAiCopilotOpen((prev) => !prev)}
@@ -909,7 +910,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
                   )}
                 </div>
               )}
-            </div>
+            </div>}
 
             {/* Judgment Selection Buttons (Section 19, 41) */}
             <div className="space-y-2">

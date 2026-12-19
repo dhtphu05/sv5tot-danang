@@ -127,7 +127,7 @@ export interface CopilotDossierSummaryResponse {
 
 export interface DeclarationQuickOcrInsight {
   status: 'preliminary_meets' | 'insufficient_evidence' | 'preliminary_not_meets';
-  badgeLabel: 'Đạt sơ bộ' | 'Cần kiểm tra thêm' | 'Chưa đạt (Sơ bộ)';
+  badgeLabel: 'Đạt sơ bộ' | 'Khớp sơ bộ' | 'Cần kiểm tra thêm' | 'Chưa đạt (Sơ bộ)';
   declaredText: string;
   extractedText: string;
   authorityText: string;
@@ -142,57 +142,12 @@ export type OcrLookup = (
   evidenceId: string, criterionId: string, requirementId?: string, declarationId?: string,
 ) => OcrEvidenceExtractionResult | undefined;
 
-function ocrCacheKey(evidenceId: string) {
-  if (!isBackendMode()) return evidenceId;
-  const actor = getApiActorContext();
-  return actor?.role === 'STUDENT' && actor.userId ? JSON.stringify([actor.userId, evidenceId]) : undefined;
-}
-
-const OCR_STORAGE_KEY = '5tot_ocr_extractions_v2';
-const analysisCache = new Map<string, CopilotScopeAnalysisResponse>();
+// Demo-only results never cross sessions or hydrate the retired server cache.
 const ocrExtractionCache = new Map<string, OcrEvidenceExtractionResult>();
-const inFlightOcrIds = new Set<string>();
 const listeners = new Set<() => void>();
-let serverCacheHydrated = false;
-
-function loadOcrCacheFromStorage(): void {
-  if (isBackendMode() || typeof window === 'undefined' || !window.localStorage) return;
-  try {
-    const raw = window.localStorage.getItem(OCR_STORAGE_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as Record<string, OcrEvidenceExtractionResult>;
-    if (parsed && typeof parsed === 'object') {
-      for (const [evId, ext] of Object.entries(parsed)) {
-        if (ext && ext.evidenceId) {
-          ocrExtractionCache.set(evId, ext);
-        }
-      }
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function saveOcrCacheToStorage(): void {
-  if (isBackendMode() || typeof window === 'undefined' || !window.localStorage) return;
-  try {
-    const obj: Record<string, OcrEvidenceExtractionResult> = {};
-    for (const [evId, ext] of ocrExtractionCache.entries()) {
-      obj[evId] = ext;
-    }
-    window.localStorage.setItem(OCR_STORAGE_KEY, JSON.stringify(obj));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-loadOcrCacheFromStorage();
 
 export function subscribeCopilotOcrUpdates(listener: () => void): () => void {
   listeners.add(listener);
-  if (!isBackendMode() && !serverCacheHydrated) {
-    void hydrateCopilotOcrCacheFromServer();
-  }
   return () => listeners.delete(listener);
 }
 
@@ -206,46 +161,8 @@ function notifyOcrListeners(): void {
   }
 }
 
-export function isEvidenceOcrInFlight(evidenceId: string): boolean {
-  return inFlightOcrIds.has(evidenceId);
-}
-
 export function getExactEvidenceOcrResult(evidenceId: string): OcrEvidenceExtractionResult | undefined {
-  const key = ocrCacheKey(evidenceId);
-  return key ? ocrExtractionCache.get(key) : undefined;
-}
-
-export async function hydrateCopilotOcrCacheFromServer(): Promise<void> {
-  const actor = getApiActorContext();
-  if (isBackendMode() || serverCacheHydrated || !actor?.token ||
-      !['CITY_OFFICER', 'CITY_MANAGER', 'CITY_COMMITTEE', 'ADMIN'].includes(actor.role || '')) return;
-  serverCacheHydrated = true;
-  try {
-    const response = await fetch(`${getApiBaseUrl()}/api/v2/copilot/ocr-cache`, {
-      headers: copilotAuthHeaders(),
-    });
-    if (!response.ok) return;
-    const data = await response.json();
-    const extractions = data?.extractions as Record<string, OcrEvidenceExtractionResult> | undefined;
-    if (extractions && typeof extractions === 'object') {
-      let updated = false;
-      for (const [evId, ext] of Object.entries(extractions)) {
-        if (ext && ext.evidenceId) {
-          const current = ocrExtractionCache.get(evId);
-          if (!current || (ext.aiSource === 'openai' && current.aiSource !== 'openai')) {
-            ocrExtractionCache.set(evId, ext);
-            updated = true;
-          }
-        }
-      }
-      if (updated) {
-        saveOcrCacheToStorage();
-        notifyOcrListeners();
-      }
-    }
-  } catch {
-    // ignore network errors during background cache hydration
-  }
+  return isBackendMode() ? undefined : ocrExtractionCache.get(evidenceId);
 }
 
 export function buildLocalFallbackOcr(params: {
@@ -284,14 +201,12 @@ export function getCachedEvidenceOcrSync(params: {
   criterionId?: string;
   studentName?: string;
 }): OcrEvidenceExtractionResult {
-  const existing = isBackendMode() ? undefined : getExactEvidenceOcrResult(params.evidenceId);
+  const existing = getExactEvidenceOcrResult(params.evidenceId);
   if (existing) {
     return existing;
   }
   return buildLocalFallbackOcr(params);
 }
-
-const inFlightPromises = new Map<string, Promise<OcrEvidenceExtractionResult>>();
 
 export async function triggerEvidenceOcr(
   payload: {
@@ -311,66 +226,14 @@ export async function triggerEvidenceOcr(
   },
   forceRefresh = false
 ): Promise<OcrEvidenceExtractionResult> {
-  const key = ocrCacheKey(payload.evidenceId);
-  if (!forceRefresh && key && ocrExtractionCache.has(key)) {
-    const existing = ocrExtractionCache.get(key)!;
-    if (existing.aiSource === 'openai') {
-      return existing;
-    }
+  const cached = getExactEvidenceOcrResult(payload.evidenceId);
+  if (!forceRefresh && cached) return cached;
+  const result = buildLocalFallbackOcr({ ...payload, studentName: payload.studentFullName });
+  if (!isBackendMode()) {
+    ocrExtractionCache.set(payload.evidenceId, result);
+    notifyOcrListeners();
   }
-
-  if (!forceRefresh && key && inFlightPromises.has(key)) {
-    return inFlightPromises.get(key)!;
-  }
-
-  inFlightOcrIds.add(payload.evidenceId);
-  notifyOcrListeners();
-
-  const task = (async (): Promise<OcrEvidenceExtractionResult> => {
-    try {
-      const response = await fetch(`${getApiBaseUrl()}/api/v2/copilot/ocr-evidence`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...copilotAuthHeaders(),
-        },
-        body: JSON.stringify({
-          ...payload,
-          forceRefresh,
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const result: OcrEvidenceExtractionResult = await response.json();
-      inFlightOcrIds.delete(payload.evidenceId);
-      if (key) inFlightPromises.delete(key);
-      if (key) ocrExtractionCache.set(key, result);
-      saveOcrCacheToStorage();
-      notifyOcrListeners();
-      return result;
-    } catch {
-      inFlightOcrIds.delete(payload.evidenceId);
-      if (key) inFlightPromises.delete(key);
-      const fallback = buildLocalFallbackOcr({
-        evidenceId: payload.evidenceId,
-        fileName: payload.fileName,
-        declaredValue: payload.declaredValue,
-        requirementTitle: payload.requirementTitle,
-        criterionId: payload.criterionId,
-        studentName: payload.studentFullName,
-      });
-      if (key) ocrExtractionCache.set(key, fallback);
-      saveOcrCacheToStorage();
-      notifyOcrListeners();
-      return fallback;
-    }
-  })();
-
-  if (key) inFlightPromises.set(key, task);
-  return task;
+  return result;
 }
 
 export interface CriterionConditionCheckItem {
@@ -400,6 +263,13 @@ export interface CriterionHolisticEvaluation {
   insufficientRequirements: string[];
 }
 
+export function isConfirmedOcr(ocr: OcrEvidenceExtractionResult | undefined, evidenceId: string) {
+  return !!ocr && !!evidenceId && ocr.evidenceId === evidenceId && ocr.aiSource === 'openai' &&
+    ocr.isReadable === true && !ocr.discrepancyNote &&
+    ocr.matchWithDeclaration === 'matched' && ocr.hasRedStampOrSignature === 'verified' &&
+    typeof ocr.extractedValue === 'string' && ocr.extractedValue.trim().length > 0;
+}
+
 export function extractVolunteerDaysFromDeclaration(
   decl: { id?: string; value?: string; detail?: string; metadata?: Record<string, any>; evidenceFiles?: Array<{ id: string; name: string; url?: string; status?: string }>; evidence?: Array<{ id: string; name: string; url?: string; status?: string }> },
   studentName?: string,
@@ -407,6 +277,18 @@ export function extractVolunteerDaysFromDeclaration(
   requirementId = 'volunteer-activities'
 ): { days: number; isEvidenceValid: boolean } {
   const files = decl.evidenceFiles || decl.evidence || [];
+  if (lookup || isBackendMode()) {
+    // Supporting documents for one activity must not multiply its duration.
+    const metrics = files.map(file => {
+      const ocr = lookup?.(file.id, 'volunteer', requirementId, decl.id);
+      return file.status !== 'needs_verification' && isConfirmedOcr(ocr, file.id) ? ocr?.numericMetric : undefined;
+    });
+    const days = metrics[0];
+    if (typeof days === 'number' && days > 0 && days <= 365 && metrics.every(metric => metric === days)) {
+      return { days, isEvidenceValid: true };
+    }
+    return { days: 0, isEvidenceValid: false };
+  }
   if (files.length === 0) {
     const text = `${decl.value || ''} ${decl.detail || ''}`.toLowerCase();
     const m = text.match(/(\d+)\s*ngày/i);
@@ -415,7 +297,7 @@ export function extractVolunteerDaysFromDeclaration(
   }
 
   const extractions = files.map((ev) =>
-    lookup?.(ev.id, 'volunteer', requirementId, decl.id) ?? getCachedEvidenceOcrSync({
+    getCachedEvidenceOcrSync({
       evidenceId: ev.id,
       fileName: ev.name,
       declaredValue: decl.value || '',
@@ -516,6 +398,28 @@ export function evaluateDeclarationQuickInsight(params: {
     (ev) => ev && typeof ev.name === 'string' && ev.name.trim().length > 0
   );
 
+  if (params.lookup || isBackendMode()) {
+    // Only the server evaluates real thresholds. Neither student-entered values nor demo caches can supply OCR.
+    const results = validFiles.map(file => params.lookup?.(file.id, criterionId, requirementId, params.declarationId));
+    const warning = validFiles.findIndex((file, index) =>
+      file.status === 'needs_verification' || !isConfirmedOcr(results[index], file.id));
+    const matches = validFiles.length > 0 && validFiles.length === evidenceFiles.length && warning < 0;
+    const index = warning < 0 ? 0 : warning;
+    const selected = results[index];
+    const recorded = selected?.aiSource === 'openai' && selected.evidenceId === validFiles[index].id ? selected : undefined;
+    return {
+      status: matches ? 'preliminary_meets' : 'insufficient_evidence',
+      badgeLabel: matches ? 'Khớp sơ bộ' : 'Cần kiểm tra thêm',
+      declaredText: declaredValue || requirementTitle,
+      extractedText: recorded?.extractedValue || 'Chưa có kết quả đọc minh chứng.',
+      authorityText: '',
+      stampVerified: recorded?.hasRedStampOrSignature === 'verified',
+      reasonText: matches ? 'Cán bộ đối chiếu bản gốc trước khi kết luận.' :
+        recorded?.discrepancyNote || 'Cần đối chiếu trực tiếp với tệp gốc.',
+      aiSource: recorded ? 'openai' : 'rule_engine',
+    };
+  }
+
   const regCitation = 'Theo Hướng dẫn số 14-HD/BTK-HSVTP (Hội Sinh viên TP. Đà Nẵng)';
 
   if (validFiles.length === 0) {
@@ -533,7 +437,7 @@ export function evaluateDeclarationQuickInsight(params: {
   }
 
   const extractions = validFiles.map((ev) =>
-    params.lookup?.(ev.id, criterionId, requirementId, params.declarationId) ?? getCachedEvidenceOcrSync({
+    getCachedEvidenceOcrSync({
       evidenceId: ev.id,
       fileName: ev.name,
       declaredValue,
@@ -1067,10 +971,14 @@ export function evaluateCriterionHolisticConditions(
 
     let totalDeclaredDays = 0;
     let verifiedDays = 0;
+    const counted = new Set<string>();
     for (const d of actDecls) {
       const info = extractVolunteerDaysFromDeclaration(d, undefined, lookup);
       totalDeclaredDays += info.days;
       if (info.isEvidenceValid) {
+        const files = d.evidenceFiles || d.evidence || [];
+        if (lookup && files.some((file: { id: string }) => counted.has(file.id))) continue;
+        if (lookup) for (const file of files) counted.add(file.id);
         verifiedDays += info.days;
       }
     }
@@ -1229,40 +1137,25 @@ export function evaluateCriterionHolisticConditions(
 
 export async function fetchCopilotScopeAnalysis(
   payload: CopilotScopeAnalysisRequest,
-  forceRefresh = false
+  _forceRefresh = false
 ): Promise<CopilotScopeAnalysisResponse> {
-  const cacheKey = `${payload.applicationId || 'none'}:${payload.criterionId}:${payload.requirementId}:${payload.declarationId || 'none'}:${payload.evidenceList.map(e => e.id).join(',')}`;
-  
-  if (!isBackendMode() && !forceRefresh && analysisCache.has(cacheKey)) {
-    return analysisCache.get(cacheKey)!;
+  if (isBackendMode()) {
+    throw new Error('OCR trực tiếp đã dừng. Vui lòng đối chiếu minh chứng trên hồ sơ.');
   }
-
-  const response = await fetch(`${getApiBaseUrl()}/api/v2/copilot/analyze-scope`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...copilotAuthHeaders(),
-    },
-    body: JSON.stringify({
-      ...payload,
-      forceRefresh,
-    }),
-  });
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.error || `HTTP error ${response.status}`);
-  }
-
-  const result: CopilotScopeAnalysisResponse = await response.json();
-  if (!isBackendMode() && Array.isArray(result.ocrExtractions)) {
-    for (const ext of result.ocrExtractions) {
-      ocrExtractionCache.set(ext.evidenceId, ext);
-    }
-    notifyOcrListeners();
-  }
-  if (!isBackendMode()) analysisCache.set(cacheKey, result);
-  return result;
+  return {
+    suggestedVerdict: 'CONSIDERATION_NEEDED',
+    confidenceScore: 0,
+    headlineSummary: 'Cần kiểm tra thêm',
+    detailedAnalysis: 'Bản demo không đọc nội dung tệp. Cán bộ vui lòng đối chiếu trực tiếp minh chứng.',
+    ocrExtractions: payload.evidenceList.map(({ id, name }) =>
+      getCachedEvidenceOcrSync({ evidenceId: id, fileName: name })),
+    complianceChecks: [],
+    evidenceAssessment: [],
+    flaggedRisks: [],
+    draftInternalNote: '',
+    regulationCitation: '',
+    aiSource: 'rule_engine',
+  };
 }
 
 export async function askCopilotContext(payload: CopilotAskRequest): Promise<CopilotAskResponse> {

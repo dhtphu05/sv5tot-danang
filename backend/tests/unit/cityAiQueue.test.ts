@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { idleDelay } from '../../src/modules/cityAi/monitor';
 import { isCityAiEnabled } from '../../src/modules/cityAi/config';
 import { cityAiKey, presentResults } from '../../src/modules/cityAi/jobs';
 import type { AiDossier, AiResult } from '../../src/modules/cityAi/types';
@@ -15,6 +16,8 @@ test('city AI is opt-in and restricted to the chosen season and pilot units', ()
   delete process.env.CITY_AI_SEASON_ID;
   assert.equal(isCityAiEnabled(), false);
   process.env.CITY_AI_ENABLED = 'true';
+  process.env.CITY_AI_DAILY_MAX_CALLS = '25';
+  process.env.CITY_AI_DAILY_BUDGET_CENTS = '200';
   assert.equal(isCityAiEnabled(), false);
   process.env.CITY_AI_SEASON_ID = 'season';
   process.env.CITY_AI_UNIT_IDS = 'unit, second';
@@ -24,7 +27,31 @@ test('city AI is opt-in and restricted to the chosen season and pilot units', ()
   process.env.CITY_AI_UNIT_IDS = ' , ';
   assert.equal(isCityAiEnabled('season', 'other'), false);
   process.env.CITY_AI_UNIT_IDS = '';
-  assert.equal(isCityAiEnabled('season', 'other'), true);
+  assert.equal(isCityAiEnabled('season', 'other'), false);
+  delete process.env.CITY_AI_UNIT_IDS;
+  assert.equal(isCityAiEnabled(), false);
+  process.env.CITY_AI_UNIT_IDS = 'unit';
+  process.env.CITY_AI_APPLICATION_IDS = 'A,B';
+  assert.equal(isCityAiEnabled('season', 'unit', 'B'), true);
+  assert.equal(isCityAiEnabled('season', 'unit', 'C'), false);
+  process.env.CITY_AI_APPLICATION_IDS = 'A,';
+  assert.equal(isCityAiEnabled(), false);
+  delete process.env.CITY_AI_APPLICATION_IDS;
+  for (const name of ['CITY_AI_DAILY_MAX_CALLS', 'CITY_AI_DAILY_BUDGET_CENTS']) {
+    const original = process.env[name];
+    for (const value of ['', '0', '2.3', '-4', '300x', 'Infinity', '1e20']) {
+      process.env[name] = value;
+      assert.equal(isCityAiEnabled(), false);
+    }
+    process.env[name] = original;
+  }
+  process.env.CITY_AI_DAILY_BUDGET_CENTS = '52';
+  assert.equal(isCityAiEnabled(), false);
+});
+
+test('a quiet worker backs off and a new job resets the delay', () => {
+  assert.deepEqual([0, 1, 3, 4, 5, 200, 0].map(idleDelay),
+    [30_000, 60_000, 240_000, 480_000, 600_000, 600_000, 30_000]);
 });
 
 test('a new revision reuses unchanged files but never another placement or file version', () => {

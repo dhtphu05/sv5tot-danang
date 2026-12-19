@@ -75,7 +75,7 @@ describe('Backend V2: Copilot RBAC Enforcement Tests', () => {
     }
   });
 
-  it('allows CITY_OFFICER to access Copilot endpoints', async () => {
+  it('retires the legacy OCR cache for CITY_OFFICER', async () => {
     const env = getEnvironment();
     const cityOfficerToken = jwt.sign(
       {
@@ -94,18 +94,45 @@ describe('Backend V2: Copilot RBAC Enforcement Tests', () => {
       },
     });
 
-    assert.equal(res.status, 200, 'Expected 200 for CITY_OFFICER on /ocr-cache');
-    const body = (await res.json()) as { success: boolean };
-    assert.equal(body.success, true);
+    assert.equal(res.status, 410);
+    assert.equal(res.headers.get('cache-control'), 'private, no-store');
+    const body = await res.json();
+    assert.equal(body.errorCode, 'LEGACY_OCR_DISABLED');
+    assert.equal(body.extractions, undefined);
   });
 
-  it('blocks dossier-bound City Copilot calls until transfer while keeping generic analysis available', async () => {
+  it('blocks direct and indirect OCR requests regardless of worker settings or forced refresh', async (t) => {
+    const client = globalThis.fetch;
+    const paid = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+    for (const role of [undefined, 'STUDENT', 'CITY_OFFICER']) {
+      const token = role && jwt.sign({ sub: 'ocr-test', activeRole: role }, getEnvironment().JWT_ACCESS_SECRET);
+      for (const endpoint of ['ocr-evidence', 'evaluate-application', 'analyze-scope']) {
+        const response = await client(`${baseUrl}/api/v2/copilot/${endpoint}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          body: JSON.stringify({ forceRefresh: true, criterionId: 'academic', requirementTitle: 'GPA', criteria: [],
+            applicationId: 'no-dossier', evidenceId: 'no-file', fileName: 'private.pdf', fileBase64: 'data:application/pdf;base64,eA==' }),
+        });
+        assert.equal(response.status, !role ? 401 : role === 'STUDENT' ? 403 : 410);
+        assert.doesNotMatch(await response.text(), /private.pdf/);
+      }
+    }
+    assert.equal(paid.mock.callCount(), 0);
+  });
+
+  it('blocks dossier-bound City Copilot calls until transfer and never serves stale OCR data', async (t) => {
+    const client = globalThis.fetch;
+    const outgoing: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+      outgoing.push(String(options.body));
+      return Response.json({}, { status: 503 });
+    });
     const token = jwt.sign(
       { sub: 'city-test-officer', activeRole: 'CITY_OFFICER' },
       getEnvironment().JWT_ACCESS_SECRET,
       { algorithm: 'HS256', expiresIn: '1h' }
     );
-    const post = (route: string, payload: object, authenticated = true) => fetch(`${baseUrl}/api/v2/copilot/${route}`, {
+    const post = (route: string, payload: object, authenticated = true) => client(`${baseUrl}/api/v2/copilot/${route}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(authenticated ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(payload),
@@ -151,21 +178,30 @@ describe('Backend V2: Copilot RBAC Enforcement Tests', () => {
         apiKey: randomUUID(),
         fetchImpl: async () => Response.json({ choices: [{ message: { content: '{"isReadable":true}' } }] }),
       });
-      const readCache = (authenticated: boolean) => fetch(`${baseUrl}/api/v2/copilot/ocr-cache`, {
+      const readCache = (authenticated: boolean) => client(`${baseUrl}/api/v2/copilot/ocr-cache`, {
         headers: authenticated ? { Authorization: `Bearer ${token}` } : {},
       });
       assert.equal((await readCache(false)).status, 401);
       const pendingCache = await readCache(true);
-      assert.equal(pendingCache.status, 200);
-      const pending = await pendingCache.json() as { extractions: Record<string, unknown> };
-      assert.equal(pending.extractions['copilot-evidence-award'], undefined);
-      assert.equal((await post('analyze-scope', scope)).status, 200);
+      assert.equal(pendingCache.status, 410);
+      assert.equal((await pendingCache.json()).extractions, undefined);
+      assert.equal((await post('analyze-scope', scope)).status, 410);
       const transferredAward = portalState.whiteBirdApplications.find((app) => app.id === award)!;
       transferredAward.status = 'submitted';
       transferredAward.schoolReview = { ...schoolReview, status: 'forwarded', forwardingBatchId: 'copilot-test-batch' };
-      assert.equal((await post('analyze-scope', { ...scope, applicationId: award })).status, 200);
-      const city = await (await readCache(true)).json() as { extractions: Record<string, unknown> };
-      assert.ok(city.extractions['copilot-evidence-award']);
+      assert.equal((await post('analyze-scope', { ...scope, applicationId: award })).status, 410);
+      assert.equal((await (await readCache(true)).json()).extractions, undefined);
+      assert.equal(outgoing.length, 0);
+      const summary = await post('dossier-summary', {
+        applicationData: { applicationId: award, studentName: 'Test', evidence: [{ fileBase64: 'secret-file' }] },
+        criteriaProgress: [],
+      });
+      assert.equal(summary.status, 200);
+      assert.ok((await summary.json()).overallVerdict);
+      const answer = await post('ask', { question: 'Tiêu chí?', context: { applicationId: award } });
+      assert.equal(answer.status, 200);
+      assert.ok((await answer.json()).answer);
+      for (const body of outgoing) assert.doesNotMatch(body, /secret-file|ocrExtractions|image_url|file_data/);
     } finally {
       delete portalState.studentApplications[individual];
       delete portalState.studentApplications[draft];

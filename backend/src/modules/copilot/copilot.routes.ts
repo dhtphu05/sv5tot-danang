@@ -3,12 +3,7 @@
  * Cơ quan chỉ đạo: Thành Đoàn Đà Nẵng
  * Đơn vị tổ chức / vận hành nghiệp vụ: Hội Sinh viên Việt Nam Thành phố Đà Nẵng
  *
- * Provides OpenAI Vision/Document OCR and Preliminary Criteria Evaluation grounded in 2025–2026 5TOT regulations:
- * 1. POST /api/v2/copilot/ocr-evidence
- * 2. POST /api/v2/copilot/evaluate-application
- * 3. POST /api/v2/copilot/analyze-scope
- * 4. POST /api/v2/copilot/ask
- * 5. POST /api/v2/copilot/dossier-summary
+ * City staff can ask questions or summarize review progress. OCR only runs in the City worker.
  */
 
 import { Router, type Request, type Response, type NextFunction } from 'express';
@@ -17,19 +12,14 @@ import { ApiError } from '../../shared/errors/apiError';
 import { asyncHandler } from '../../shared/http/asyncHandler';
 import { getCopilotDossierReferences, resolveCopilotDossierAccess } from './copilotDossierAccess';
 import {
-  extractEvidenceWithOpenAI,
-  getAllCachedOcrExtractions,
   resolveLiveOpenAiConfig,
   type OcrExtractionRequest,
   type OcrEvidenceExtraction,
 } from './openaiOcr.service';
 import {
-  evaluateScopeWithOpenAiAndRules,
-  evaluateFullApplicationWithOcr,
   askOpenAiWithRegulations,
   type ScopeEvaluationPayload,
   type ScopeEvaluationResult,
-  type FullApplicationEvalRequest,
 } from './criteriaEvaluation.service';
 
 export type CopilotScopeAnalysisPayload = ScopeEvaluationPayload;
@@ -39,7 +29,6 @@ export type { OcrExtractionRequest, OcrEvidenceExtraction };
 async function generateLiveDossierSummary(
   appData: Record<string, any> | undefined,
   criteriaProgress: any,
-  ocrExtractions: Record<string, OcrEvidenceExtraction>
 ) {
   const studentName = appData?.studentName || appData?.fullName || 'sinh viên';
   const liveConfig = resolveLiveOpenAiConfig();
@@ -54,7 +43,7 @@ async function generateLiveDossierSummary(
             role: 'system',
             content:
               'Bạn là Thư ký Hội đồng Xét chọn danh hiệu "Sinh viên 5 tốt" cấp Thành phố Đà Nẵng năm học 2025–2026 (Hướng dẫn số 14-HD/BTK-HSVTP).\n' +
-              'Hãy tổng hợp nhận định tờ trình dựa trên dữ liệu thực tế của hồ sơ, kết quả OCR từng tệp minh chứng VÀ cấu trúc điều kiện bắt buộc để Đạt từng tiêu chí:\n' +
+              'Hãy tổng hợp nhận định tờ trình dựa trên tiến độ xét hồ sơ và cấu trúc điều kiện bắt buộc để Đạt từng tiêu chí:\n' +
               '1. Đạo đức tốt: Phải đạt ĐỒNG THỜI (a) Điểm rèn luyện cả năm >= 80/100 (hoặc loại Giỏi), (b) Không vi phạm pháp luật/quy chế, VÀ (c) Đạt ít nhất 01/04 tiêu chuẩn bổ sung (Đảng viên / Đội thi Mác–Lênin / Tham luận Mác–Lênin / Gương người tốt việc tốt).\n' +
               '2. Học tập tốt: Phải đạt ĐỒNG THỜI (a) GPA cả năm >= 3.2/4.0 (ĐH) hoặc >= 3.0/4.0 (CĐ), VÀ (b) Đạt ít nhất 01/06 thành tích học thuật/NCKH (Đề tài NCKH đạt giải / Bài báo tạp chí / Tham luận hội thảo / Sản phẩm sáng tạo / Đội tuyển học thuật / Giải thưởng sáng tạo).\n' +
               '3. Thể lực tốt: Đạt ít nhất 01/02 hình thức (Danh hiệu Thanh niên khỏe cấp Trường+ HOẶC Đạt giải thể thao phong trào cấp Khoa+).\n' +
@@ -66,9 +55,7 @@ async function generateLiveDossierSummary(
             role: 'user',
             content: JSON.stringify({
               studentName,
-              applicationData: appData,
               criteriaProgress,
-              ocrExtractions,
             }),
           },
         ],
@@ -179,7 +166,8 @@ export function createCopilotRouter(): Router {
   // Enforce City-level role isolation: Unit-level officers (SCHOOL_OFFICER) are strictly blocked from AI features
   router.use((req: Request, res: Response, next: NextFunction): void => {
     const actor = resolveSessionActor(req);
-    if (actor.role === 'SCHOOL_OFFICER') {
+    if (!actor.authenticated) return next(ApiError.unauthorized());
+    if (!['ADMIN', 'CITY_MANAGER', 'CITY_OFFICER', 'CITY_COMMITTEE'].includes(actor.role)) {
       res.status(403).json({
         success: false,
         errorCode: 'FORBIDDEN_ROLE',
@@ -194,96 +182,27 @@ export function createCopilotRouter(): Router {
   router.use(asyncHandler(async (req, _res, next) => {
     if (req.method !== 'POST') return next();
     const actor = resolveSessionActor(req);
-    if (actor.authenticated && actor.role !== 'CITY_OFFICER') return next();
+    if (actor.role !== 'CITY_OFFICER') return next();
 
     const { applicationIds, evidenceIds } = getCopilotDossierReferences(req.path, req.body);
     const { applications, evidence } = await resolveCopilotDossierAccess(applicationIds, evidenceIds);
-    if (!actor.authenticated && (applications.size || evidence.size)) throw ApiError.unauthorized();
-    if (actor.role === 'CITY_OFFICER' &&
-        [...applications.values(), ...evidence.values()].some(({ atCity }) => !atCity)) {
+    if ([...applications.values(), ...evidence.values()].some(({ atCity }) => !atCity)) {
       throw ApiError.forbidden('Hồ sơ đang chờ Trường chuyển giao.', 'APPLICATION_NOT_AT_CITY');
     }
     next();
   }));
 
-  router.get('/ocr-cache', asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const actor = resolveSessionActor(req);
-    if (!actor.authenticated) throw ApiError.unauthorized();
-    if (!['ADMIN', 'CITY_MANAGER', 'CITY_OFFICER', 'CITY_COMMITTEE'].includes(actor.role)) {
-      throw ApiError.forbidden();
-    }
-    const cached = getAllCachedOcrExtractions();
-    const { evidence } = await resolveCopilotDossierAccess([], Object.keys(cached));
-    const extractions = Object.fromEntries(
-      Object.entries(cached).filter(([id]) => evidence.get(id)?.atCity)
-    );
-    res.set('Cache-Control', 'private, no-store').json({ success: true, extractions });
-  }));
+  const retiredOcr = (_req: Request, res: Response): void => {
+    res.status(410).set('Cache-Control', 'private, no-store').json({
+      success: false,
+      errorCode: 'LEGACY_OCR_DISABLED',
+      error: 'OCR trực tiếp đã dừng. Vui lòng đối chiếu minh chứng trên hồ sơ.',
+    });
+  };
+  router.get('/ocr-cache', retiredOcr);
+  router.post(['/ocr-evidence', '/evaluate-application', '/analyze-scope'], retiredOcr);
 
-  router.post('/ocr-evidence', async (req: Request, res: Response): Promise<void> => {
-    try {
-      const payload = (req.body || {}) as OcrExtractionRequest;
-      if (!payload.evidenceId || !payload.fileName) {
-        res.status(400).json({
-          success: false,
-          error: 'Thiếu mã minh chứng hoặc tên tệp để đọc nội dung.',
-        });
-        return;
-      }
-
-      const extraction = await extractEvidenceWithOpenAI(payload);
-      res.status(200).json(extraction);
-    } catch (err: any) {
-      res.status(500).json({
-        success: false,
-        error: err?.message || 'Không thể đọc nội dung tệp minh chứng lúc này.',
-      });
-    }
-  });
-
-  router.post('/evaluate-application', async (req: Request, res: Response): Promise<void> => {
-    try {
-      const payload = (req.body || {}) as FullApplicationEvalRequest;
-      if (!payload.applicationId || !Array.isArray(payload.criteria)) {
-        res.status(400).json({
-          success: false,
-          error: 'Thiếu mã hồ sơ hoặc danh sách tiêu chí để đánh giá sơ bộ.',
-        });
-        return;
-      }
-
-      const evaluation = await evaluateFullApplicationWithOcr(payload);
-      res.status(200).json(evaluation);
-    } catch (err: any) {
-      res.status(500).json({
-        success: false,
-        error: err?.message || 'Không thể đánh giá sơ bộ hồ sơ lúc này.',
-      });
-    }
-  });
-
-  router.post('/analyze-scope', async (req: Request, res: Response): Promise<void> => {
-    try {
-      const payload = (req.body || {}) as CopilotScopeAnalysisPayload;
-      if (!payload.criterionId || !payload.requirementTitle) {
-        res.status(400).json({
-          success: false,
-          error: 'Thiếu dữ liệu tiêu chuẩn hoặc yêu cầu để phân tích.',
-        });
-        return;
-      }
-
-      const result = await evaluateScopeWithOpenAiAndRules(payload);
-      res.status(200).json(result);
-    } catch (err: any) {
-      res.status(500).json({
-        success: false,
-        error: err?.message || 'Không thể phân tích mục kê khai lúc này.',
-      });
-    }
-  });
-
-  router.post('/ask', async (req: Request, res: Response): Promise<void> => {
+  router.post('/ask', asyncHandler(async (req, res) => {
     try {
       const { question, context } = (req.body || {}) as {
         question?: string;
@@ -305,27 +224,15 @@ export function createCopilotRouter(): Router {
         error: err?.message || 'Không thể xử lý câu hỏi lúc này.',
       });
     }
-  });
+  }));
 
-  router.post('/dossier-summary', async (req: Request, res: Response): Promise<void> => {
+  router.post('/dossier-summary', asyncHandler(async (req, res) => {
     try {
       const { applicationData, criteriaProgress } = (req.body || {}) as {
         applicationData?: Record<string, any>;
         criteriaProgress?: any;
       };
-      const applicationId = applicationData?.applicationId;
-      const cached = typeof applicationId === 'string' ? getAllCachedOcrExtractions() : {};
-      const { applications, evidence } = await resolveCopilotDossierAccess(
-        typeof applicationId === 'string' ? [applicationId] : [], Object.keys(cached)
-      );
-      const dossier = applications.get(applicationId);
-      const extractions = Object.fromEntries(
-        Object.entries(cached).filter(([id]) => {
-          const owner = evidence.get(id);
-          return owner?.id === dossier?.id && owner?.atCity;
-        })
-      );
-      const summary = await generateLiveDossierSummary(applicationData, criteriaProgress, extractions);
+      const summary = await generateLiveDossierSummary(applicationData, criteriaProgress);
       res.status(200).json(summary);
     } catch (err: any) {
       res.status(500).json({
@@ -333,7 +240,7 @@ export function createCopilotRouter(): Router {
         error: err?.message || 'Không thể tổng hợp hồ sơ lúc này.',
       });
     }
-  });
+  }));
 
   return router;
 }

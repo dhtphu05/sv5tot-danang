@@ -5,6 +5,14 @@ import type { PreliminaryStatusCode } from '../copilot/criteriaEvaluation.servic
 
 export type AiFile = {
   criterionCode: string;
+  category?: string;
+  officerTerms?: {
+    position: string;
+    unitType: string;
+    startMonthYear: string;
+    endMonthYear: string;
+    isCurrent: boolean;
+  }[];
   evidenceId: string;
   fileName: string;
   fingerprint: string;

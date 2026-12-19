@@ -5,14 +5,18 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { setApiActorContext } from '../shared/api/httpClient';
 import { resetExecutionModeOverride, setExecutionMode } from '../shared/config/executionMode';
 import {
-  buildLocalFallbackOcr, evaluateDeclarationQuickInsight, getExactEvidenceOcrResult, subscribeCopilotOcrUpdates,
+  buildLocalFallbackOcr, evaluateCriterionHolisticConditions, evaluateDeclarationQuickInsight, extractVolunteerDaysFromDeclaration, getExactEvidenceOcrResult, subscribeCopilotOcrUpdates,
 } from '../shared/api/copilotApi';
+import { evaluateApplicationPreliminaryVerdict } from '../features/ai-review-copilot/copilotAggregation';
+import { STAFF_DEMO_USERS } from '../staff/fixtures/staffDataset';
+import { buildCollectiveTableColumns, buildIndividualApplicationTableColumns } from '../widgets/staff-backoffice/staffTableColumns';
+import { OfficerReviewAiQuietSection } from '../widgets/officer-review/OfficerReviewAiQuietSection';
 import { CityAiPanel, CityAiFile } from '../staff/components/review/CityAiPanel';
 import { CityAiContext, getCityAiReview, indexCityAiReview, watchCityAiReview, type CityAiReviewData } from '../staff/components/review/CityAiReview';
 
 const actor = { role: 'CITY_OFFICER', userId: 'city', token: 'mock' };
 const location = { evidenceId: 'f', fileName: 'file.pdf', criterionCode: 'ETHICS', requirementId: 'r', declarationId: 'd' };
-const ocr = { ...buildLocalFallbackOcr(location), isReadable: true, extractedStudentName: 'Mẫu', numericMetric: 2, extractedValue: 'Kiểm tra dữ liệu mẫu',
+const ocr = { ...buildLocalFallbackOcr(location), discrepancyNote: '', isReadable: true, extractedStudentName: 'Mẫu', numericMetric: 2, extractedValue: 'Kiểm tra dữ liệu mẫu',
   aiSource: 'openai', matchWithDeclaration: 'matched', hasRedStampOrSignature: 'verified' } as const;
 const request = { actorId: 'city', track: 'INDIVIDUAL', applicationId: 'APP/1', submittedRevision: 3 } as const;
 const data: CityAiReviewData = {
@@ -99,6 +103,7 @@ test('panel shows advisory results, pending and failed files, escapes text, supp
   assert.match(html, /1 đang xử lý/);
   assert.match(html, /Thử lại tệp lỗi/);
   assert.doesNotMatch(html, /type="submit"|type="file"/);
+  assert.doesNotMatch(render({ data: { ...data, retryable: 0 } }), /Thử lại tệp lỗi/);
   const ready = render({ data: { ...data, items: [data.items[0]], ready: 1, failed: 0, pending: 0, total: 1 } });
   assert.doesNotMatch(ready, /Thử lại tệp lỗi|đang xử lý/);
 });
@@ -121,13 +126,15 @@ test('visible pending reviews back off until progress resumes, pause in hidden t
     resetExecutionModeOverride();
   });
   let pending = 3;
+  let pauseReason: string | undefined;
   let requests = 0;
   t.mock.method(globalThis, 'fetch', async () => {
     requests++;
-    return Response.json({ success: true, data: { ...data, pending } });
+    return Response.json({ success: true, data: { ...data, pending, pauseReason } });
   });
   const tick = () => new Promise(resolve => setImmediate(resolve));
-  const stop = watchCityAiReview(request, () => {});
+  let refresh!: (retry?: boolean) => void;
+  const stop = watchCityAiReview(request, state => { refresh = state.refresh; });
   await tick();
   for (const delay of [15_000, 30_000, 60_000, 60_000]) {
     assert.deepEqual([...timers.keys()], [delay]);
@@ -144,11 +151,18 @@ test('visible pending reviews back off until progress resumes, pause in hidden t
   await tick();
   assert.equal(requests, 6);
   assert.deepEqual([...timers.keys()], [15_000]);
+  pauseReason = 'BUDGET';
+  timers.get(15_000)!();
+  await tick();
+  assert.deepEqual([...timers.keys()], [300_000]);
+  refresh(true);
+  await tick();
+  assert.equal(requests, 7);
   stop();
   assert.equal(timers.size, 0);
   doc.dispatchEvent(new Event('visibilitychange'));
   await tick();
-  assert.equal(requests, 6);
+  assert.equal(requests, 7);
 });
 
 test('the viewer and declaration respect server warnings even if the OCR fields appear to match', () => {
@@ -181,4 +195,99 @@ test('a delayed result is discarded after changing officer accounts', async (t) 
   setApiActorContext({ ...actor, userId: 'next' });
   respond(Response.json({ success: true, data }));
   assert.equal(await pending, undefined);
+});
+
+test('paused reviews explain the cause and allow manual review without offering retries or claiming work is running', () => {
+  for (const [pauseReason, label] of [
+    ['BUDGET', 'ngân sách'], ['PROVIDER', 'dịch vụ'], ['WORKER', 'tiến trình nền'],
+  ] as const) {
+    const html = renderToStaticMarkup(createElement(CityAiPanel, { review: { data: { ...data, pauseReason }, refresh() {} } }));
+    assert.ok(html.includes(label));
+    assert.match(html, /Bạn vẫn có thể thẩm định/);
+    assert.match(html, /Kết quả &lt;b&gt;mẫu/);
+    assert.doesNotMatch(html, /Thử lại tệp lỗi|đang xử lý/i);
+  }
+});
+
+test('real reviews show file progress without unsupported criterion scores, day totals or bulk approvals', (t) => {
+  setExecutionMode('BACKEND');
+  t.after(resetExecutionModeOverride);
+  const verdict = evaluateApplicationPreliminaryVerdict({ applicationId: request.applicationId, studentApp: { criteria: [] } });
+  const render = () => renderToStaticMarkup(createElement(OfficerReviewAiQuietSection, {
+    verdict, onOpenDetailedSummary() {}, completedCriteriaCount: 0, validUnreviewedDeclarationsCount: 4,
+    onBatchAcceptValidDeclarations() {}, onReanalyzeAllEvidence() {},
+  }));
+  const panel = renderToStaticMarkup(createElement(CityAiPanel, { review: { data, refresh() {} } }));
+  assert.match(panel, /tham khảo/i);
+  assert.match(panel, /Đã phân tích 1\/3/);
+  assert.doesNotMatch(panel + render(), /[0-5]\/5|0 ngày|Áp dụng Đạt|Phân tích lại|Tự động đánh dấu|Báo cáo chi tiết/);
+  setExecutionMode('DEMO');
+  assert.match(render(), /0\/5/);
+});
+
+test('the three programs never show a positive advisory when raw evidence contradicts a positive flag', (t) => {
+  setExecutionMode('BACKEND');
+  t.after(resetExecutionModeOverride);
+  for (const track of ['INDIVIDUAL', 'COLLECTIVE', 'WHITE_BIRD'] as const) {
+    for (const fields of [
+      { aiSource: 'rule_engine' }, { isReadable: false }, { extractedValue: ' ' },
+      { matchWithDeclaration: 'mismatch' }, { hasRedStampOrSignature: 'unclear' }, { discrepancyNote: 'Sai mã sinh viên' },
+    ] as const) {
+      const item = { ...data.items[0], result: { ...data.items[0].result!, ocr: { ...ocr, ...fields } } };
+      const html = renderToStaticMarkup(createElement(CityAiPanel, {
+        review: { data: { ...data, items: [item], track }, refresh() {} },
+      }));
+      assert.match(html, /Cần kiểm tra thêm/);
+      assert.doesNotMatch(html, /Khớp sơ bộ|Đạt sơ bộ/);
+      const insight = evaluateDeclarationQuickInsight({
+        criterionId: 'ethics', requirementId: 'r', declarationId: 'd', requirementTitle: 'Yêu cầu',
+        declaredValue: 'Kê khai', evidenceFiles: [{ id: 'f', name: 'file.pdf' }], lookup: indexCityAiReview([item]),
+      });
+      assert.equal(insight.status, 'insufficient_evidence');
+    }
+  }
+});
+
+test('declarations cannot substitute for OCR or inflate volunteer days by counting one proof twice', (t) => {
+  setExecutionMode('BACKEND');
+  t.after(resetExecutionModeOverride);
+  const decl = { id: 'd', value: 'Hiến máu 5 ngày', metadata: { days: 5 }, evidenceFiles: [{ id: 'f', name: 'activity.pdf' }] };
+  const result = extractVolunteerDaysFromDeclaration(decl, undefined, () => ({ ...ocr, numericMetric: undefined }));
+  assert.equal(result.days, 0);
+  assert.equal(result.isEvidenceValid, false);
+  const app = { criteria: [{ id: 'volunteer', requirements: [{
+    id: 'volunteer-activities', declarations: [decl, { ...decl, id: 'd2' }],
+  }] }] };
+  const criterion = evaluateCriterionHolisticConditions('volunteer', app, () => ({ ...ocr, numericMetric: 3 }));
+  assert.equal(criterion.verdict, 'insufficient_evidence');
+});
+
+test('the declaration uses only the server assessment for the exact file and ignores misleading declared numbers', () => {
+  const input = {
+    criterionId: 'academic', requirementId: 'academic-gpa', declarationId: 'd', requirementTitle: 'GPA',
+    declaredValue: '3.99/4', evidenceFiles: [{ id: 'f', name: 'file.pdf' }],
+  };
+  const foreign = evaluateDeclarationQuickInsight({ ...input, lookup: () => ({ ...ocr, evidenceId: 'other' }) });
+  assert.equal(foreign.status, 'insufficient_evidence');
+  assert.doesNotMatch(foreign.extractedText, /Kiểm tra dữ liệu mẫu/);
+  const flagged = evaluateDeclarationQuickInsight({ ...input, lookup: () => ({ ...ocr, discrepancyNote: 'Sai họ tên' }) });
+  assert.equal(flagged.status, 'insufficient_evidence');
+  assert.equal(flagged.reasonText, 'Sai họ tên');
+  const valid = evaluateDeclarationQuickInsight({ ...input, lookup: () => ({ ...ocr, numericMetric: 3.5 }) });
+  assert.equal(valid.status, 'preliminary_meets');
+});
+
+test('real city lists keep every manual review column and omit the simulated AI rollup without requesting data', (t) => {
+  t.after(resetExecutionModeOverride);
+  const fetch = t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected list request'); });
+  const columns = () => [
+    buildIndividualApplicationTableColumns({ isManager: false, isOfficer: true, onOpenApplicationReview() {} }),
+    buildCollectiveTableColumns({ isManager: false, currentUser: STAFF_DEMO_USERS.CITY_OFFICER, onOpenCollectiveWorkspace() {} }),
+  ].map(list => list.map(column => column.key));
+  setExecutionMode('DEMO');
+  const demo = columns();
+  assert.ok(demo.every(list => list.includes('aiPreliminary')));
+  setExecutionMode('BACKEND');
+  assert.deepEqual(columns(), demo.map(list => list.filter(key => key !== 'aiPreliminary')));
+  assert.equal(fetch.mock.callCount(), 0);
 });

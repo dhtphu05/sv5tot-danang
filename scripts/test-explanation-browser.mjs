@@ -142,20 +142,27 @@ function aiSnapshot(applicationId) {
   const fileName = applicationId === 'CN-1' ? 'Trung_ten.png' : evidenceId + '.png';
   const result = status === 'READY' ? {
     summary: 'Đã đối chiếu ' + evidenceId,
-    preliminaryStatus: 'preliminary_meets',
+    preliminaryStatus: flags.risk?.preliminaryStatus ?? 'preliminary_meets',
     ocr: {
       evidenceId, fileName, isReadable: true, documentType: 'Chứng nhận', extractedValue: 'Kê khai thử 1',
       issuingAuthority: 'Trường mẫu', issueDate: '01/01/2026', hasRedStampOrSignature: 'verified',
       matchWithDeclaration: 'matched', extractedAt: now(), aiSource: 'openai', modelUsed: 'mock',
+      ...flags.risk?.ocr,
     },
   } : undefined;
+  const evidence = [{
+    criterionCode, evidenceId, fileName, status, result,
+    ...(applicationId === 'CN-1' && { requirementId: req.id, declarationId: 'decl-1' }),
+  }];
+  if (applicationId === 'CN-1' && flags.extraFailed) {
+    evidence.push({ criterionCode, evidenceId: 'file-cn-2', fileName, status: 'FAILED',
+      requirementId: req.id, declarationId: 'decl-2' });
+  }
+  const count = (state) => evidence.filter((file) => file.status === state).length;
   return {
-    enabled: true, track, applicationId, submittedRevision: 3, total: 1,
-    ready: Number(status === 'READY'), pending: Number(status === 'PENDING'), failed: Number(status === 'FAILED'),
-    items: [{
-      criterionCode, evidenceId, fileName, status, result,
-      ...(applicationId === 'CN-1' && { requirementId: req.id, declarationId: 'decl-1' }),
-    }],
+    enabled: true, track, applicationId, submittedRevision: 3, pauseReason: flags.pauseReason,
+    total: evidence.length, ready: count('READY'), pending: count('PENDING'), failed: count('FAILED'),
+    retryable: flags.retryable ?? count('FAILED'), items: evidence,
   };
 }
 
@@ -242,6 +249,8 @@ async function mockRoute(route, school) {
   if (path.endsWith('/portal/white-bird/applications/GT-1')) data = award;
   if (path.startsWith(aiApi)) {
     if (flags.slowResponse) await flags.slowResponse.promise;
+    if (flags.aiStatus === 'UNAVAILABLE')
+      return route.fulfill({ status: 503, json: { success: false, error: { code: 'UNAVAILABLE' } } });
     if (path === retryPath && request.method() === 'POST') flags.aiStatus = 'PENDING';
     data = aiSnapshot(path.slice(aiApi.length).split('/')[1]);
   }
@@ -346,6 +355,66 @@ function assertNoLists(requests) {
   assert.deepEqual(requests.filter(([, path]) => listPath.test(path)), [], 'Direct review fetched a dossier list');
 }
 
+async function assertAdvisoryOnly(page) {
+  assert.equal(await page.getByRole('button', { name: /Áp dụng Đạt/ }).count(), 0, 'AI cannot approve records');
+  assert.equal(await page.getByTitle(/Tự động đánh dấu Đạt|Quét lại .* bằng OpenAI/).count(), 0);
+}
+
+async function checkAiRisks(page, panel) {
+  // An old positive classification alone is not enough to present an evidence match.
+  flags.aiStatus = 'READY';
+  const risks = [
+    ['CN-1', { ocr: { isReadable: false } }],
+    ['TT-1', { ocr: { hasRedStampOrSignature: 'missing' } }],
+    ['GT-1', { ocr: { matchWithDeclaration: 'mismatch' } }],
+    ['TT-2', { ocr: { aiSource: 'rule_engine' } }],
+    ['CN-1', { ocr: { extractedValue: '   ' } }],
+    ['GT-1', { preliminaryStatus: 'insufficient_evidence' }],
+    ['TT-1', { preliminaryStatus: 'preliminary_not_meets' }],
+  ];
+  for (const [id, risk] of risks) {
+    flags.risk = risk;
+    await page.goto(url + review(id));
+    await panel.getByText('Xem kết quả từng minh chứng').click();
+    await panel.getByText('Cần kiểm tra thêm').waitFor();
+    assert.equal(await panel.getByText('Khớp sơ bộ').count(), 0);
+    if (risk.ocr) assert.equal(await panel.getByText(/Đã đối chiếu/).count(), 0, 'Contradictory summary leaked');
+    await assertAdvisoryOnly(page);
+  }
+  flags.risk = undefined;
+  console.log('PASS', risks.length, 'incomplete or contradictory AI results require human review');
+}
+
+async function checkPausedWorker(page, panel) {
+  flags.aiStatus = 'PENDING';
+  flags.pauseReason = 'WORKER';
+  flags.extraFailed = true;
+  const start = calls.length;
+  await page.goto(url + review('CN-1'));
+  await panel.getByText('tiến trình nền chưa hoạt động').waitFor();
+  assert.equal(await panel.getByText('đang xử lý').count(), 0);
+  assert.equal(await button(panel, 'Thử lại tệp lỗi').count(), 0);
+  assert.ok(await button(page, 'Bắt đầu xét hồ sơ').first().isEnabled());
+  await studentFile(page, 0).click();
+  await button(page, 'Đóng trình xem minh chứng').click();
+  await page.clock.fastForward(4 * 60_000);
+  const snapshots = () => calls.slice(start).filter(([, path]) => path.startsWith(aiApi));
+  assert.equal(snapshots().length, 1, 'Paused workers must not be polled at the active rate');
+  flags.pauseReason = undefined;
+  flags.aiStatus = 'READY';
+  await page.clock.fastForward(61_000);
+  await panel.getByText(/Đã phân tích 1\/2 minh chứng/).waitFor();
+  await button(panel, 'Thử lại tệp lỗi').waitFor();
+  assert.equal(snapshots().length, 2);
+  flags.retryable = 0;
+  await page.reload();
+  await panel.getByText(/1 tệp lỗi/).waitFor();
+  assert.equal(await button(panel, 'Thử lại tệp lỗi').count(), 0, 'Exhausted retries must stay disabled');
+  flags.retryable = undefined;
+  flags.extraFailed = false;
+  console.log('PASS manual review during pause, backoff and background recovery');
+}
+
 async function checkBackgroundReviews() {
   const page = await staff('CITY_OFFICER');
   await page.clock.install();
@@ -371,6 +440,8 @@ async function checkBackgroundReviews() {
     await panel.getByText(/Đã phân tích 1\/1 minh chứng/).waitFor();
     await panel.getByText('Xem kết quả từng minh chứng').click();
     await panel.getByText('Đã đối chiếu ' + evidenceId).waitFor();
+    await panel.getByText('Khớp sơ bộ').waitFor();
+    await assertAdvisoryOnly(page);
     assert.equal(await page.evaluate(() => localStorage.getItem('5tot_ocr_extractions_v2')), null);
     await page.clock.fastForward(16_000);
     const requests = calls.slice(start);
@@ -388,6 +459,8 @@ async function checkBackgroundReviews() {
     );
     console.log('PASS direct review, precomputed AI and no list downloads', id);
   }
+  await checkAiRisks(page, panel);
+  await checkPausedWorker(page, panel);
   await page.context().close();
   flags.aiStatus = undefined;
 }
@@ -397,6 +470,7 @@ async function createCityRequests(page) {
   await page.goto(url + review('CN-1'));
   await studentFile(page, 0).click();
   await button(page, 'Bổ sung').last().waitFor();
+  await assertAdvisoryOnly(page);
   assert.equal(await page.getByRole('region', { name: 'Đánh giá AI sơ bộ' }).count(), 0);
   assert.equal(await questionField(page).count(), 0);
   flags.enabled = true;
@@ -501,15 +575,34 @@ async function replyAsSchool(page) {
 }
 
 async function resolveAsCity(page) {
+  // An unavailable analysis must never block an officer from acting on the original file.
+  const pauses = {
+    'file-cn-1': ['BUDGET', 'đã hết ngân sách'],
+    'file-tt': ['PROVIDER', 'dịch vụ chưa sẵn sàng'],
+    'file-gt': ['WORKER', 'tiến trình nền chưa hoạt động'],
+  };
   await page.goto(url + '/staff/explanations');
   await text(page, '6 yêu cầu · 4 hồ sơ').waitFor();
   for (const item of items) {
+    const [reason, message] = pauses[item.evidenceId] ?? [];
+    flags.pauseReason = reason;
+    flags.aiStatus = reason ? 'PENDING' : item.evidenceId === 'file-rel' ? 'UNAVAILABLE' : 'READY';
+    if (item.evidenceId === 'file-cn-2') flags.slowResponse = Promise.withResolvers();
     const start = calls.length;
     const source = page.locator('a[href*="' + item.id + '"]');
     const [tab] = await Promise.all([page.context().waitForEvent('page'), source.click()]);
     await tab.waitForURL(url + review(item.applicationId) + '?explanationId=' + item.id);
     assert.equal(await tab.evaluate(() => window.opener === null), true);
     await text(tab, item.responseText).waitFor();
+    const panel = tab.locator('section[aria-label="Đánh giá AI sơ bộ"]');
+    if (reason) {
+      await panel.getByText(message).waitFor();
+      await panel.getByText('Bạn vẫn có thể thẩm định.').waitFor();
+      assert.equal(await button(panel, 'Thử lại tệp lỗi').count(), 0);
+    }
+    if (flags.aiStatus === 'UNAVAILABLE') await panel.getByText('Chưa tải được kết quả AI').waitFor();
+    if (flags.slowResponse) await panel.getByText('Đang tải kết quả').waitFor();
+    await assertAdvisoryOnly(tab);
     await tab.getByLabel('Ghi nhận xử lý', { exact: true }).fill('Đã đối chiếu ' + item.evidenceId);
     await button(tab, 'Đánh dấu đã xử lý').click();
     await tab
@@ -517,10 +610,18 @@ async function resolveAsCity(page) {
       .first()
       .waitFor();
     assert.equal(item.status, 'RESOLVED');
+    if (flags.slowResponse) {
+      flags.slowResponse.resolve();
+      flags.slowResponse = undefined;
+      await panel.getByText(/Đã phân tích 1\/1 minh chứng/).waitFor();
+    }
     await tab.close();
     assertNoLists(calls.slice(start));
     console.log('PASS new tab targets matching evidence, answer and resolution', item.evidenceId);
   }
+  flags.aiStatus = 'READY';
+  flags.pauseReason = undefined;
+  console.log('PASS resolution while AI is paused, unavailable or slow');
 }
 
 async function simultaneousAndExpired(page, city) {
@@ -601,7 +702,7 @@ try {
   await simultaneousAndExpired(school, city);
   await checkStaleAndScope(city);
   assert.deepEqual(errors, []);
-  assert.deepEqual(calls.filter(([, path]) => /\/ocr-(evidence|cache)\b/.test(path)), []);
+  assert.deepEqual(calls.filter(([, path]) => path.startsWith('/api/v2/copilot/')), []);
   assert.deepEqual(calls.filter(([role, path]) => role === 'school' && path.startsWith(aiApi)), []);
   assert.deepEqual(writes.filter(([path]) => !path.startsWith(api)).map(([path]) => path), [retryPath]);
 } catch (error) {

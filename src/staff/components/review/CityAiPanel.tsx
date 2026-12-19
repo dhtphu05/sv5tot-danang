@@ -1,21 +1,24 @@
 import React, { useContext } from 'react';
 import { Sparkles } from 'lucide-react';
-import { CityAiContext, type CityAiItem, type CityAiReview } from './CityAiReview';
+import { canRetryCityAi, CityAiContext, isCityAiMatch, type CityAiItem, type CityAiReview } from './CityAiReview';
 
 const criterionNames: Record<string, string> = {
   ETHICS: 'Đạo đức tốt', ACADEMIC: 'Học tập tốt', PHYSICAL: 'Thể lực tốt',
   VOLUNTEER: 'Tình nguyện tốt', INTEGRATION: 'Hội nhập tốt', OTHER_ACHIEVEMENTS: 'Thành tích khác',
 };
-const labels = {
-  preliminary_meets: 'Đạt sơ bộ',
-  insufficient_evidence: 'Cần kiểm tra thêm',
-  preliminary_not_meets: 'Chưa đạt sơ bộ',
+const pauseMessages = {
+  BUDGET: 'AI tạm dừng do đã hết ngân sách.',
+  PROVIDER: 'AI tạm dừng do dịch vụ chưa sẵn sàng.',
+  WORKER: 'AI tạm dừng do tiến trình nền chưa hoạt động.',
 };
 
-function FileResult({ item }: { item: CityAiItem }) {
-  if (item.status === 'PENDING') return <span>Đang xử lý</span>;
+function FileResult({ item, paused }: { item: CityAiItem; paused: boolean }) {
+  if (item.status === 'PENDING') return <span>{paused ? 'Chờ AI hoạt động trở lại' : 'Đang xử lý'}</span>;
   if (item.status === 'FAILED' || !item.result) return <span className="text-[#9A4300]">Chưa đọc được tệp</span>;
-  return <span><strong>{labels[item.result.preliminaryStatus]}</strong> · {item.result.summary}</span>;
+  const matches = isCityAiMatch(item);
+  const summary = !matches && item.result.preliminaryStatus === 'preliminary_meets'
+    ? 'Cần đối chiếu trực tiếp với tệp gốc.' : item.result.summary;
+  return <span><strong>{matches ? 'Khớp sơ bộ' : 'Cần kiểm tra thêm'}</strong> · {summary}</span>;
 }
 
 export function CityAiFile({ criterionCode, evidenceId, requirementId, declarationId }: {
@@ -28,7 +31,7 @@ export function CityAiFile({ criterionCode, evidenceId, requirementId, declarati
   const item = matches[0];
   return <div className="rounded-lg border border-[#DCE7EE] bg-[#F4F9FC] p-3 text-[13px] text-[#334E68] break-words">
     <div className="font-semibold text-[#0D658F]">AI tham khảo</div>
-    <FileResult item={item} />
+    <FileResult item={item} paused={Boolean(data?.pauseReason)} />
   </div>;
 }
 
@@ -47,12 +50,15 @@ export function CityAiPanel({ review }: { review: CityAiReview }) {
           {loading && 'Đang tải kết quả…'}
           {error && 'Chưa tải được kết quả AI. Bạn vẫn có thể thẩm định.'}
           {data && <>Đã phân tích {data.ready}/{data.total} minh chứng
-            {data.pending > 0 && <> · {data.pending} đang xử lý</>}
+            {data.pending > 0 && <> · {data.pending} {data.pauseReason ? 'đang chờ' : 'đang xử lý'}</>}
             {data.failed > 0 && <span className="text-[#9A4300]"> · {data.failed} tệp lỗi</span>}
           </>}
+          {data?.pauseReason && <span className="block text-[#9A4300]">
+            {pauseMessages[data.pauseReason]} Bạn vẫn có thể thẩm định.
+          </span>}
         </span>
         {error && <button type="button" className={actionClass} onClick={() => refresh()}>Tải lại</button>}
-        {data && data.failed > 0 && <button type="button" className={actionClass} disabled={retrying}
+        {canRetryCityAi(data) && <button type="button" className={actionClass} disabled={retrying}
           onClick={() => refresh(true)}>{retrying ? 'Đang gửi…' : 'Thử lại tệp lỗi'}</button>}
         {data && <span className="ml-auto text-xs text-[#526B7C]">Chỉ tham khảo. Cán bộ quyết định kết quả.</span>}
       </div>
@@ -63,7 +69,7 @@ export function CityAiPanel({ review }: { review: CityAiReview }) {
             <li key={index} className="grid gap-x-3 gap-y-1 py-2 md:grid-cols-[9rem_1fr_1.5fr] [overflow-wrap:anywhere]">
               <span className="font-semibold">{criterionNames[item.criterionCode] || item.criterionCode}</span>
               <span>{item.fileName}</span>
-              <FileResult item={item} />
+              <FileResult item={item} paused={Boolean(data?.pauseReason)} />
             </li>
           ))}
         </ul>

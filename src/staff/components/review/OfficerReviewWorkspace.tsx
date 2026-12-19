@@ -251,6 +251,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
   const revision = effectiveStudentApp?.submittedRevision ?? applicationRecord?.submittedRevision;
   const cityAi = useCityAiReview('INDIVIDUAL', currentUser.id, cityReviewId, revision);
   const isRealBackend = isBackendMode();
+  const showAiDemo = showCityAi && !isRealBackend;
   const [ocrTick, setOcrTick] = useState<number>(0);
   const [isReanalyzing, setIsReanalyzing] = useState<boolean>(false);
 
@@ -298,20 +299,20 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
   }, [isRealBackend, awaitingCityTransfer, workspaceState.applicationId, effectiveStudentApp]);
 
   const applicationAiVerdict = useMemo(() => {
+    // The server abstains on unsupported criteria. A simulated dossier score would misrepresent those gaps.
+    if (!showAiDemo) return;
     return evaluateApplicationPreliminaryVerdict({
-      lookup: cityAi.lookup,
       applicationId: workspaceState.applicationId,
       studentApp: effectiveStudentApp,
-      customFindings: isRealBackend ? [] : scenarioConfig.findings,
-      forcedVerdict: isRealBackend ? undefined : scenarioConfig.expectedVerdict,
+      customFindings: scenarioConfig.findings,
+      forcedVerdict: scenarioConfig.expectedVerdict,
       policySeason: '2025–2026',
     });
   }, [
     workspaceState.applicationId,
     effectiveStudentApp,
     scenarioConfig,
-    isRealBackend,
-    cityAi.lookup,
+    showAiDemo,
     ocrTick,
   ]);
 
@@ -669,8 +670,8 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         onOpenHistory={() => setIsHistoryDrawerOpen(true)}
         onOpenCompleteDialog={() => setIsCompleteDialogOpen(true)}
         historyCount={workspaceState.historyEvents.length}
-        onOpenAiSummary={showCityAi ? () => setIsAiSummaryOpen(true) : undefined}
-        onOpenAgentActivity={showCityAi ? () => setIsAgentRailOpen(true) : undefined}
+        onOpenAiSummary={showAiDemo ? () => setIsAiSummaryOpen(true) : undefined}
+        onOpenAgentActivity={showAiDemo ? () => setIsAgentRailOpen(true) : undefined}
         isRightInspectorOpenOnCompact={isCompactInspectorOpen}
         onToggleRightInspectorOnCompact={() =>
           setIsCompactInspectorOpen((prev) => !prev)
@@ -786,7 +787,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
 
         {/* Quick Actions: Quiet AI (City Stage Only) & Complete Review */}
         <div className="flex items-center gap-2 ml-auto shrink-0">
-          {showCityAi && (
+          {showAiDemo && (
             <button
               type="button"
               onClick={() => {
@@ -923,16 +924,16 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap self-end sm:self-auto">
-          {showCityAi &&
+          {applicationAiVerdict &&
             dossierReview.passedCriteriaCount === 5 &&
             applicationAiVerdict.consistentCriteriaCount < 5 && (
               <span
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[11.5px] font-bold bg-[#FEF6EB] text-[#B45309] border border-[#FADDB6]"
-                title="AI phát hiện một số tiêu chí chưa đủ điều kiện/minh chứng theo Hướng dẫn số 14-HD/BTK-HSVTP dù cán bộ đã kết luận Đạt trước đó"
+                title="Kết quả AI chỉ để tham khảo và không thay đổi kết luận của cán bộ."
               >
                 <AlertTriangle size={12.5} className="shrink-0 text-[#D97706]" />
                 <span>
-                  AI/OCR đối chiếu: {applicationAiVerdict.consistentCriteriaCount}/5 tiêu chí Đạt sơ bộ
+                  AI tham khảo · {applicationAiVerdict.consistentCriteriaCount}/5 tiêu chí khớp sơ bộ
                 </span>
               </span>
             )}
@@ -966,7 +967,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
       </div>
 
       {/* PRELIMINARY OCR & CRITERIA EVALUATION BAR (City-Level Officers Only) */}
-      {showCityAi && (
+      {applicationAiVerdict && (
         <OfficerReviewAiQuietSection
           verdict={applicationAiVerdict}
           completedCriteriaCount={dossierReview.concludedCriteriaCount}
@@ -1065,7 +1066,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
               : undefined
           }
           isReanalyzing={isReanalyzing}
-          onReanalyzeAllEvidence={isRealBackend ? undefined : async () => {
+          onReanalyzeAllEvidence={async () => {
             if (isReanalyzing) return;
             setIsReanalyzing(true);
             showToast('Đang quét và đối chiếu lại toàn bộ minh chứng...');
@@ -1189,13 +1190,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
                 criterionName={critDef?.name || critId}
                 criterionNumber={critDef?.number || 1}
                 assessment={assessment}
-                aiPreliminaryAssessment={
-                  !showCityAi
-                    ? undefined
-                    : applicationAiVerdict.criteriaAssessments[
-                        critId as CriterionDefinition['id']
-                      ]
-                }
+                aiPreliminaryAssessment={applicationAiVerdict?.criteriaAssessments[critId as CriterionDefinition['id']]}
                 workspaceState={workspaceState}
                 canMutate={effectiveCanMutate}
                 stage={effectiveStage}
@@ -1360,9 +1355,9 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         onCloseHistoryDrawer={() => setIsHistoryDrawerOpen(false)}
         isCompleteDialogOpen={effectiveCanMutate && isCompleteDialogOpen}
         onCloseCompleteDialog={() => setIsCompleteDialogOpen(false)}
-        isAiSummaryOpen={showCityAi && isAiSummaryOpen}
+        isAiSummaryOpen={showAiDemo && isAiSummaryOpen}
         onCloseAiSummary={() => setIsAiSummaryOpen(false)}
-        isAgentRailOpen={showCityAi && isAgentRailOpen}
+        isAgentRailOpen={showAiDemo && isAgentRailOpen}
         onCloseAgentRail={() => setIsAgentRailOpen(false)}
         isDemoTourOpen={false}
         onCloseDemoTour={() => {}}
@@ -1376,7 +1371,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         onSelectCriterionFromAiSummary={handleSelectCriterion}
       />
 
-      {showCityAi && (
+      {applicationAiVerdict && (
         <VirtualAiReviewReport
           isOpen={isVirtualAiReportOpen}
           onClose={() => setIsVirtualAiReportOpen(false)}

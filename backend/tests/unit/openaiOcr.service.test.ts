@@ -42,6 +42,17 @@ describe('OpenAI OCR Service & Environment', () => {
     assert.equal(result.aiSource, 'rule_engine');
   });
 
+  it('never calls the live transport from legacy extraction, even with a key and force refresh', async (t) => {
+    const request = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+    const result = await extractEvidenceWithOpenAI({
+      evidenceId: 'manual', fileName: 'test.png', forceRefresh: true,
+      fileBase64: 'data:image/png;base64,eA==',
+    }, { apiKey: 'test-only' });
+    assert.equal(result.aiSource, 'rule_engine');
+    assert.equal(result.isReadable, false);
+    assert.equal(request.mock.callCount(), 0);
+  });
+
   it('calls OpenAI chat completions with json_schema and gpt-5 when OPENAI_API_KEY is provided', async () => {
     let fetchCalled = 0;
     const captured: { body?: Record<string, unknown> } = {};

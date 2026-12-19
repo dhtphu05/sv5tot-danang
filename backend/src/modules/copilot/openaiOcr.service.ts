@@ -3,66 +3,14 @@
  * Cơ quan chỉ đạo: Thành Đoàn Đà Nẵng
  * Đơn vị tổ chức / vận hành nghiệp vụ: Hội Sinh viên Việt Nam Thành phố Đà Nẵng
  *
- * Extracts structured facts from student evidence files (images & PDFs)
- * using OpenAI (gpt-4o-mini / gpt-4o) Structured Outputs (json_schema),
- * with deterministic fallback when OPENAI_API_KEY is not configured.
+ * The City worker owns live OCR. The legacy extraction API only supports mock transports in tests.
  */
 
-import fs from 'node:fs';
-import path from 'node:path';
-import dotenv from 'dotenv';
-import { getEnvironment, normalizeOpenAiKey, resetEnvironmentCache } from '../../config/environment';
-import { r2StorageClient } from '../../shared/storage/r2StorageClient';
+import { getEnvironment } from '../../config/environment';
 
-export function resolveLiveOpenAiConfig(): {
-  apiKey: string;
-  model: string;
-  baseUrl: string;
-} {
-  let apiKey = '';
-  let model = 'gpt-5';
-  let baseUrl = 'https://api.openai.com/v1';
-
-  try {
-    const env = getEnvironment();
-    apiKey = env.OPENAI_API_KEY || '';
-    model = env.OPENAI_MODEL || 'gpt-5';
-    baseUrl = env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
-  } catch {
-    // ignore
-  }
-
-  const candidateFiles = [
-    path.resolve(process.cwd(), 'backend/.env'),
-    path.resolve(process.cwd(), '.env'),
-    path.resolve(process.cwd(), '../.env'),
-  ];
-  for (const envPath of candidateFiles) {
-    try {
-      if (fs.existsSync(envPath)) {
-        const parsed = dotenv.parse(fs.readFileSync(envPath, 'utf8'));
-        const candidateKey = normalizeOpenAiKey(parsed.OPENAI_API_KEY);
-        if (candidateKey) {
-          apiKey = candidateKey;
-          process.env.OPENAI_API_KEY = candidateKey;
-          if (parsed.OPENAI_MODEL?.trim()) {
-            model = parsed.OPENAI_MODEL.trim();
-            process.env.OPENAI_MODEL = model;
-          }
-          if (parsed.OPENAI_BASE_URL?.trim()) {
-            baseUrl = parsed.OPENAI_BASE_URL.trim().replace(/\/+$/, '');
-            process.env.OPENAI_BASE_URL = baseUrl;
-          }
-          resetEnvironmentCache();
-          break;
-        }
-      }
-    } catch {
-      // ignore file read error
-    }
-  }
-
-  return { apiKey, model, baseUrl };
+export function resolveLiveOpenAiConfig() {
+  const env = getEnvironment();
+  return { apiKey: env.OPENAI_API_KEY || '', model: env.OPENAI_MODEL, baseUrl: env.OPENAI_BASE_URL };
 }
 
 export interface OcrExtractionRequest {
@@ -108,52 +56,13 @@ export interface OpenAiRuntimeOptions {
   model?: string;
   baseUrl?: string;
   fetchImpl?: typeof fetch;
+  onUsage?: (input: number, output: number) => void;
 }
 
 const ocrCache = new Map<string, OcrEvidenceExtraction>();
 const ocrCacheByEvidenceId = new Map<string, OcrEvidenceExtraction>();
 
-const OCR_DISK_CACHE_PATH = path.resolve(process.cwd(), '.data/ocr_extractions_cache.json');
-
-let diskCacheLoaded = false;
-function loadOcrDiskCache(): void {
-  if (diskCacheLoaded) return;
-  diskCacheLoaded = true;
-  try {
-    if (fs.existsSync(OCR_DISK_CACHE_PATH)) {
-      const raw = fs.readFileSync(OCR_DISK_CACHE_PATH, 'utf8');
-      const parsed = JSON.parse(raw) as Record<string, OcrEvidenceExtraction>;
-      if (parsed && typeof parsed === 'object') {
-        for (const [evId, ext] of Object.entries(parsed)) {
-          if (ext && ext.evidenceId) {
-            ocrCacheByEvidenceId.set(evId, ext);
-          }
-        }
-      }
-    }
-  } catch {
-    // ignore disk cache read errors
-  }
-}
-
-function saveOcrDiskCache(): void {
-  try {
-    const dir = path.dirname(OCR_DISK_CACHE_PATH);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    const obj: Record<string, OcrEvidenceExtraction> = {};
-    for (const [evId, ext] of ocrCacheByEvidenceId.entries()) {
-      obj[evId] = ext;
-    }
-    fs.writeFileSync(OCR_DISK_CACHE_PATH, JSON.stringify(obj, null, 2), 'utf8');
-  } catch {
-    // ignore disk cache write errors
-  }
-}
-
 export function clearOcrCache(): void {
-  diskCacheLoaded = true;
   ocrCache.clear();
   ocrCacheByEvidenceId.clear();
 }
@@ -163,17 +72,7 @@ export function getCachedOcrExtraction(cacheKey: string): OcrEvidenceExtraction 
 }
 
 export function getOcrExtractionByEvidenceId(evidenceId: string): OcrEvidenceExtraction | undefined {
-  loadOcrDiskCache();
   return ocrCacheByEvidenceId.get(evidenceId);
-}
-
-export function getAllCachedOcrExtractions(): Record<string, OcrEvidenceExtraction> {
-  loadOcrDiskCache();
-  const result: Record<string, OcrEvidenceExtraction> = {};
-  for (const [evId, ext] of ocrCacheByEvidenceId.entries()) {
-    result[evId] = ext;
-  }
-  return result;
 }
 
 export function buildOcrCacheKey(req: OcrExtractionRequest): string {
@@ -319,48 +218,6 @@ const OCR_JSON_SCHEMA = {
   },
 };
 
-function tryLoadLocalEvidenceFileAsDataUrl(fileName?: string, fileUrl?: string): string {
-  const candidates: string[] = [];
-  const baseName = path.basename(fileName || fileUrl || '');
-  if (baseName) {
-    candidates.push(
-      path.resolve(process.cwd(), 'public/minhchung_test', baseName),
-      path.resolve(process.cwd(), '../public/minhchung_test', baseName)
-    );
-  }
-  if (fileUrl && fileUrl.startsWith('/minhchung_test/')) {
-    const decoded = decodeURIComponent(fileUrl.replace(/^\/minhchung_test\//, ''));
-    candidates.push(
-      path.resolve(process.cwd(), 'public/minhchung_test', decoded),
-      path.resolve(process.cwd(), '../public/minhchung_test', decoded)
-    );
-  }
-
-  for (const candidate of candidates) {
-    try {
-      if (fs.existsSync(candidate)) {
-        const stat = fs.statSync(candidate);
-        if (stat.isFile() && stat.size > 0 && stat.size <= 15 * 1024 * 1024) {
-          const buf = fs.readFileSync(candidate);
-          const ext = path.extname(candidate).toLowerCase();
-          const mime =
-            ext === '.pdf'
-              ? 'application/pdf'
-              : ext === '.png'
-              ? 'image/png'
-              : ext === '.webp'
-              ? 'image/webp'
-              : 'image/jpeg';
-          return `data:${mime};base64,${buf.toString('base64')}`;
-        }
-      }
-    } catch {
-      // ignore local file read error
-    }
-  }
-  return '';
-}
-
 export class OcrHttpError extends Error {
   constructor(readonly status: number) {
     super('OpenAI HTTP ' + status);
@@ -372,12 +229,14 @@ export class OcrHttpError extends Error {
 export async function requestOcrCompletion(
   systemPrompt: string,
   userContentParts: Array<Record<string, unknown>>,
-  { apiKey, model, baseUrl, fetchImpl: fetchFn }: Required<OpenAiRuntimeOptions>,
+  { apiKey, model, baseUrl, fetchImpl: fetchFn, onUsage }: Required<Omit<OpenAiRuntimeOptions, 'onUsage'>> &
+    Pick<OpenAiRuntimeOptions, 'onUsage'>,
   maxCompletionTokens?: number,
 ): Promise<unknown> {
   const isReasoningModel = /^(gpt-5|o1|o3|o4)/i.test(model);
   const requestBody: Record<string, unknown> = {
     model,
+    store: false,
     max_completion_tokens: maxCompletionTokens,
     messages: [
       { role: 'system', content: systemPrompt },
@@ -411,8 +270,10 @@ export async function requestOcrCompletion(
   }
 
   const data = await response.json() as {
+    usage?: { prompt_tokens: number; completion_tokens: number };
     choices?: Array<{ finish_reason?: string; message?: { content?: string; refusal?: string } }>;
   };
+  if (data?.usage) onUsage?.(data.usage.prompt_tokens, data.usage.completion_tokens);
   const choice = data?.choices?.[0];
   const rawContent = choice?.message?.content;
   if (typeof rawContent !== 'string' || !rawContent || choice?.message?.refusal ||
@@ -427,12 +288,13 @@ export async function extractEvidenceWithOpenAI(
   req: OcrExtractionRequest,
   options?: OpenAiRuntimeOptions
 ): Promise<OcrEvidenceExtraction> {
-  loadOcrDiskCache();
-  const liveConfig = resolveLiveOpenAiConfig();
-  const apiKey = options?.apiKey !== undefined ? normalizeOpenAiKey(options.apiKey) || '' : liveConfig.apiKey;
-  const model = options?.model || liveConfig.model || 'gpt-5';
-  const baseUrl = (options?.baseUrl || liveConfig.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
-  const fetchFn = options?.fetchImpl || globalThis.fetch;
+  const fetchFn = options?.fetchImpl;
+  const apiKey = options?.apiKey;
+  if (!process.env.NODE_TEST_CONTEXT || !apiKey || !fetchFn || fetchFn === globalThis.fetch) {
+    return buildDeterministicOcrExtraction(req, 'OCR trực tiếp đã dừng. Vui lòng đối chiếu minh chứng trên hồ sơ.');
+  }
+  const model = options?.model || 'gpt-5';
+  const baseUrl = 'https://provider.invalid/v1';
 
   const cacheKey = buildOcrCacheKey(req);
   if (!req.forceRefresh) {
@@ -450,13 +312,6 @@ export async function extractEvidenceWithOpenAI(
         return reconciled;
       }
     }
-  }
-
-  if (!apiKey || !fetchFn) {
-    return buildDeterministicOcrExtraction(
-      req,
-      'Thiếu dữ liệu: Chưa cấu hình khóa kết nối OpenAI OCR nên chưa thể bóc tách tự động tệp minh chứng.'
-    );
   }
 
   const systemPrompt = [
@@ -488,50 +343,7 @@ export async function extractEvidenceWithOpenAI(
     },
   ];
 
-  let rawUrl = req.fileBase64 || req.fileUrl || '';
-  if (
-    req.evidenceId &&
-    (!rawUrl || (!rawUrl.startsWith('data:') && !rawUrl.startsWith('https://') && !rawUrl.startsWith('http://')))
-  ) {
-    try {
-      // Only legacy requests may initialize the portal and its bulk hydration.
-      const { portalState } = await import('../domainPortal/domainPortal.state');
-      let record = portalState.evidenceIndex.get(req.evidenceId);
-      if (!record || (!record.r2ObjectKey && !record.base64Content)) {
-        const { hydrateEvidenceRecordFromNeonDb } = await import('../domainPortal/domainPortal.dbSync');
-        const hydrated = await hydrateEvidenceRecordFromNeonDb(req.evidenceId);
-        if (hydrated) {
-          record = hydrated;
-        }
-      }
-      if (record?.base64Content && record.base64Content.startsWith('data:')) {
-        rawUrl = record.base64Content;
-      } else if (record?.base64Content) {
-        const ext = path.extname(record.name || req.fileName).toLowerCase();
-        const mime = ext === '.pdf' ? 'application/pdf' : ext === '.png' ? 'image/png' : 'image/jpeg';
-        rawUrl = `data:${mime};base64,${record.base64Content}`;
-      } else if (record?.r2ObjectKey && r2StorageClient.isConfigured()) {
-        const presigned = await r2StorageClient.createPresignedGetUrl({
-          objectKey: record.r2ObjectKey,
-          fileName: record.name || req.fileName,
-          mimeType: req.mimeType || 'application/octet-stream',
-        });
-        if (presigned?.viewUrl) {
-          rawUrl = presigned.viewUrl;
-        }
-      }
-    } catch {
-      // ignore evidence lookup error
-    }
-  }
-
-  if (!rawUrl || (!rawUrl.startsWith('data:') && !rawUrl.startsWith('https://') && !rawUrl.startsWith('http://'))) {
-    const localDataUrl = tryLoadLocalEvidenceFileAsDataUrl(req.fileName, req.fileUrl);
-    if (localDataUrl) {
-      rawUrl = localDataUrl;
-    }
-  }
-
+  const rawUrl = req.fileBase64 || req.fileUrl || '';
   const isImage =
     /\.(jpg|jpeg|png|webp|gif)$/i.test(req.fileName) ||
     rawUrl.startsWith('data:image/') ||
@@ -541,28 +353,6 @@ export async function extractEvidenceWithOpenAI(
     /\.pdf$/i.test(req.fileName) ||
     req.mimeType === 'application/pdf' ||
     rawUrl.startsWith('data:application/pdf');
-
-  // If PDF is hosted via HTTP(S) (e.g. Cloudflare R2 presigned URL), fetch and convert to data:application/pdf;base64
-  if (
-    isPdfExtOrMime &&
-    (rawUrl.startsWith('https://') || rawUrl.startsWith('http://')) &&
-    !options?.fetchImpl
-  ) {
-    try {
-      const pdfCtrl = new AbortController();
-      const pdfTimer = setTimeout(() => pdfCtrl.abort(), 10000);
-      const pdfRes = await fetch(rawUrl, { signal: pdfCtrl.signal });
-      clearTimeout(pdfTimer);
-      if (pdfRes.ok) {
-        const buf = Buffer.from(await pdfRes.arrayBuffer());
-        if (buf.byteLength > 0 && buf.byteLength <= 15 * 1024 * 1024) {
-          rawUrl = `data:application/pdf;base64,${buf.toString('base64')}`;
-        }
-      }
-    } catch {
-      // fallback if remote PDF fetch fails
-    }
-  }
 
   const isPdfData =
     rawUrl.startsWith('data:application/pdf') ||
@@ -612,9 +402,6 @@ export async function extractEvidenceWithOpenAI(
     ocrCache.set(cacheKey, extraction);
     if (req.evidenceId) {
       ocrCacheByEvidenceId.set(req.evidenceId, extraction);
-      if (!options?.fetchImpl) {
-        saveOcrDiskCache();
-      }
     }
     return extraction;
   } catch (err: any) {

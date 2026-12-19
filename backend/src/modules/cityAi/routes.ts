@@ -35,7 +35,7 @@ export function createCityAiRouter(sessionService: SessionService) {
     const read = () => db.$transaction(async tx => {
       await requireExplanationActor(tx, actor);
       const dossier = await loadCityAiDossier(tx, track, applicationId);
-      if (!dossier || !isCityAiEnabled(dossier.seasonId, dossier.unitId)) return { enabled: false };
+      if (!dossier || !isCityAiEnabled(dossier.seasonId, dossier.unitId, dossier.applicationId)) return { enabled: false };
       return readJobs(tx, dossier, retry);
     }, { isolationLevel: 'RepeatableRead' });
     const data = await read().catch((error: unknown) => {

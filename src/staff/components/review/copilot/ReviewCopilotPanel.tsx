@@ -6,7 +6,7 @@
  * Contextual AI Review Copilot for Officer & Committee Inspection:
  * - Direct real-time analysis powered by Google GenAI (gemini-3.8-flash).
  * - Instant verdict recommendations (Đạt, Cần bổ sung, Cần xem xét thêm, Không phù hợp).
- * - 1-Click apply verdict and 1-click insert pre-drafted internal notes & supplement requests.
+ * - Read-only OCR advice in backend mode. Grading stays in the manual inspector.
  * - Evidence validity & stamp authentication inspection.
  * - Interactive Q&A grounded in official Da Nang 2025–2026 regulations.
  * - Anti-slop frontend design: Clean typographic hierarchy, zero static pill clutter, WCAG AA compliance.
@@ -15,6 +15,7 @@
 import React, { useState, useEffect } from 'react';
 import { isBackendMode } from '../../../../shared/config/executionMode';
 import { CityAiFile } from '../CityAiPanel';
+import { CityAiContext } from '../CityAiReview';
 import {
   Sparkles,
   RefreshCw,
@@ -56,7 +57,6 @@ export interface ReviewCopilotPanelProps {
   canMutate: boolean;
   reviewStage?: ReviewStage;
   evidenceList: ApplicationEvidence[];
-  onApplyStatus: (status: StaffItemReviewStatus, unsuitableReason?: string, considerationReason?: string) => void;
   onInsertInternalNote: (note: string) => void;
   onOpenSupplementWithDraft?: (draftMessage: string) => void;
 }
@@ -71,13 +71,14 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
   canMutate,
   reviewStage = 'CITY',
   evidenceList,
-  onApplyStatus,
   onInsertInternalNote,
   onOpenSupplementWithDraft,
 }) => {
   const criterionToken = CRITERIA[selectedScope.criterionId];
   
-  const [loading, setLoading] = useState<boolean>(!isBackendMode());
+  const backend = isBackendMode();
+  const cityAi = React.useContext(CityAiContext);
+  const [loading, setLoading] = useState<boolean>(!backend);
   const [error, setError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<CopilotScopeAnalysisResponse | null>(null);
   
@@ -88,8 +89,9 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
   const [isCopilotExpanded, setIsCopilotExpanded] = useState<boolean>(true);
   const [copiedNote, setCopiedNote] = useState<boolean>(false);
 
-  // Server analysis requires a deliberate action from the officer.
+  // The legacy analysis control is available only in demo mode.
   const loadAnalysis = async (force = false) => {
+    if (backend) return;
     setLoading(true);
     setError(null);
     try {
@@ -225,7 +227,7 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
           <div>
             <div className="text-[12px] font-bold text-[#172A3A] flex items-center gap-1.5">
               <span>Trợ lý Thẩm định & Đọc minh chứng</span>
-              <span className="text-[11px] font-semibold text-[#0D78AE]">· OpenAI OCR</span>
+              <span className="text-[11px] font-semibold text-[#0D78AE]">{backend ? '· Chỉ tham khảo' : '· OpenAI OCR'}</span>
             </div>
             <div className="text-[11px] text-[#607483]">
               Hướng dẫn số 14-HD/BTK-HSVTP · Năm học 2025–2026
@@ -233,7 +235,7 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
           </div>
         </div>
 
-        <button
+        {!backend && <button
           type="button"
           onClick={() => loadAnalysis(true)}
           disabled={loading}
@@ -241,17 +243,18 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
           className="p-1.5 rounded-[8px] text-[#526B7C] hover:text-[#1680DE] hover:bg-white cursor-pointer transition-colors border-0 disabled:opacity-50"
         >
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-        </button>
+        </button>}
       </div>
 
-      {!loading && !analysis && !error && (
+      {backend && (
         <div className="space-y-2">
           {evidenceList.map(file => <CityAiFile key={file.id} criterionCode={selectedScope.criterionId.toUpperCase()}
             evidenceId={file.id} requirementId={selectedScope.requirementId} declarationId={selectedScope.declarationId} />)}
-          <button type="button" onClick={() => void loadAnalysis()}
-            className="rounded-lg border border-[#DCE7EE] bg-white px-3 py-2 text-[13px] font-semibold text-[#0D658F]">
-            Phân tích thêm mục đang chọn
-          </button>
+          <p className="text-[12px] text-[#526B7C]">
+            {cityAi.loading ? 'Đang tải kết quả…' : cityAi.data
+              ? 'Kết quả AI chỉ để tham khảo. Cán bộ đối chiếu bản gốc trước khi kết luận.'
+              : 'Chưa có kết quả AI. Bạn vẫn có thể thẩm định.'}
+          </p>
         </div>
       )}
 
@@ -286,7 +289,7 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
       )}
 
       {/* Main Analysis Display */}
-      {!loading && analysis && (
+      {!backend && !loading && analysis && (
         <div className="space-y-4">
           {/* SECTION 1: Honest AI Observation Card (AI-UX2 Compliant: AI assists, Human decides) */}
           <div
@@ -465,7 +468,11 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
             </div>
           </div>
 
-          {/* SECTION 5: Contextual Q&A (Hỏi đáp nhanh với Copilot) */}
+        </div>
+      )}
+
+      {/* Contextual Q&A is independent of legacy OCR. */}
+      {(!backend ? !loading && analysis : !cityAi.data?.pauseReason) && (
           <div className="p-3.5 rounded-[12px] bg-white border border-[#E2E8F0] space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] font-bold text-[#172A3A] flex items-center gap-1.5">
@@ -484,7 +491,7 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
             {isCopilotExpanded && (
               <div className="space-y-3">
                 {/* Suggested prompt chips */}
-                <div className="flex flex-wrap gap-1.5">
+                {!backend && <div className="flex flex-wrap gap-1.5">
                   {[
                     'Kiểm tra thời hạn chứng chỉ',
                     'Quy đổi tiêu chuẩn tương đương',
@@ -501,7 +508,7 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
                       {chip}
                     </button>
                   ))}
-                </div>
+                </div>}
 
                 {/* Q&A Stream History */}
                 {qaHistory.length > 0 && (
@@ -549,7 +556,6 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
               </div>
             )}
           </div>
-        </div>
       )}
     </div>
   );

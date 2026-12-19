@@ -426,9 +426,6 @@ export const ReviewInspector: React.FC<ReviewInspectorProps> = ({
               ? (selectedDeclaration.evidence || selectedDeclaration.evidenceFiles || [])
               : []
           }
-          onApplyStatus={(status, unsuitReason, consReason) => {
-            onUpdateStatus(selectedScope, status, unsuitReason, consReason);
-          }}
           onInsertInternalNote={(note) => {
             handleNoteChange(note);
             triggerNoteSave(note);

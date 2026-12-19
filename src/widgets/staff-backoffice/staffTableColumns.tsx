@@ -3,6 +3,7 @@
  */
 
 import React from 'react';
+import { isBackendMode } from '../../shared/config/executionMode';
 import {
   Users,
   CheckCircle2,
@@ -377,7 +378,7 @@ export function buildCollectiveTableColumns(params: {
 }): OperationalTableColumn<CollectiveApplication>[] {
   const { isManager, currentUser, onOpenCollectiveWorkspace } = params;
 
-  return [
+  const columns: OperationalTableColumn<CollectiveApplication>[] = [
     dossierNumberColumn,
     {
       key: 'collectiveName',
@@ -545,6 +546,7 @@ export function buildCollectiveTableColumns(params: {
       ),
     },
   ];
+  return isBackendMode() ? columns.filter(column => column.key !== 'aiPreliminary') : columns;
 }
 
 export function buildIndividualApplicationTableColumns(params: {
@@ -555,7 +557,7 @@ export function buildIndividualApplicationTableColumns(params: {
 }): OperationalTableColumn<StaffApplicationRecord>[] {
   const { isManager, isOfficer, onAssignOfficer, onOpenApplicationReview } = params;
 
-  return [
+  const columns: OperationalTableColumn<StaffApplicationRecord>[] = [
     dossierNumberColumn,
     {
       key: 'student',
@@ -768,4 +770,5 @@ export function buildIndividualApplicationTableColumns(params: {
       },
     },
   ];
+  return isBackendMode() ? columns.filter(column => column.key !== 'aiPreliminary') : columns;
 }

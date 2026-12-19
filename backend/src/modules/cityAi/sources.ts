@@ -66,7 +66,7 @@ function individualFiles(app: Row): Candidate[] {
 }
 
 function programContext(criterionCode: string, section: Row, counts: Row): Context {
-  // Send only the relevant declaration, never an entire roster, profile, or reviewer notes.
+  // Select only the fields used for local comparison and versioning.
   const count = (name: string, value: unknown) => typeof value === 'number' || text(value) ? `${name} ${value}` : undefined;
   const total = count('Tổng số', counts.totalMembers);
   const values: Record<string, unknown[]> = {
@@ -82,9 +82,12 @@ function programContext(criterionCode: string, section: Row, counts: Row): Conte
   return {
     criterionCode, requirementId: null, declarationId: null,
     declaredValue: value || text(section.value, section.title),
+    officerTerms: criterionCode === 'WB02' ? rows(section.officerTerms).map(term => ({
+      position: text(term.position) ?? '', unitType: text(term.unitType) ?? '',
+      startMonthYear: text(term.startMonthYear) ?? '', endMonthYear: text(term.endMonthYear) ?? '',
+      isCurrent: Boolean(term.isCurrent),
+    })) : undefined,
     declaredDetail: criterionCode === 'WB02' ? details(
-      ...rows(section.officerTerms).slice(0, 10).map(term =>
-        details(term.position, term.unit, term.startMonthYear, term.endMonthYear)),
       ...rows(section.annualAchievements).slice(0, 10).map(item =>
         details(item.academicYear, item.roleOrPosition, item.achievementSummary, item.awardLevel, item.documentReference)),
       section.impactAndResults,
@@ -171,6 +174,8 @@ function fingerprint(target: SchoolCityTarget, file: Omit<AiFile, 'fingerprint'>
     target.track, target.season.id, target.applicationId, file.criterionCode, file.requirementId,
     file.declarationId, file.evidenceId, file.fileName, storageVersion, file.criterionName, file.requirementTitle,
     file.declaredValue, file.declaredDetail, file.studentFullName, file.studentCode, file.schoolName,
+    ...(file.category ? [file.category] : []),
+    ...(file.officerTerms ? [file.officerTerms] : []),
   ])).digest('hex');
 }
 
@@ -196,6 +201,7 @@ export async function loadCityAiDossier(
   for (const { storageVersion, ...entry } of candidates) {
     const file = {
       ...entry, studentFullName: target.applicantLabel ?? undefined, studentCode: source.studentCode ?? undefined,
+      category: track === 'WHITE_BIRD' ? text(app?.category) : undefined,
       schoolName: text(app?.trainingInstitutionName, app?.institutionName, objectValue(app?.student).university, target.unitName),
     };
     const key = fingerprint(target, file, storageVersion ?? versions.get(file.evidenceId));
