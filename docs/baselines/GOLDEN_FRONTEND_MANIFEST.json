@@ -1,8 +1,8 @@
 {
   "baselineName": "5TOT_DANANG_GOLDEN_FRONTEND_S487A_R3",
   "version": "2.0.0",
-  "createdAt": "2026-12-17T06:03:13.563Z",
-  "totalProtectedFiles": 586,
+  "createdAt": "2026-12-19T03:47:15.942Z",
+  "totalProtectedFiles": 587,
   "files": [
     {
       "path": "index.html",
@@ -2660,6 +2660,11 @@
       "sha256": "516e89ea7a979b905ee79fb377629716a1a71da07900671f2fcc579d81f32ff9"
     },
     {
+      "path": "src/test/staffDossierNumbering.test.ts",
+      "sizeBytes": 2353,
+      "sha256": "711309d1237955d2775f6b0e35d0cef679010af52a6ecea5c0ba96143b23f797"
+    },
+    {
       "path": "src/test/studentApplicationRevisionUi.test.ts",
       "sizeBytes": 2496,
       "sha256": "08f47c015fb3b0eaac982809e1be0b6c008ce2fd1b8b179325fb183ce7d349a0"
@@ -2871,18 +2876,18 @@
     },
     {
       "path": "src/widgets/staff-backoffice/StaffQueueAndUtilityViews.tsx",
-      "sizeBytes": 35483,
-      "sha256": "0d91f5cc9f96df6fc9511994584119d282076e0511a03e257504748c045c306e"
+      "sizeBytes": 35602,
+      "sha256": "b7f6bb1743caefd0152929c36ad06d59b867fad0a04feafc75f40e59aa5b3de7"
     },
     {
       "path": "src/widgets/staff-backoffice/StaffWhiteBirdReviewRoute.tsx",
-      "sizeBytes": 46720,
-      "sha256": "888434f024f9cd315549ccc2a4de3927dfef5a07e779068d56164c4433a672d8"
+      "sizeBytes": 46901,
+      "sha256": "995e4bdd5974a6ec6e450f9e8f03f67e918c3e61e89b9e03eecb209e76d03093"
     },
     {
       "path": "src/widgets/staff-backoffice/staffTableColumns.tsx",
-      "sizeBytes": 26631,
-      "sha256": "186624cb32bab4acd9e0a2f365131b27e90924eeb2dbc31410313bdc3277e2f9"
+      "sizeBytes": 26872,
+      "sha256": "693b385d8ef847eb9b30c13e515a149c978fe11b263647aa1058f6993a7d6535"
     },
     {
       "path": "src/widgets/staff-backoffice/useWaitingProgramApplications.ts",

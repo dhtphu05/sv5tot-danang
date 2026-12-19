@@ -744,7 +744,7 @@ export const StaffApplicationQueueRouteView: React.FC<
                 Không tìm thấy hồ sơ phù hợp với bộ lọc hiện tại.
               </div>
             ) : (
-              filteredApplications.map((app) => {
+              filteredApplications.map((app, index) => {
                 const progress = deriveApplicationCriteriaReviewProgress(app);
                 const critSummary = getApplicationCriteriaSummary(app);
                 const waiting = isOfficer && !isIndividualAtCityForReview(app);
@@ -765,6 +765,7 @@ export const StaffApplicationQueueRouteView: React.FC<
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="font-bold text-[#0F2335] text-[14px] flex items-center gap-1.5">
+                          <span className="shrink-0 text-xs text-[#526B7C] tabular-nums">STT {index + 1}</span>
                           <span>{app.student.fullName}</span>
                         </div>
                         <div className="text-[11.5px] text-[#526B7C] font-mono tabular-nums mt-0.5">

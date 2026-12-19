@@ -361,6 +361,14 @@ const COLLECTIVE_STATUS_STYLES: Record<string, string> = {
   published: 'bg-[#F5F3FF] text-[#7C3AED] border-[#DDD6FE]',
 };
 
+const dossierNumberColumn: OperationalTableColumn<unknown> = {
+  key: 'stt',
+  header: 'STT',
+  align: 'center',
+  widthClass: 'w-12 tabular-nums',
+  renderCell: (_, index) => index + 1,
+};
+
 export function buildCollectiveTableColumns(params: {
   isManager: boolean;
   currentUser: StaffUser;
@@ -369,6 +377,7 @@ export function buildCollectiveTableColumns(params: {
   const { isManager, currentUser, onOpenCollectiveWorkspace } = params;
 
   return [
+    dossierNumberColumn,
     {
       key: 'collectiveName',
       header: 'Tên tập thể & Loại hình',
@@ -544,6 +553,7 @@ export function buildIndividualApplicationTableColumns(params: {
   const { isManager, isOfficer, onAssignOfficer, onOpenApplicationReview } = params;
 
   return [
+    dossierNumberColumn,
     {
       key: 'student',
       header: 'Sinh viên',

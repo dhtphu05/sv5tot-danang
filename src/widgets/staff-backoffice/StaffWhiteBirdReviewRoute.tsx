@@ -888,6 +888,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-[#F8FBFD] border-b border-[#DCE7EE] text-[11.5px] font-bold text-[#526B7C] uppercase">
+                  <th scope="col" className="w-12 py-3 px-3 text-center">STT</th>
                   <th className="py-3 px-4">Mã hồ sơ & Đề cử</th>
                   <th className="py-3 px-4">Hạng mục</th>
                   <th className="py-3 px-4">Cá nhân / Tập thể</th>
@@ -897,12 +898,13 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EDF3F8] text-[13px]">
-                {filteredApps.map((app) => {
+                {filteredApps.map((app, index) => {
                   const cat = WHITE_BIRD_CATEGORIES[app.category];
                   const badge = formatStatusBadge(app);
                   const waiting = isWhiteBirdWaitingForSchoolTransfer(app);
                   return (
                     <tr key={app.id} className="hover:bg-[#F8FBFD]">
+                      <td className="py-3.5 px-3 text-center tabular-nums">{index + 1}</td>
                       <td className="py-3.5 px-4">
                         <div className="font-bold text-[#172A3A]">{app.nominationTitle}</div>
                         <div className="text-[11.5px] text-[#607483]">{app.id}</div>
