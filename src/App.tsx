@@ -80,6 +80,7 @@ import {
   AUTH_SESSION_EXPIRED_EVENT,
   BackendApiError,
   apiRequest,
+  clearReplacedTabSession,
   getApiActorContext,
   hasActiveAuthSession,
   setApiActorContext,
@@ -423,6 +424,7 @@ export default function App() {
     activeCommitteeScenarioId,
     activeSchoolScenarioId,
     selectedStaffAppId,
+    programReviewLoad,
     initialHeroOfficerBundle,
     staffApplications,
     setStaffApplications,
@@ -1067,6 +1069,13 @@ export default function App() {
     const handleSessionExpiredEvent = () => {
       redirectToLoginOnExpiredSession();
     };
+    const handleStorageChange = (event: StorageEvent) => {
+      if (viewMode === 'staff_app' && isBackendMode() && clearReplacedTabSession(event)) {
+        window.location.replace('/login');
+        return;
+      }
+      verifySession();
+    };
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         verifySession();
@@ -1078,7 +1087,7 @@ export default function App() {
       handleSessionExpiredEvent
     );
     window.addEventListener('focus', verifySession);
-    window.addEventListener('storage', verifySession);
+    window.addEventListener('storage', handleStorageChange);
     window.addEventListener('pointerdown', verifySession, true);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
@@ -1088,7 +1097,7 @@ export default function App() {
         handleSessionExpiredEvent
       );
       window.removeEventListener('focus', verifySession);
-      window.removeEventListener('storage', verifySession);
+      window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('pointerdown', verifySession, true);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
@@ -1570,6 +1579,7 @@ export default function App() {
         staffRouteId={staffRouteId}
         setStaffRouteId={setStaffRouteId}
         selectedStaffAppId={selectedStaffAppId}
+        programReviewLoad={programReviewLoad}
         scenarioResetKey={scenarioResetKey}
         prototypeScenarioId={prototypeScenarioId}
         activeOfficerScenarioId={activeOfficerScenarioId}

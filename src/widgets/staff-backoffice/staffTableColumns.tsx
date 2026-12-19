@@ -33,6 +33,7 @@ import {
   COLLECTIVE_TYPE_LABELS,
 } from '../../staff/collectiveTypes';
 import { Button } from '../../components/buttons/Button';
+import { StaffReviewLink } from './StaffReviewLink';
 import { isCollectiveWaitingForSchoolTransfer } from '../../staff/programCityEligibility';
 import { collectiveListStatus, collectiveListStatusLabel } from '../../staff/export/collectiveListExport';
 import { deriveApplicationCriteriaReviewProgress } from '../../staff/criteriaProgress';
@@ -526,7 +527,9 @@ export function buildCollectiveTableColumns(params: {
       key: 'action',
       header: 'Thao tác',
       align: 'right',
-      renderCell: (app) => (
+      renderCell: (app) => currentUser.primaryRole === 'CITY_OFFICER' && !isCollectiveWaitingForSchoolTransfer(app) ? (
+        <StaffReviewLink route="collective_review" applicationId={app.id}>Xem và xét hồ sơ</StaffReviewLink>
+      ) : (
         <Button
           variant="secondary"
           size="sm"
@@ -726,7 +729,8 @@ export function buildIndividualApplicationTableColumns(params: {
         let actionLabel = 'Xem hồ sơ';
         let buttonVariant: 'primary' | 'secondary' = 'secondary';
 
-        if (isOfficer ? !isIndividualAtCityForReview(app) : !intakeCheck.eligible) {
+        const waiting = isOfficer ? !isIndividualAtCityForReview(app) : !intakeCheck.eligible;
+        if (waiting) {
           actionLabel = 'Xem hồ sơ (Chờ Trường)';
           buttonVariant = 'secondary';
         } else if (isHero || progress.reviewedCount === 0) {
@@ -738,6 +742,14 @@ export function buildIndividualApplicationTableColumns(params: {
         } else {
           actionLabel = 'Tiếp tục thẩm định';
           buttonVariant = 'secondary';
+        }
+
+        if (isOfficer && !waiting && (isHero || !progress.isFullyReviewed)) {
+          return (
+            <StaffReviewLink route="application_review" applicationId={app.applicationId} variant={buttonVariant}>
+              {actionLabel}
+            </StaffReviewLink>
+          );
         }
 
         return (

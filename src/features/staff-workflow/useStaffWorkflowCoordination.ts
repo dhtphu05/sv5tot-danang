@@ -53,7 +53,7 @@ import {
   assignCityOfficer,
   hydrateCollectiveStore,
 } from '../../staff/collectiveStore';
-import { isCollectiveCityEligible } from '../../staff/programCityEligibility';
+import { isCollectiveCityEligible, isWhiteBirdCityEligible } from '../../staff/programCityEligibility';
 import { isRelationalCityCollective, loadRelationalCityCollectives } from '../../staff/components/review/relationalCollectiveCity';
 import {
   PrototypeScenarioId,
@@ -324,13 +324,18 @@ export function useStaffWorkflowCoordination({
     useState<SchoolDemoScenarioId>(
       initialSchoolScenarioId || 'B_school_under_review'
     );
-  const [selectedStaffAppId, setSelectedStaffAppId] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      const { applicationId } = parseStaffUrlPath(window.location.pathname);
-      if (applicationId) return applicationId;
-    }
-    return isBackendMode() ? '' : HERO_STAFF_APP_ID;
-  });
+  const [initialTarget] = useState(() =>
+    typeof window === 'undefined' ? null : parseStaffUrlPath(window.location.pathname)
+  );
+  const [selectedStaffAppId, setSelectedStaffAppId] = useState<string>(() =>
+    initialTarget?.routeId === 'application_review' && initialTarget.applicationId
+      ? initialTarget.applicationId : isBackendMode() ? '' : HERO_STAFF_APP_ID
+  );
+  const [programReviewLoad, setProgramReviewLoad] = useState<'loading' | 'error' | null>(() =>
+    isActive && isBackendMode() && initialTarget?.applicationId &&
+    (initialTarget.routeId === 'collective_review' || initialTarget.routeId === 'white_bird_review')
+      ? 'loading' : null
+  );
 
   const initialHeroOfficerBundle = useMemo(
     () => buildOfficerScenarioBundle(initialOfficerScenarioId),
@@ -618,18 +623,30 @@ export function useStaffWorkflowCoordination({
       .catch(() => {});
 
     const cityCanReadCollective = ['CITY_MANAGER', 'CITY_OFFICER', 'CITY_COMMITTEE', 'ADMIN'].includes(staffUser.primaryRole);
+    // A newly opened review must be confirmed by the server before mounting editable fields.
+    const opening = programReviewLoad === 'loading' ? initialTarget : null;
     void Promise.allSettled([
       services.collective.listApplications(),
       cityCanReadCollective ? loadRelationalCityCollectives() : Promise.resolve([]),
     ]).then(([portal, relational]) => {
-      if (cancelled || (portal.status === 'rejected' && relational.status === 'rejected')) return;
-      hydrateCollectiveStore([
+      if (cancelled) return;
+      const records = [
         ...(portal.status === 'fulfilled' ? portal.value : []),
         ...(relational.status === 'fulfilled' ? relational.value : []),
-      ]);
+      ];
+      if (portal.status === 'fulfilled' || relational.status === 'fulfilled') hydrateCollectiveStore(records);
+      if (opening?.routeId === 'collective_review') {
+        const found = records.some((app) => app.id === opening.applicationId && isCollectiveCityEligible(app));
+        setProgramReviewLoad(found ? null : 'error');
+      }
     });
 
-    void hydrateWhiteBirdStore();
+    const openingAward = opening?.routeId === 'white_bird_review';
+    void hydrateWhiteBirdStore({ requireRemote: openingAward }).then((records) => {
+      if (cancelled || !openingAward) return;
+      const found = records.some((app) => app.id === opening.applicationId && isWhiteBirdCityEligible(app));
+      setProgramReviewLoad(found ? null : 'error');
+    });
 
     return () => {
       cancelled = true;
@@ -1785,6 +1802,7 @@ export function useStaffWorkflowCoordination({
     activeCommitteeScenarioId,
     activeSchoolScenarioId,
     selectedStaffAppId,
+    programReviewLoad,
     initialHeroOfficerBundle,
     staffApplications,
     setStaffApplications,

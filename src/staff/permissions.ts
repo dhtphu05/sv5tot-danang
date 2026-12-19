@@ -137,7 +137,7 @@ export function getPathForStaffRoute(
     case 'applications':
       return '/staff/applications';
     case 'application_review':
-      return `/staff/applications/${applicationId || 'APP-2026-DN-102220123'}/review`;
+      return `/staff/applications/${encodeURIComponent(applicationId || 'APP-2026-DN-102220123')}/review`;
     case 'attention':
       return '/staff/attention';
     case 'supplements':
@@ -157,9 +157,9 @@ export function getPathForStaffRoute(
     case 'recognition':
       return '/staff/recognition';
     case 'collective_review':
-      return '/staff/collective';
+      return applicationId ? `/staff/collective/${encodeURIComponent(applicationId)}/review` : '/staff/collective';
     case 'white_bird_review':
-      return '/staff/white-bird';
+      return applicationId ? `/staff/white-bird/${encodeURIComponent(applicationId)}/review` : '/staff/white-bird';
     case 'analytics':
       return '/staff/analytics';
     case 'notifications':
@@ -207,12 +207,23 @@ export function parseStaffUrlPath(pathname: string): {
 } {
   const clean = pathname.replace(/\/+$/, '') || '/staff';
 
+  const programMatch = clean.match(/^\/staff\/(collective|white-bird)\/([^/]+)\/review$/);
+  if (programMatch) {
+    const routeId = programMatch[1] === 'collective' ? 'collective_review' : 'white_bird_review';
+    try {
+      return { routeId, applicationId: decodeURIComponent(programMatch[2]) };
+    } catch {
+      return { routeId };
+    }
+  }
+
   const reviewMatch = clean.match(/^\/staff\/(?:school\/)?applications\/([^/]+)(?:\/review)?$/);
   if (reviewMatch) {
-    return {
-      routeId: 'application_review',
-      applicationId: decodeURIComponent(reviewMatch[1]),
-    };
+    try {
+      return { routeId: 'application_review', applicationId: decodeURIComponent(reviewMatch[1]) };
+    } catch {
+      return { routeId: 'applications' };
+    }
   }
 
   switch (clean) {

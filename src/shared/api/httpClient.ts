@@ -107,6 +107,16 @@ export function hasActiveAuthSession(): boolean {
   return Boolean(actor && (actor.userId || actor.userEmail || actor.token));
 }
 
+// Another tab may have signed out or signed in as someone else. Never clear its new login.
+export function clearReplacedTabSession(event: Pick<StorageEvent, 'key' | 'newValue' | 'storageArea'>): boolean {
+  if (event.key !== ACTOR_STORAGE_KEY && event.key !== null) return false;
+  if (event.storageArea !== window.localStorage) return false;
+  if (event.newValue && event.newValue === window.sessionStorage.getItem(ACTOR_STORAGE_KEY)) return false;
+  activeActorContext = null;
+  window.sessionStorage.removeItem(ACTOR_STORAGE_KEY);
+  return true;
+}
+
 export function notifySessionExpired(): void {
   activeActorContext = null;
   if (typeof window !== 'undefined') {

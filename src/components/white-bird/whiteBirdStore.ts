@@ -111,7 +111,7 @@ export function canEditWhiteBirdApplication(app: WhiteBirdApplication, criterion
     canEditSchoolSupplement(app.schoolReview, criterion);
 }
 
-export async function hydrateWhiteBirdStore(): Promise<WhiteBirdApplication[]> {
+export async function hydrateWhiteBirdStore(options?: { requireRemote?: boolean }): Promise<WhiteBirdApplication[]> {
   if (!isBackendMode()) {
     storeApps = loadFromStorage();
     notifyListeners();
@@ -125,11 +125,12 @@ export async function hydrateWhiteBirdStore(): Promise<WhiteBirdApplication[]> {
     if (res && Array.isArray(res.data)) {
       const validRecords = res.data.filter((remote) => Boolean(remote?.id)).map(withDraftSchoolUnit);
       saveToStorage(persistWhiteBirdApplication.mergeLocalDrafts(validRecords, storeApps, checkpoint));
+      if (options?.requireRemote) return validRecords;
     }
   } catch {
     // fallback to local storage
   }
-  return storeApps;
+  return options?.requireRemote ? [] : storeApps;
 }
 
 export function createWhiteBirdApplication(payload: {

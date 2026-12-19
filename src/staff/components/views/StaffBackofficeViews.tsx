@@ -69,6 +69,7 @@ import {
   buildIndividualApplicationTableColumns,
 } from '../../../widgets/staff-backoffice/staffTableColumns';
 import { StaffCollectiveReviewRoute } from '../../../widgets/staff-backoffice/StaffCollectiveReviewRoute';
+import { useProgramReviewSelection } from '../../../widgets/staff-backoffice/useProgramReviewSelection';
 import { StaffWhiteBirdReviewRoute } from '../../../widgets/staff-backoffice/StaffWhiteBirdReviewRoute';
 import {
   StaffOverviewDashboard,
@@ -328,11 +329,12 @@ export const StaffBackofficeViews: React.FC<StaffBackofficeViewsProps> = ({
   const [selectedRowKey, setSelectedRowKey] = useState<string | null>(() =>
     isBackendMode() ? null : 'APP-2026-DN-102220123'
   );
-  const [selectedCollectiveId, setSelectedCollectiveId] = useState<string>(() =>
-    isBackendMode() ? '' : 'COL-2026-DN-22TCLC-KTPM'
-  );
-  const [collectiveWorkspaceOpen, setCollectiveWorkspaceOpen] =
-    useState<boolean>(() => !isBackendMode());
+  const {
+    selectedId: selectedCollectiveId,
+    setSelectedId: setSelectedCollectiveId,
+    workspaceOpen: collectiveWorkspaceOpen,
+    setWorkspaceOpen: setCollectiveWorkspaceOpen,
+  } = useProgramReviewSelection('collective_review', isBackendMode() ? '' : 'COL-2026-DN-22TCLC-KTPM');
   const [applicationTypeFilter, setApplicationTypeFilter] = useState<
     'all' | 'individual' | 'collective'
   >('all');

@@ -20,6 +20,7 @@ import {
 import { cacheCollectiveApplication } from '../../staff/collective/collectiveStoreCore';
 import type { CollectiveApplication } from '../../staff/collectiveTypes';
 import { Button } from '../../components/buttons/Button';
+import { StaffReviewLink } from './StaffReviewLink';
 import {
   isCollectiveCityEligible,
   isCollectiveWaitingForSchoolTransfer,
@@ -185,7 +186,11 @@ export const StaffCollectiveReviewRoute: React.FC<
           >
             Quay lại Tổng quan
           </Button>
-          {currentApp && (
+          {currentApp && currentUser.primaryRole === 'CITY_OFFICER' && !currentAppIsWaiting ? (
+            <StaffReviewLink route="collective_review" applicationId={currentApp.id} variant="primary">
+              Vào bàn thẩm định · {currentApp.collectiveName}
+            </StaffReviewLink>
+          ) : currentApp && (
             <Button
               type="button"
               variant="primary"

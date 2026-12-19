@@ -301,6 +301,13 @@ const STORAGE_KEYS = {
   STAFF_APPLICATIONS: '5tot_demo_staff_apps_v4',
 };
 
+// Only retire keys owned by this store. Other stores, including authentication, version independently.
+const legacySessionKeys = new Set(
+  Object.values(STORAGE_KEYS).flatMap((key) =>
+    [1, 2, 3].map((version) => key.replace(/_v\d+$/, `_v${version}`))
+  )
+);
+
 export interface PersistedDemoSession {
   scenarioId: PrototypeScenarioId;
   isDemoActive: boolean;
@@ -340,7 +347,7 @@ export function loadPersistedDemoSession(): PersistedDemoSession {
       if (store) {
         for (let i = store.length - 1; i >= 0; i--) {
           const k = store.key(i);
-          if (k && (k.includes('_v1') || k.includes('_v2') || k.includes('_v3'))) {
+          if (k && legacySessionKeys.has(k)) {
             store.removeItem(k);
           }
         }

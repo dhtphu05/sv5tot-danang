@@ -28,10 +28,11 @@ import {
   COMMITTEE_DEMO_SCENARIO_MAP,
   DEFAULT_COMMITTEE_SCENARIO_ID,
 } from '../../staff/fixtures/committeeFixtures';
-import { parseStaffUrlPath } from '../../staff/permissions';
+import { canAccessStaffRoute, parseStaffUrlPath } from '../../staff/permissions';
 import { PublicEntryRoute } from '../../components/public/publicTypes';
 import { buildCleanStudentApplication } from '../../demo/fixtures/studentApplication';
-import { hasActiveAuthSession } from '../../shared/api/httpClient';
+import { getApiActorContext, hasActiveAuthSession } from '../../shared/api/httpClient';
+import { isBackendMode } from '../../shared/config/executionMode';
 
 export type TopLevelViewMode =
   | 'public'
@@ -434,8 +435,15 @@ export function resolveInitialRouteAndSession() {
   }
 
   if (pathname.startsWith('/staff')) {
-    if (!isAuthenticated) {
-      savePersistedDemoSession({
+    const parsedRoute = parseStaffUrlPath(pathname).routeId;
+    const actor = getApiActorContext();
+    const staff = persisted.staffUserOverride;
+    const canRestoreStaff = !isBackendMode() || (
+      staff && actor?.userId === staff.id && actor?.role === staff.primaryRole &&
+      persisted.staffRole === staff.primaryRole && canAccessStaffRoute(staff, parsedRoute)
+    );
+    if (!isAuthenticated || !canRestoreStaff) {
+      if (!isAuthenticated) savePersistedDemoSession({
         viewMode: 'public',
         isDemoActive: false,
         staffRole: '',
@@ -464,7 +472,6 @@ export function resolveInitialRouteAndSession() {
     }
 
     const baseStore = clonePristineStoreForScenario(persisted.scenarioId);
-    const parsedRoute = parseStaffUrlPath(pathname).routeId;
     const initialStaffRoute: StaffRouteId =
       parsedRoute || (persisted.staffRouteId as StaffRouteId) || 'overview';
     const resolvedStaffRole: StaffRole =

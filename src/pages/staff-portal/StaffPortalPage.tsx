@@ -76,6 +76,7 @@ export interface StaffPortalPageProps {
   staffRouteId: StaffRouteId;
   setStaffRouteId: React.Dispatch<React.SetStateAction<StaffRouteId>>;
   selectedStaffAppId: string;
+  programReviewLoad?: 'loading' | 'error' | null;
   scenarioResetKey: number;
   prototypeScenarioId: PrototypeScenarioId;
   activeOfficerScenarioId: OfficerDemoScenarioId;
@@ -301,6 +302,7 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
   staffRouteId,
   setStaffRouteId,
   selectedStaffAppId,
+  programReviewLoad,
   scenarioResetKey,
   prototypeScenarioId,
   activeOfficerScenarioId,
@@ -435,10 +437,13 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
       (a) => a.applicationId === selectedStaffAppId
     ) ||
     (!isCityOfficer && staffApplications.find((a) => a.applicationId === selectedStaffAppId)) ||
-    selectableApplications[0] ||
+    (!cityReviewId && selectableApplications[0]) ||
     null;
   const effectiveStaffAppId =
     selectedStaffRecord?.applicationId || selectedStaffAppId;
+  const reviewLoad = programReviewLoad ?? (cityReviewId && cityReviewLoadStatus !== 'ready'
+    ? cityReviewLoadStatus
+    : cityReviewId && !selectedStaffRecord ? 'error' : null);
   const rawOfficerStudentApp =
     officerStudentAppMap[effectiveStaffAppId] ||
     (selectedStaffRecord as any)?.studentApplication ||
@@ -505,6 +510,10 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
         currentUser={staffUser}
         activeRouteId={staffRouteId}
         onSelectRoute={(nextRoute) => {
+          if (programReviewLoad) {
+            window.location.assign(getPathForStaffRoute(nextRoute));
+            return;
+          }
           setStaffRouteId(nextRoute);
           savePersistedDemoSession({ staffRouteId: nextRoute });
           updateBrowserUrl(getPathForStaffRoute(nextRoute));
@@ -562,12 +571,15 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
               updateBrowserUrl('/staff/results');
             }}
           />
-        ) : cityReviewId && cityReviewLoadStatus !== 'ready' ? (
+        ) : reviewLoad ? (
           <div className="m-6 rounded-lg border border-slate-200 bg-white p-6">
-            {cityReviewLoadStatus === 'error' ? (
+            {reviewLoad === 'error' ? (
               <>
                 <p role="alert">Chưa tải được hồ sơ. Vui lòng thử lại.</p>
-                <Button className="mt-3" onClick={() => setCityReviewRetry((value) => value + 1)}>
+                <Button className="mt-3" onClick={() => {
+                  if (programReviewLoad) window.location.reload();
+                  else setCityReviewRetry((value) => value + 1);
+                }}>
                   Thử lại
                 </Button>
               </>

@@ -38,6 +38,7 @@ import {
 } from './useWaitingProgramApplications';
 import { isBackendMode } from '../../shared/config/executionMode';
 import { Button } from '../../components/buttons/Button';
+import { StaffReviewLink } from './StaffReviewLink';
 import { DecisionDocumentMetadata } from '../../staff/schoolReviewTypes';
 import {
   deriveApplicationCriteriaReviewProgress,
@@ -825,16 +826,20 @@ export const StaffApplicationQueueRouteView: React.FC<
                           {app.totalDeclarations} kê khai · {app.totalEvidence} minh chứng
                         </div>
                       </div>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenApplicationReview(app.applicationId);
-                        }}
-                      >
-                        {waiting ? 'Xem hồ sơ' : 'Thẩm định'}
-                      </Button>
+                      {isOfficer && !waiting ? (
+                        <StaffReviewLink route="application_review" applicationId={app.applicationId}>Thẩm định</StaffReviewLink>
+                      ) : (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenApplicationReview(app.applicationId);
+                          }}
+                        >
+                          {waiting ? 'Xem hồ sơ' : 'Thẩm định'}
+                        </Button>
+                      )}
                     </div>
                   </div>
                 );

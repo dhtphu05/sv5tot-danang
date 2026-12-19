@@ -47,6 +47,8 @@ import {
 } from '../../staff/demoEvidenceStorage';
 import { CollectiveDocumentPreviewModal } from '../../features/evidence-upload';
 import { Button } from '../../components/buttons/Button';
+import { StaffReviewLink } from './StaffReviewLink';
+import { useProgramReviewSelection } from './useProgramReviewSelection';
 import {
   WHITE_BIRD_CATEGORIES,
   WHITE_BIRD_NOMINATING_UNIT_LABELS,
@@ -96,8 +98,8 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   activeSeasonLabel = 'Năm học 2025–2026',
 }) => {
   const [storeTick, setStoreTick] = useState(0);
-  const [selectedAppId, setSelectedAppId] = useState<string>('');
-  const [workspaceOpen, setWorkspaceOpen] = useState<boolean>(false);
+  const { selectedId: selectedAppId, setSelectedId: setSelectedAppId, workspaceOpen, setWorkspaceOpen } =
+    useProgramReviewSelection('white_bird_review');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | WhiteBirdCategory>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | WhiteBirdReviewListStatus>('ALL');
@@ -119,7 +121,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   };
 
   useEffect(() => {
-    void hydrateWhiteBirdStore();
+    if (!workspaceOpen) void hydrateWhiteBirdStore();
     return subscribeToWhiteBirdStore(() => {
       setStoreTick((t) => t + 1);
     });
@@ -139,9 +141,8 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   );
 
   const activeApp: WhiteBirdApplication | null = useMemo(() => {
-    if (submittedApps.length === 0) return null;
-    return submittedApps.find((a) => a.id === selectedAppId) || filteredApps[0] || submittedApps[0];
-  }, [submittedApps, filteredApps, selectedAppId]);
+    return submittedApps.find((a) => a.id === selectedAppId) || null;
+  }, [submittedApps, selectedAppId]);
   const canReviewAtCity = Boolean(activeApp && isWhiteBirdCityEligible(activeApp));
 
   useEffect(() => {
@@ -932,17 +933,23 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <Button
-                          type="button"
-                          variant={waiting ? 'secondary' : 'primary'}
-                          size="sm"
-                          onClick={() => {
-                            setSelectedAppId(app.id);
-                            setWorkspaceOpen(true);
-                          }}
-                        >
-                          {waiting ? 'Xem hồ sơ' : 'Thẩm định / Xét duyệt'}
-                        </Button>
+                        {currentUser.primaryRole === 'CITY_OFFICER' && !waiting ? (
+                          <StaffReviewLink route="white_bird_review" applicationId={app.id} variant="primary">
+                            Thẩm định / Xét duyệt
+                          </StaffReviewLink>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant={waiting ? 'secondary' : 'primary'}
+                            size="sm"
+                            onClick={() => {
+                              setSelectedAppId(app.id);
+                              setWorkspaceOpen(true);
+                            }}
+                          >
+                            {waiting ? 'Xem hồ sơ' : 'Thẩm định / Xét duyệt'}
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   );
