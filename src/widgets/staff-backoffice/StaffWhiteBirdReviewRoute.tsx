@@ -28,13 +28,15 @@ import {
 import { StaffRouteId, StaffUser } from '../../staff/types';
 import { triggerBrowserDownload } from '../../staff/exportService';
 import { ProgramForwardingDocumentButton } from '../../staff/components/review/ProgramForwardingDocumentButton';
+import { CityAiContext, useCityAiReview } from '../../staff/components/review/CityAiReview';
+import { CityAiFile, CityAiPanel } from '../../staff/components/review/CityAiPanel';
 import { ReviewExplanationNotice } from '../../staff/components/review/ReviewExplanationNotice';
 import { locateProgramEvidence } from '../../staff/components/review/reviewEvidenceLocation';
 import { EvidenceExplanationPanel } from '../../staff/components/school/EvidenceExplanationPanel';
 import { EXPLANATION_COMMITTEE_BLOCK, explanationBlocksCommittee, useSchoolCityExplanationDetail } from '../../staff/components/school/useSchoolCityExplanations';
 import { getProgramError, openProgramDocument, resolveProgramEvidence } from '../../staff/components/school/programReviewApi';
 import { isWhiteBirdCityEligible, isWhiteBirdWaitingForSchoolTransfer, WAITING_FOR_SCHOOL_TRANSFER_LABEL } from '../../staff/programCityEligibility';
-import { loadWaitingWhiteBirdApplications, useWaitingProgramApplications } from './useWaitingProgramApplications';
+import { loadWaitingWhiteBirdApplications, useDeferredProgramQueue, useWaitingProgramApplications } from './useWaitingProgramApplications';
 import {
   filterWhiteBirdReviewList,
   generateWhiteBirdReviewListXlsx,
@@ -136,7 +138,8 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     });
   }, []);
 
-  const waitingApps = useWaitingProgramApplications(currentUser, loadWaitingWhiteBirdApplications);
+  const queue = useDeferredProgramQueue(currentUser, workspaceOpen, 'white-bird');
+  const waitingApps = useWaitingProgramApplications(currentUser, loadWaitingWhiteBirdApplications, !queue.deferred);
   const submittedApps = useMemo(() => {
     void storeTick;
     const intake = getSubmittedWhiteBirdApplicationsForUdn();
@@ -153,9 +156,12 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     return submittedApps.find((a) => a.id === selectedAppId) || null;
   }, [submittedApps, selectedAppId]);
   const canReviewAtCity = Boolean(activeApp && isWhiteBirdCityEligible(activeApp));
+  const cityReviewId = workspaceOpen && canReviewAtCity && currentUser.primaryRole === 'CITY_OFFICER'
+    ? activeApp?.id : undefined;
+  const cityAi = useCityAiReview('WHITE_BIRD', currentUser.id, cityReviewId, activeApp?.submittedRevision);
   const explanations = useSchoolCityExplanationDetail(
     'WHITE_BIRD', `${currentUser.id}:${currentUser.primaryRole}`,
-    workspaceOpen && canReviewAtCity && currentUser.primaryRole === 'CITY_OFFICER' ? activeApp?.id : undefined,
+    cityReviewId,
     activeApp?.submittedRevision,
   );
   const legacySupplementsLocked = explanations.loading || Boolean(explanations.error || explanations.capabilities?.legacySupplementsLocked);
@@ -322,7 +328,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
               className="text-[12.5px] font-bold text-[#0D78AE] hover:underline flex items-center gap-1 cursor-pointer shrink-0"
             >
               <ArrowRight size={14} className="rotate-180" />
-              <span>Danh sách đề cử ({submittedApps.length})</span>
+              <span>Danh sách đề cử{!queue.deferred && ` (${submittedApps.length})`}</span>
             </button>
             <span className="text-[#CBD5E1]">|</span>
             <span className="text-[11.5px] font-bold px-2.5 py-0.5 rounded bg-[#EBF6FC] text-[#0D78AE]">
@@ -334,7 +340,12 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
           </div>
 
           <div className="flex items-center gap-2">
-            {submittedApps.length > 1 && (
+            {queue.deferred ? (
+              <button type="button" onClick={queue.requestQueue} disabled={queue.requested}
+                className="h-8 px-2.5 text-[12px] font-semibold bg-[#F8FBFD] border border-[#DCE7EE] rounded-lg">
+                {queue.requested ? 'Đang tải…' : 'Chuyển hồ sơ nhanh'}
+              </button>
+            ) : submittedApps.length > 1 && (
               <select
                 value={activeApp.id}
                 onChange={(e) => setSelectedAppId(e.target.value)}
@@ -376,6 +387,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
           </div>
         </div>
 
+        <CityAiPanel review={cityAi} />
         <ReviewExplanationNotice key={activeApp.id} detail={explanations} onInspect={(item) => {
           const location = locateProgramEvidence([
             { id: 'WB01' as const, evidence: activeApp.requirements.wb01.evidenceFiles },
@@ -812,8 +824,11 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
         </div>}
 
         {canReviewAtCity && <CollectiveDocumentPreviewModal
-          reviewPanel={preview && previewFile && explanations.capabilities?.enabled && (
-            <EvidenceExplanationPanel detail={explanations} criterionCode={preview.code} evidenceId={previewFile.id} />
+          reviewPanel={preview && previewFile && (cityAi.data || explanations.capabilities?.enabled) && (
+            <CityAiContext.Provider value={cityAi}>
+              <CityAiFile criterionCode={preview.code} evidenceId={previewFile.id} />
+              {explanations.capabilities?.enabled && <EvidenceExplanationPanel detail={explanations} criterionCode={preview.code} evidenceId={previewFile.id} />}
+            </CityAiContext.Provider>
           )}
           previewFile={previewFile}
           previewBlobUrl={previewBlobUrl}

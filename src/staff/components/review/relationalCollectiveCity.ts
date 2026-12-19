@@ -212,9 +212,27 @@ export async function loadRelationalCityCollectives(
   });
 }
 
-export async function loadRelationalCityDetail(id: string): Promise<RelationalCityDetail> {
+// Pass the authorized detail to the first workspace mount only, never across reloads or refreshes.
+const openingDetails = new WeakMap<RelationalCityCollective, RelationalCityDetail>();
+
+async function readCityDetail(id: string): Promise<RelationalCityDetail> {
+  const { data } = await apiRequest<ResponseData<RelationalCityDetail>>(`${collectivePath}/${encodeURIComponent(id)}`);
+  if (data?.application?.id !== id) throw new Error('Không tìm thấy hồ sơ tập thể.');
+  return data;
+}
+
+export async function loadRelationalCityOpening(id: string): Promise<RelationalCityCollective | null> {
+  const data = await readCityDetail(id);
+  const app = projectRelationalCityCollective(data);
+  if (app && isCollectiveCityEligible(app)) openingDetails.set(app, data);
+  return app;
+}
+
+export async function loadRelationalCityDetail(id: string, opening?: RelationalCityCollective): Promise<RelationalCityDetail> {
   const encoded = encodeURIComponent(id);
-  const { data } = await apiRequest<ResponseData<RelationalCityDetail>>(`${collectivePath}/${encoded}`);
+  const initial = opening?.id === id ? openingDetails.get(opening) : undefined;
+  if (opening) openingDetails.delete(opening);
+  const data = initial ?? await readCityDetail(id);
   if (data.application.cityReviewReadOnly) return data;
   const [judgments, result] = await Promise.all([
     apiRequest<ResponseData<{ judgments: RelationalCityJudgment[] }>>(`${workflowPath}/${encoded}/collective-judgments`),

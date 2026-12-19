@@ -29,6 +29,7 @@ import {
   persistEvidenceRecordToNeonDb,
   deleteEvidenceRecordFromNeonDb,
 } from './domainPortal.dbSync';
+import { isCityAiEnabled } from '../cityAi/config';
 import { extractEvidenceWithOpenAI } from '../copilot/openaiOcr.service';
 import { ApiError } from '../../shared/errors/apiError';
 import { assertLegacyCitySupplementAllowed } from '../schoolCityExplanations/guards';
@@ -1019,9 +1020,14 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     });
     savePortalStateToDisk();
 
-    // Trigger background OpenAI OCR immediately upon student upload so detailed fields are extracted before review
+    // The City worker processes the official forwarded version, not drafts at upload time.
     const studentApp = portalState.studentApplications[applicationId] as Record<string, any> | undefined;
-    if (!isTestRuntime()) void extractEvidenceWithOpenAI({
+    const dossier = program?.app ?? studentApp;
+    const usesCityWorker = isCityAiEnabled(
+      program?.app.schoolReview?.seasonId ?? dossier?.seasonId,
+      program?.app.schoolReview?.unitId ?? dossier?.schoolReviewUnitId,
+    );
+    if (!isTestRuntime() && !usesCityWorker) void extractEvidenceWithOpenAI({
       evidenceId,
       fileName,
       mimeType: EXT_TO_MIME[ext] || 'application/pdf',

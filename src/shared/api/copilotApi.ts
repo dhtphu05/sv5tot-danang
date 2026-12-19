@@ -5,6 +5,7 @@
  */
 
 import { getApiActorContext, getApiBaseUrl } from './httpClient';
+import { isBackendMode } from '../config/executionMode';
 
 function copilotAuthHeaders(): Record<string, string> {
   const token = getApiActorContext()?.token;
@@ -136,7 +137,17 @@ export interface DeclarationQuickOcrInsight {
   aiSource: 'openai' | 'rule_engine';
 }
 
-// Client-side caches for instant 0ms rendering + localStorage persistence across student/officer views
+// Real city OCR lives only in the mounted dossier. Demo retains its persistent local cache.
+export type OcrLookup = (
+  evidenceId: string, criterionId: string, requirementId?: string, declarationId?: string,
+) => OcrEvidenceExtractionResult | undefined;
+
+function ocrCacheKey(evidenceId: string) {
+  if (!isBackendMode()) return evidenceId;
+  const actor = getApiActorContext();
+  return actor?.role === 'STUDENT' && actor.userId ? JSON.stringify([actor.userId, evidenceId]) : undefined;
+}
+
 const OCR_STORAGE_KEY = '5tot_ocr_extractions_v2';
 const analysisCache = new Map<string, CopilotScopeAnalysisResponse>();
 const ocrExtractionCache = new Map<string, OcrEvidenceExtractionResult>();
@@ -145,7 +156,7 @@ const listeners = new Set<() => void>();
 let serverCacheHydrated = false;
 
 function loadOcrCacheFromStorage(): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+  if (isBackendMode() || typeof window === 'undefined' || !window.localStorage) return;
   try {
     const raw = window.localStorage.getItem(OCR_STORAGE_KEY);
     if (!raw) return;
@@ -163,7 +174,7 @@ function loadOcrCacheFromStorage(): void {
 }
 
 function saveOcrCacheToStorage(): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+  if (isBackendMode() || typeof window === 'undefined' || !window.localStorage) return;
   try {
     const obj: Record<string, OcrEvidenceExtractionResult> = {};
     for (const [evId, ext] of ocrExtractionCache.entries()) {
@@ -179,7 +190,7 @@ loadOcrCacheFromStorage();
 
 export function subscribeCopilotOcrUpdates(listener: () => void): () => void {
   listeners.add(listener);
-  if (!serverCacheHydrated) {
+  if (!isBackendMode() && !serverCacheHydrated) {
     void hydrateCopilotOcrCacheFromServer();
   }
   return () => listeners.delete(listener);
@@ -200,12 +211,13 @@ export function isEvidenceOcrInFlight(evidenceId: string): boolean {
 }
 
 export function getExactEvidenceOcrResult(evidenceId: string): OcrEvidenceExtractionResult | undefined {
-  return ocrExtractionCache.get(evidenceId);
+  const key = ocrCacheKey(evidenceId);
+  return key ? ocrExtractionCache.get(key) : undefined;
 }
 
 export async function hydrateCopilotOcrCacheFromServer(): Promise<void> {
   const actor = getApiActorContext();
-  if (serverCacheHydrated || !actor?.token ||
+  if (isBackendMode() || serverCacheHydrated || !actor?.token ||
       !['CITY_OFFICER', 'CITY_MANAGER', 'CITY_COMMITTEE', 'ADMIN'].includes(actor.role || '')) return;
   serverCacheHydrated = true;
   try {
@@ -272,7 +284,7 @@ export function getCachedEvidenceOcrSync(params: {
   criterionId?: string;
   studentName?: string;
 }): OcrEvidenceExtractionResult {
-  const existing = ocrExtractionCache.get(params.evidenceId);
+  const existing = isBackendMode() ? undefined : getExactEvidenceOcrResult(params.evidenceId);
   if (existing) {
     return existing;
   }
@@ -299,15 +311,16 @@ export async function triggerEvidenceOcr(
   },
   forceRefresh = false
 ): Promise<OcrEvidenceExtractionResult> {
-  if (!forceRefresh && ocrExtractionCache.has(payload.evidenceId)) {
-    const existing = ocrExtractionCache.get(payload.evidenceId)!;
+  const key = ocrCacheKey(payload.evidenceId);
+  if (!forceRefresh && key && ocrExtractionCache.has(key)) {
+    const existing = ocrExtractionCache.get(key)!;
     if (existing.aiSource === 'openai') {
       return existing;
     }
   }
 
-  if (!forceRefresh && inFlightPromises.has(payload.evidenceId)) {
-    return inFlightPromises.get(payload.evidenceId)!;
+  if (!forceRefresh && key && inFlightPromises.has(key)) {
+    return inFlightPromises.get(key)!;
   }
 
   inFlightOcrIds.add(payload.evidenceId);
@@ -333,14 +346,14 @@ export async function triggerEvidenceOcr(
 
       const result: OcrEvidenceExtractionResult = await response.json();
       inFlightOcrIds.delete(payload.evidenceId);
-      inFlightPromises.delete(payload.evidenceId);
-      ocrExtractionCache.set(payload.evidenceId, result);
+      if (key) inFlightPromises.delete(key);
+      if (key) ocrExtractionCache.set(key, result);
       saveOcrCacheToStorage();
       notifyOcrListeners();
       return result;
     } catch {
       inFlightOcrIds.delete(payload.evidenceId);
-      inFlightPromises.delete(payload.evidenceId);
+      if (key) inFlightPromises.delete(key);
       const fallback = buildLocalFallbackOcr({
         evidenceId: payload.evidenceId,
         fileName: payload.fileName,
@@ -349,14 +362,14 @@ export async function triggerEvidenceOcr(
         criterionId: payload.criterionId,
         studentName: payload.studentFullName,
       });
-      ocrExtractionCache.set(payload.evidenceId, fallback);
+      if (key) ocrExtractionCache.set(key, fallback);
       saveOcrCacheToStorage();
       notifyOcrListeners();
       return fallback;
     }
   })();
 
-  inFlightPromises.set(payload.evidenceId, task);
+  if (key) inFlightPromises.set(key, task);
   return task;
 }
 
@@ -388,8 +401,10 @@ export interface CriterionHolisticEvaluation {
 }
 
 export function extractVolunteerDaysFromDeclaration(
-  decl: { value?: string; detail?: string; metadata?: Record<string, any>; evidenceFiles?: Array<{ id: string; name: string; url?: string; status?: string }>; evidence?: Array<{ id: string; name: string; url?: string; status?: string }> },
-  studentName?: string
+  decl: { id?: string; value?: string; detail?: string; metadata?: Record<string, any>; evidenceFiles?: Array<{ id: string; name: string; url?: string; status?: string }>; evidence?: Array<{ id: string; name: string; url?: string; status?: string }> },
+  studentName?: string,
+  lookup?: OcrLookup,
+  requirementId = 'volunteer-activities'
 ): { days: number; isEvidenceValid: boolean } {
   const files = decl.evidenceFiles || decl.evidence || [];
   if (files.length === 0) {
@@ -400,7 +415,7 @@ export function extractVolunteerDaysFromDeclaration(
   }
 
   const extractions = files.map((ev) =>
-    getCachedEvidenceOcrSync({
+    lookup?.(ev.id, 'volunteer', requirementId, decl.id) ?? getCachedEvidenceOcrSync({
       evidenceId: ev.id,
       fileName: ev.name,
       declaredValue: decl.value || '',
@@ -466,6 +481,8 @@ export function extractVolunteerDaysFromDeclaration(
 }
 
 export function evaluateDeclarationQuickInsight(params: {
+  lookup?: OcrLookup;
+  declarationId?: string;
   criterionId: string;
   requirementId?: string;
   requirementTitle: string;
@@ -516,7 +533,7 @@ export function evaluateDeclarationQuickInsight(params: {
   }
 
   const extractions = validFiles.map((ev) =>
-    getCachedEvidenceOcrSync({
+    params.lookup?.(ev.id, criterionId, requirementId, params.declarationId) ?? getCachedEvidenceOcrSync({
       evidenceId: ev.id,
       fileName: ev.name,
       declaredValue,
@@ -610,15 +627,15 @@ export function evaluateDeclarationQuickInsight(params: {
       lowerContext.includes('tích lũy'));
   if (isVolunteerDaysReq) {
     const itemDaysInfo = extractVolunteerDaysFromDeclaration(
-      { value: declaredValue, evidenceFiles: validFiles },
-      studentName
+      { id: params.declarationId, value: declaredValue, evidenceFiles: validFiles },
+      studentName, params.lookup, requirementId
     );
     const itemDays = itemDaysInfo.days;
 
     let totalDays = cumulativeVolunteerDays;
     if (totalDays === undefined && Array.isArray(allRequirementDeclarations) && allRequirementDeclarations.length > 0) {
       totalDays = allRequirementDeclarations.reduce(
-        (sum, d) => sum + extractVolunteerDaysFromDeclaration(d, studentName).days,
+        (sum, d) => sum + extractVolunteerDaysFromDeclaration(d, studentName, params.lookup, requirementId).days,
         0
       );
     }
@@ -770,7 +787,8 @@ function getDeclarationsFromAppCriterion(studentApp: any, criterionId: string, r
  */
 export function evaluateCriterionHolisticConditions(
   criterionId: string,
-  studentApp: any
+  studentApp: any,
+  lookup?: OcrLookup
 ): CriterionHolisticEvaluation {
   const metaMap: Record<string, { number: number; name: string }> = {
     ethics: { number: 1, name: 'Đạo đức tốt' },
@@ -827,6 +845,7 @@ export function evaluateCriterionHolisticConditions(
       }
 
       const insight = evaluateDeclarationQuickInsight({
+        lookup, declarationId: d.id,
         criterionId,
         requirementId: reqId,
         requirementTitle: label,
@@ -907,6 +926,7 @@ export function evaluateCriterionHolisticConditions(
         }
 
         const insight = evaluateDeclarationQuickInsight({
+          lookup, declarationId: d.id,
           criterionId,
           requirementId: opt.id,
           requirementTitle: opt.title,
@@ -1048,7 +1068,7 @@ export function evaluateCriterionHolisticConditions(
     let totalDeclaredDays = 0;
     let verifiedDays = 0;
     for (const d of actDecls) {
-      const info = extractVolunteerDaysFromDeclaration(d);
+      const info = extractVolunteerDaysFromDeclaration(d, undefined, lookup);
       totalDeclaredDays += info.days;
       if (info.isEvidenceValid) {
         verifiedDays += info.days;
@@ -1060,6 +1080,7 @@ export function evaluateCriterionHolisticConditions(
     for (const d of awardDecls) {
       const files = d.evidenceFiles || d.evidence || [];
       const insight = evaluateDeclarationQuickInsight({
+        lookup, declarationId: d.id,
         criterionId: 'volunteer',
         requirementId: 'volunteer-award',
         requirementTitle: 'Khen thưởng hoạt động tình nguyện từ cấp Khoa trở lên',
@@ -1212,7 +1233,7 @@ export async function fetchCopilotScopeAnalysis(
 ): Promise<CopilotScopeAnalysisResponse> {
   const cacheKey = `${payload.applicationId || 'none'}:${payload.criterionId}:${payload.requirementId}:${payload.declarationId || 'none'}:${payload.evidenceList.map(e => e.id).join(',')}`;
   
-  if (!forceRefresh && analysisCache.has(cacheKey)) {
+  if (!isBackendMode() && !forceRefresh && analysisCache.has(cacheKey)) {
     return analysisCache.get(cacheKey)!;
   }
 
@@ -1234,13 +1255,13 @@ export async function fetchCopilotScopeAnalysis(
   }
 
   const result: CopilotScopeAnalysisResponse = await response.json();
-  if (Array.isArray(result.ocrExtractions)) {
+  if (!isBackendMode() && Array.isArray(result.ocrExtractions)) {
     for (const ext of result.ocrExtractions) {
       ocrExtractionCache.set(ext.evidenceId, ext);
     }
     notifyOcrListeners();
   }
-  analysisCache.set(cacheKey, result);
+  if (!isBackendMode()) analysisCache.set(cacheKey, result);
   return result;
 }
 

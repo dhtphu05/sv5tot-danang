@@ -1,8 +1,8 @@
 {
   "baselineName": "5TOT_DANANG_GOLDEN_FRONTEND_S487A_R3",
   "version": "2.0.0",
-  "createdAt": "2026-12-19T04:43:40.124Z",
-  "totalProtectedFiles": 602,
+  "createdAt": "2026-12-19T06:31:09.855Z",
+  "totalProtectedFiles": 606,
   "files": [
     {
       "path": "index.html",
@@ -426,8 +426,8 @@
     },
     {
       "path": "scripts/test-explanation-browser.mjs",
-      "sizeBytes": 22162,
-      "sha256": "c77295b9aa43db4c468bf497d336a81dc25966472ef61bdac44d6a5ba4a6d5d2"
+      "sizeBytes": 28277,
+      "sha256": "76df71fb4468221fa979a28a46d97a1ed6c229fd249699bfb23c6ab23c5cb833"
     },
     {
       "path": "scripts/verify-golden-manifest.ts",
@@ -1506,8 +1506,8 @@
     },
     {
       "path": "src/features/ai-review-copilot/copilotAggregation.ts",
-      "sizeBytes": 40092,
-      "sha256": "d3349ca80b064f4b40057733c6b707fcac46047ee4b655915923f7056f9cf5bb"
+      "sizeBytes": 40181,
+      "sha256": "bf715fbd6e8312e0bd6065c23fd10446d3aebf91b4cb0340c129d91c86d23e6b"
     },
     {
       "path": "src/features/ai-review-copilot/copilotTypes.ts",
@@ -1595,9 +1595,14 @@
       "sha256": "693e27db7a28803263f184393ae154d8d8e14fbdff6c4a6ee37c09cf33270221"
     },
     {
+      "path": "src/features/staff-workflow/loadCityProgramReview.ts",
+      "sizeBytes": 2168,
+      "sha256": "edc51aa91114a4c3f164721447fd245af4951f0715873d511b57a29e7bdc4624"
+    },
+    {
       "path": "src/features/staff-workflow/useStaffWorkflowCoordination.ts",
-      "sizeBytes": 66995,
-      "sha256": "cd2fac64d2ebea02c1081ccee724c9ca531f3842f7412f9bbb06f996cfedba7d"
+      "sizeBytes": 67768,
+      "sha256": "0562d9b7e79ee59446784ab11578371a6f3c219c650d01d3d42e11f1524a39ca"
     },
     {
       "path": "src/features/student-application/studentRevisionEvidenceUpload.ts",
@@ -1721,8 +1726,8 @@
     },
     {
       "path": "src/shared/api/copilotApi.ts",
-      "sizeBytes": 50534,
-      "sha256": "5e6ad5b0e190d1e28fa80111fc64cc393992469176c64f21471f449bcdb16692"
+      "sizeBytes": 51670,
+      "sha256": "80e6c3ee4004d76d1600134f6fa07eb83644adf97b2469e7573c8329843ff84b"
     },
     {
       "path": "src/shared/api/httpClient.ts",
@@ -2090,6 +2095,16 @@
       "sha256": "b704425834e9122d9df01705b907033c639d0dac74bcfefc9b708dba00422cb8"
     },
     {
+      "path": "src/staff/components/review/CityAiPanel.tsx",
+      "sizeBytes": 4081,
+      "sha256": "8be0cd0e0ca42b4c44f921bde70b8711bdc8ea9005c6eaaa90c567a2c44f090d"
+    },
+    {
+      "path": "src/staff/components/review/CityAiReview.ts",
+      "sizeBytes": 6200,
+      "sha256": "93d23063fd6a798b37c43b29e28b6561796e53d8409f8c4b9a27f5ccf057a049"
+    },
+    {
       "path": "src/staff/components/review/CollectiveOfficerReviewWorkspace.tsx",
       "sizeBytes": 52958,
       "sha256": "888e4293becde357adb5cc569594dde2eb67b6f69aecf9a6ed6aa4c67f3ff0d9"
@@ -2111,13 +2126,13 @@
     },
     {
       "path": "src/staff/components/review/EvidenceReviewViewer.tsx",
-      "sizeBytes": 56720,
-      "sha256": "875923677af14781828e4bd28cc21b16fc1ba3c7ec781092734d4e884ade62bc"
+      "sizeBytes": 57457,
+      "sha256": "ee35ae9b6b2780a5dd46032a65e27e6763270f6a62f24a5d7fb85df63d97d4f7"
     },
     {
       "path": "src/staff/components/review/InlineRowReviewControls.tsx",
-      "sizeBytes": 32098,
-      "sha256": "f77fa7142da38ef88cb2b2e7295ff761e4138266a3f9ff89ef60a802f2902713"
+      "sizeBytes": 32272,
+      "sha256": "bb02ef85307121d14d5f557ca366533916a716ceb1d8b5364b170d64762cfa2b"
     },
     {
       "path": "src/staff/components/review/OfficerReviewAuxiliaryModals.tsx",
@@ -2126,8 +2141,8 @@
     },
     {
       "path": "src/staff/components/review/OfficerReviewWorkspace.tsx",
-      "sizeBytes": 62214,
-      "sha256": "05d524af03c641c703e93721601e77f5d8e1ccb6324adb7e7ad9c92be6b89567"
+      "sizeBytes": 62936,
+      "sha256": "2cae41d0b1caa0cf5f321e105a9a17086b8f68197f832e202576828a4ac93990"
     },
     {
       "path": "src/staff/components/review/ProgramForwardingDocumentButton.tsx",
@@ -2136,8 +2151,8 @@
     },
     {
       "path": "src/staff/components/review/RelationalCollectiveCityWorkspace.tsx",
-      "sizeBytes": 19263,
-      "sha256": "767fd734de61d09014f8458acf5b3b6b458740576f4b71d72af547383427f8de"
+      "sizeBytes": 19411,
+      "sha256": "89e6c8ad4a17190e13c09f9ad613b1e2a7611da0d1ed13139a54f8797b35fcf3"
     },
     {
       "path": "src/staff/components/review/ReviewApplicationHeader.tsx",
@@ -2156,8 +2171,8 @@
     },
     {
       "path": "src/staff/components/review/ReviewInspector.tsx",
-      "sizeBytes": 34168,
-      "sha256": "bdffb26946b01b0dfa1b90f44590df27ceee7e9c0b6614623ced06d99df46137"
+      "sizeBytes": 34302,
+      "sha256": "aa6205b1b6f22bf35b77e4a303662631ec7550f566b1fd0a1351208a7d3ea04a"
     },
     {
       "path": "src/staff/components/review/SupplementRequestFormModal.tsx",
@@ -2181,8 +2196,8 @@
     },
     {
       "path": "src/staff/components/review/collective/CollectiveEvidenceReviewModal.tsx",
-      "sizeBytes": 12598,
-      "sha256": "af1e4e64be0d620ef625aa73c2a36c5774bbc245dd0c020758d06801ae7e7644"
+      "sizeBytes": 12740,
+      "sha256": "52f91ae106b1254052bfa7a429f3caad83cf658c3d13d14856195a4df7090583"
     },
     {
       "path": "src/staff/components/review/copilot/DossierAiSummaryModal.tsx",
@@ -2191,8 +2206,8 @@
     },
     {
       "path": "src/staff/components/review/copilot/ReviewCopilotPanel.tsx",
-      "sizeBytes": 23404,
-      "sha256": "f9d5884be68be4ef0f43055acab120019baf94f9acd8b1aa1f7c264a7a2ef0f7"
+      "sizeBytes": 24178,
+      "sha256": "a1724f144630f79fb9cc3f24f5686e9d086ba8271732c7c2f9fb73e6e2ebd3b4"
     },
     {
       "path": "src/staff/components/review/criterion/CriterionDeclarationCard.tsx",
@@ -2226,8 +2241,8 @@
     },
     {
       "path": "src/staff/components/review/relationalCollectiveCity.ts",
-      "sizeBytes": 13209,
-      "sha256": "b3f6c5c8b05330d39e7204eff9710e96d8246d8cfae210afc5d8b32485a0bbdb"
+      "sizeBytes": 14106,
+      "sha256": "55342729aff6d1e0d7087b07536e500cb4face7d3e0be13efb645c9aa7f138fa"
     },
     {
       "path": "src/staff/components/review/reviewEvidenceLocation.ts",
@@ -2550,6 +2565,11 @@
       "sha256": "62426875dcfb1622e52cc1bb1ed7b8a805bdd73f22efdc305d6ca7c22820ca04"
     },
     {
+      "path": "src/test/cityAiReview.test.ts",
+      "sizeBytes": 9489,
+      "sha256": "8a8a32d45e00b38747e2e1a4ce0d5eaf0336b6e7f693518dc0ad89ebc71f35f8"
+    },
+    {
       "path": "src/test/cityApplicationCountsTable.test.ts",
       "sizeBytes": 4110,
       "sha256": "5c5e001d4e84daad40833d141dcf388fd53648975f7c201d5756aea2507d24ef"
@@ -2686,8 +2706,8 @@
     },
     {
       "path": "src/test/relationalCollectiveCity.test.ts",
-      "sizeBytes": 7009,
-      "sha256": "63c88792b1801d762c763a08df932f00d8e2f4764eddc4c13598fc819031ebce"
+      "sizeBytes": 10893,
+      "sha256": "b8a9409602f3c125958036fe7a6ba59df20d6f29d5f6cd7dfa61aa0d4b1ba341"
     },
     {
       "path": "src/test/reviewEvidenceLocation.test.ts",
@@ -2931,8 +2951,8 @@
     },
     {
       "path": "src/widgets/staff-backoffice/StaffCollectiveReviewRoute.tsx",
-      "sizeBytes": 11962,
-      "sha256": "41ea2fd30d9435b8a0ce6b7055a80829b6b964d098585dfdc46696088b52ead1"
+      "sizeBytes": 12816,
+      "sha256": "0a8fd16a23d674c877bf577c827c09b351f15fd55971f387ccd2ac5dfbefcb98"
     },
     {
       "path": "src/widgets/staff-backoffice/StaffOverviewAndWorkload.tsx",
@@ -2951,8 +2971,8 @@
     },
     {
       "path": "src/widgets/staff-backoffice/StaffWhiteBirdReviewRoute.tsx",
-      "sizeBytes": 51365,
-      "sha256": "b282d5db3efcfd3f73cc7576ac4638b4080ea0dbcf15676c2fdbe80a9ab2380c"
+      "sizeBytes": 52462,
+      "sha256": "a40feecaa089982b407b807984fea7e9942b305fcba79ef64c0f6ee66f7ba5ec"
     },
     {
       "path": "src/widgets/staff-backoffice/staffTableColumns.tsx",
@@ -2966,8 +2986,8 @@
     },
     {
       "path": "src/widgets/staff-backoffice/useWaitingProgramApplications.ts",
-      "sizeBytes": 3215,
-      "sha256": "9c83a1a15a355d9c3c1469110e7d44a6fc14f8237bc6b7666c1cf982035e1032"
+      "sizeBytes": 4808,
+      "sha256": "d2d701a2505a8f9dc4fbcb06246eaaeea13b6072d26c546789c4ec2c56b4c764"
     },
     {
       "path": "src/widgets/staff-backoffice/whiteBirdReviewList.ts",

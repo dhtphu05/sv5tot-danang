@@ -12,8 +12,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { getEnvironment, normalizeOpenAiKey, resetEnvironmentCache } from '../../config/environment';
-import { portalState } from '../domainPortal/domainPortal.state';
-import { hydrateEvidenceRecordFromNeonDb } from '../domainPortal/domainPortal.dbSync';
 import { r2StorageClient } from '../../shared/storage/r2StorageClient';
 
 export function resolveLiveOpenAiConfig(): {
@@ -117,7 +115,10 @@ const ocrCacheByEvidenceId = new Map<string, OcrEvidenceExtraction>();
 
 const OCR_DISK_CACHE_PATH = path.resolve(process.cwd(), '.data/ocr_extractions_cache.json');
 
+let diskCacheLoaded = false;
 function loadOcrDiskCache(): void {
+  if (diskCacheLoaded) return;
+  diskCacheLoaded = true;
   try {
     if (fs.existsSync(OCR_DISK_CACHE_PATH)) {
       const raw = fs.readFileSync(OCR_DISK_CACHE_PATH, 'utf8');
@@ -151,9 +152,8 @@ function saveOcrDiskCache(): void {
   }
 }
 
-loadOcrDiskCache();
-
 export function clearOcrCache(): void {
+  diskCacheLoaded = true;
   ocrCache.clear();
   ocrCacheByEvidenceId.clear();
 }
@@ -163,10 +163,12 @@ export function getCachedOcrExtraction(cacheKey: string): OcrEvidenceExtraction 
 }
 
 export function getOcrExtractionByEvidenceId(evidenceId: string): OcrEvidenceExtraction | undefined {
+  loadOcrDiskCache();
   return ocrCacheByEvidenceId.get(evidenceId);
 }
 
 export function getAllCachedOcrExtractions(): Record<string, OcrEvidenceExtraction> {
+  loadOcrDiskCache();
   const result: Record<string, OcrEvidenceExtraction> = {};
   for (const [evId, ext] of ocrCacheByEvidenceId.entries()) {
     result[evId] = ext;
@@ -359,10 +361,73 @@ function tryLoadLocalEvidenceFileAsDataUrl(fileName?: string, fileUrl?: string):
   return '';
 }
 
+export class OcrHttpError extends Error {
+  constructor(readonly status: number) {
+    super('OpenAI HTTP ' + status);
+  }
+}
+
+// The worker provides resolved bytes and validates the response itself. This call has no
+// evidence lookups, cache reads/writes or rule-engine fallback.
+export async function requestOcrCompletion(
+  systemPrompt: string,
+  userContentParts: Array<Record<string, unknown>>,
+  { apiKey, model, baseUrl, fetchImpl: fetchFn }: Required<OpenAiRuntimeOptions>,
+  maxCompletionTokens?: number,
+): Promise<unknown> {
+  const isReasoningModel = /^(gpt-5|o1|o3|o4)/i.test(model);
+  const requestBody: Record<string, unknown> = {
+    model,
+    max_completion_tokens: maxCompletionTokens,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userContentParts },
+    ],
+    response_format: {
+      type: 'json_schema',
+      json_schema: OCR_JSON_SCHEMA,
+    },
+  };
+
+  if (isReasoningModel) {
+    requestBody.reasoning_effort = 'low';
+  } else {
+    requestBody.temperature = 0.1;
+  }
+
+  const response = await fetchFn(`${baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify(requestBody),
+    signal: AbortSignal.timeout(30000),
+    redirect: 'error',
+  });
+
+  if (!response.ok) {
+    throw new OcrHttpError(response.status);
+  }
+
+  const data = await response.json() as {
+    choices?: Array<{ finish_reason?: string; message?: { content?: string; refusal?: string } }>;
+  };
+  const choice = data?.choices?.[0];
+  const rawContent = choice?.message?.content;
+  if (typeof rawContent !== 'string' || !rawContent || choice?.message?.refusal ||
+      (choice?.finish_reason && choice.finish_reason !== 'stop')) {
+    throw new Error('Missing or incomplete OpenAI response content');
+  }
+
+  return JSON.parse(rawContent);
+}
+
 export async function extractEvidenceWithOpenAI(
   req: OcrExtractionRequest,
   options?: OpenAiRuntimeOptions
 ): Promise<OcrEvidenceExtraction> {
+  loadOcrDiskCache();
   const liveConfig = resolveLiveOpenAiConfig();
   const apiKey = options?.apiKey !== undefined ? normalizeOpenAiKey(options.apiKey) || '' : liveConfig.apiKey;
   const model = options?.model || liveConfig.model || 'gpt-5';
@@ -429,8 +494,11 @@ export async function extractEvidenceWithOpenAI(
     (!rawUrl || (!rawUrl.startsWith('data:') && !rawUrl.startsWith('https://') && !rawUrl.startsWith('http://')))
   ) {
     try {
+      // Only legacy requests may initialize the portal and its bulk hydration.
+      const { portalState } = await import('../domainPortal/domainPortal.state');
       let record = portalState.evidenceIndex.get(req.evidenceId);
       if (!record || (!record.r2ObjectKey && !record.base64Content)) {
+        const { hydrateEvidenceRecordFromNeonDb } = await import('../domainPortal/domainPortal.dbSync');
         const hydrated = await hydrateEvidenceRecordFromNeonDb(req.evidenceId);
         if (hydrated) {
           record = hydrated;
@@ -518,53 +586,10 @@ export async function extractEvidenceWithOpenAI(
     });
   }
 
-  const isReasoningModel = /^(gpt-5|o1|o3|o4)/i.test(model);
-
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30000);
-
-    const requestBody: Record<string, unknown> = {
-      model,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userContentParts },
-      ],
-      response_format: {
-        type: 'json_schema',
-        json_schema: OCR_JSON_SCHEMA,
-      },
-    };
-
-    if (isReasoningModel) {
-      requestBody.reasoning_effort = 'low';
-    } else {
-      requestBody.temperature = 0.1;
-    }
-
-    const response = await fetchFn(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(requestBody),
-      signal: controller.signal,
-    });
-
-    clearTimeout(timeoutId);
-
-    if (!response.ok) {
-      throw new Error(`OpenAI HTTP ${response.status}`);
-    }
-
-    const data: any = await response.json();
-    const rawContent = data?.choices?.[0]?.message?.content;
-    if (!rawContent) {
-      throw new Error('Empty OpenAI response content');
-    }
-
-    const parsed = JSON.parse(rawContent);
+    const parsed = await requestOcrCompletion(systemPrompt, userContentParts, {
+      apiKey, model, baseUrl, fetchImpl: fetchFn,
+    }) as Partial<OcrEvidenceExtraction>;
     const extraction: OcrEvidenceExtraction = {
       evidenceId: req.evidenceId,
       fileName: req.fileName,

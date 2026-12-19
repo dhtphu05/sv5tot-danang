@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch --ignore '**/.data/**' --ignore '**/dist/**' src/app/server.ts",
     "build": "tsc",
+    "city-ai:worker": "tsx src/scripts/cityAiWorker.ts",
     "start": "tsx src/app/server.ts",
     "test": "tsx --test tests/unit/*.test.ts tests/http/*.test.ts tests/integration/*.test.ts",
     "test:unit": "tsx --test tests/unit/*.test.ts",

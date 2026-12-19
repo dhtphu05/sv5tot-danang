@@ -75,9 +75,11 @@ describe('City Officer individual dossier preview', () => {
         schoolPreliminaryStatus: applicationId === forwardedId ? 'forwarded_to_city' : 'pending_intake',
         ...(applicationId === submittedId ? {
           criteria: [{ id: 'legacy-staff-criterion', requirements: [] }],
+          studentApplication: { applicationId, otherAchievements: [{ id: 'legacy-achievement' }] },
         } : {}),
         ...(applicationId === forwardedId ? {
           workspaceState: { reviewStage: 'CITY', applicationId },
+          studentApplication: structuredClone(portalState.studentApplications[applicationId]),
           schoolReviewSummary: {
             isForwardedToCity: true,
             forwardedAt: submittedAt,
@@ -222,6 +224,45 @@ describe('City Officer individual dossier preview', () => {
     assert.equal(data.workspaceState.applicationId, forwardedId);
     assert.equal(data.record.schoolReviewSummary.decisionDocumentMetadata.fileUrl, documentUrl);
     assert.equal(data.studentApplication.criteria[0].id, 'academic');
+  });
+
+  it('returns each review payload only once to city officers and still refreshes profile data separately', async () => {
+    const endpoint = `${base}/${forwardedId}/review-workspace`;
+    const original = await (await call(endpoint)).json();
+    const response = await call(`${endpoint}?view=compact`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    const { data } = await response.json();
+    assert.equal(data.workspaceState, undefined);
+    assert.equal(data.record.workspaceState, undefined);
+    assert.equal(data.record.studentApplication, undefined);
+    assert.ok(JSON.stringify(data).length < 0.7 * JSON.stringify(original.data).length);
+    assert.deepEqual(data.workspace, original.data.workspace);
+    assert.deepEqual(data.studentApplication, original.data.studentApplication);
+    assert.deepEqual(data.record.schoolReviewSummary, original.data.record.schoolReviewSummary);
+    const manager = await call(`${endpoint}?view=compact`, 'GET', undefined, {
+      sub: 'preview-city-manager', activeRole: 'CITY_MANAGER',
+    });
+    assert.deepEqual((await manager.json()).data.workspaceState, original.data.workspaceState);
+
+    const legacy = await (await call(`${base}/${submittedId}/review-workspace?view=compact`)).json();
+    assert.equal(legacy.data.record.cityReviewReadOnly, true);
+    assert.deepEqual(legacy.data.studentApplication.otherAchievements, [{ id: 'legacy-achievement' }]);
+    const profile = await call(`${base}/${submittedId}/student-view?view=review-profile`);
+    assert.equal((await profile.json()).data.student.fullName, 'Tên đã cập nhật');
+    const { data: current } = await (await call(`${base}/${forwardedId}/student-view?view=review-profile`)).json();
+    assert.equal(current.applicationId, forwardedId);
+    assert.equal(current.criteria, undefined);
+    assert.equal((await call(`${base}/${draftId}/review-workspace?view=compact`)).status, 404);
+    assert.equal((await call(`${base}/${draftId}/student-view?view=review-profile`)).status, 404);
+  });
+
+  it('does not bring back removed achievements from an older embedded snapshot', async (t) => {
+    const saved = portalState.studentApplications[submittedId];
+    t.after(() => { portalState.studentApplications[submittedId] = saved; });
+    portalState.studentApplications[submittedId] = { ...saved, submittedRevision: 3, otherAchievements: [] };
+    const result = await call(`${base}/${submittedId}/review-workspace?view=compact`);
+    assert.deepEqual((await result.json()).data.studentApplication.otherAchievements, []);
   });
 
   it('opens submitted records and prevents direct draft lookup through every individual read route', async () => {

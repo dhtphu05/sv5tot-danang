@@ -9,6 +9,8 @@ import {
   saveRelationalCityJudgment,
   type RelationalCityDetail,
 } from '../staff/components/review/relationalCollectiveCity';
+import { resetExecutionModeOverride, setExecutionMode } from '../shared/config/executionMode';
+import { loadCityProgramReview, loadCollectiveReviewQueue } from '../features/staff-workflow/loadCityProgramReview';
 import { mergeCollectiveCityRows } from '../widgets/staff-backoffice/useWaitingProgramApplications';
 
 const detail: RelationalCityDetail = {
@@ -117,4 +119,71 @@ test('City intake and workspace use the relational routes with the collective tr
   const completion = calls.find(({ method }) => method === 'POST');
   assert.ok(completion?.url.endsWith('/complete?track=COLLECTIVE'));
   assert.deepEqual(JSON.parse(String(completion?.body)), { expectedVersion: 3, summaryNote: 'Đủ thành phần' });
+});
+
+test('direct review reads only the requested eligible portal record, with no queue or cached fallback', async (t) => {
+  const paths: string[] = [];
+  const request = t.mock.method(globalThis, 'fetch', async (input: string | Request | URL) => {
+    const path = String(input);
+    paths.push(path);
+    const status = path.includes('white-bird') ? 'submitted' : 'city_assigned';
+    return Response.json({ success: true, data: { id: 'A/B', status } });
+  });
+  assert.equal((await loadCityProgramReview('collective_review', 'A/B')).app.id, 'A/B');
+  assert.equal((await loadCityProgramReview('white_bird_review', 'A/B')).app.id, 'A/B');
+  assert.deepEqual(paths, [
+    '/api/v2/portal/collective/applications/A%2FB',
+    '/api/v2/portal/white-bird/applications/A%2FB',
+  ]);
+  for (const status of [403, 503]) {
+    request.mock.mockImplementation(async () => Response.json({ success: false }, { status }));
+    await assert.rejects(loadCityProgramReview('collective_review', 'A/B'));
+  }
+  assert.equal(request.mock.callCount(), 4);
+  for (const data of [
+    { id: 'wrong', status: 'submitted' },
+    { id: 'A/B', status: 'school_review', cityReviewReadOnly: true },
+    { id: 'A/B', status: 'submitted', schoolReview: { status: 'recommended' } },
+  ]) {
+    request.mock.mockImplementation(async () => Response.json({ success: true, data }));
+    await assert.rejects(loadCityProgramReview('white_bird_review', 'A/B'));
+  }
+});
+
+test('relational review checks the exact id and school forwarding after portal 404', async (t) => {
+  const id = detail.application.id;
+  const paths: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | Request | URL) => {
+    const path = String(input);
+    paths.push(path);
+    if (path.includes('/portal/')) return Response.json({ success: false }, { status: 404 });
+    if (path.endsWith('/collective-judgments')) return Response.json({ success: true, data: { judgments: [] } });
+    if (path.endsWith('/result?track=COLLECTIVE')) return Response.json({ success: true, data: { result: null } });
+    return Response.json({ success: true, data: detail });
+  });
+  const result = await loadCityProgramReview('collective_review', id);
+  assert.equal(result.route, 'collective_review');
+  assert.ok(isRelationalCityCollective(result.app));
+  assert.deepEqual(paths, [`/api/v2/portal/collective/applications/${id}`, `/api/v2/collective-applications/${id}`]);
+  const detailCalls = () => paths.filter((path) => path === `/api/v2/collective-applications/${id}`).length;
+  await loadRelationalCityDetail(id, result.app);
+  assert.equal(detailCalls(), 1);
+  await loadRelationalCityDetail(id, result.app);
+  assert.equal(detailCalls(), 2);
+  await assert.rejects(loadCityProgramReview('collective_review', 'wrong'));
+});
+
+test('returning to the city collective queue restores both sources while school lists remain portal-only', async (t) => {
+  setExecutionMode('BACKEND');
+  t.after(resetExecutionModeOverride);
+  const request = t.mock.method(globalThis, 'fetch', async (input: string | Request | URL) => {
+    const data = String(input).includes('/portal/') ? [{ id: 'portal' }] : [detail];
+    return Response.json({ success: true, data });
+  });
+  assert.deepEqual((await loadCollectiveReviewQueue(false))?.map((app) => app.id), ['portal']);
+  assert.equal(request.mock.callCount(), 1);
+  assert.deepEqual((await loadCollectiveReviewQueue(true))?.map((app) => app.id), ['portal', detail.application.id]);
+  assert.equal(request.mock.callCount(), 3);
+  request.mock.mockImplementation(async () => Response.json({ success: false }, { status: 503 }));
+  assert.equal(await loadCollectiveReviewQueue(true), null);
 });

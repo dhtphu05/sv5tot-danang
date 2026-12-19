@@ -52,9 +52,10 @@ import {
   publishCollectiveResult,
   assignCityOfficer,
   hydrateCollectiveStore,
+  cacheCollectiveApplication,
 } from '../../staff/collectiveStore';
 import { isCollectiveCityEligible, isWhiteBirdCityEligible } from '../../staff/programCityEligibility';
-import { isRelationalCityCollective, loadRelationalCityCollectives } from '../../staff/components/review/relationalCollectiveCity';
+import { isRelationalCityCollective } from '../../staff/components/review/relationalCollectiveCity';
 import {
   PrototypeScenarioId,
   savePersistedDemoSession,
@@ -84,7 +85,8 @@ import {
 import { isBackendMode } from '../../shared/config/executionMode';
 import { resolveDomainServices } from '../../entities/services/modeResolver';
 import { apiRequest } from '../../shared/api/httpClient';
-import { hydrateWhiteBirdStore } from '../../components/white-bird/whiteBirdStore';
+import { loadCityProgramReview, loadCollectiveReviewQueue } from './loadCityProgramReview';
+import { cacheWhiteBirdApplication, hydrateWhiteBirdStore } from '../../components/white-bird/whiteBirdStore';
 
 const HERO_STAFF_APP_ID = 'APP-2026-DN-102220123';
 
@@ -470,6 +472,19 @@ export function useStaffWorkflowCoordination({
     const cityOfficer = staffUser.primaryRole === 'CITY_OFFICER';
     if (cityOfficer && staffRouteId === 'application_review') return;
     let cancelled = false;
+    const opening = programReviewLoad === 'loading' ? initialTarget : null;
+    if (cityOfficer && opening?.applicationId && opening.routeId === staffRouteId &&
+        (opening.routeId === 'collective_review' || opening.routeId === 'white_bird_review')) {
+      const actor = getApiActorContext();
+      void loadCityProgramReview(opening.routeId, opening.applicationId).then((review) => {
+        if (cancelled) return;
+        if (getApiActorContext()?.userId !== actor?.userId) throw new Error('Phiên đăng nhập đã thay đổi.');
+        if (review.route === 'collective_review') cacheCollectiveApplication(review.app);
+        else cacheWhiteBirdApplication(review.app);
+        setProgramReviewLoad(null);
+      }).catch(() => { if (!cancelled) setProgramReviewLoad('error'); });
+      return () => { cancelled = true; };
+    }
     const services = resolveDomainServices();
 
     services.individual
@@ -623,20 +638,11 @@ export function useStaffWorkflowCoordination({
       .catch(() => {});
 
     const cityCanReadCollective = ['CITY_MANAGER', 'CITY_OFFICER', 'CITY_COMMITTEE', 'ADMIN'].includes(staffUser.primaryRole);
-    // A newly opened review must be confirmed by the server before mounting editable fields.
-    const opening = programReviewLoad === 'loading' ? initialTarget : null;
-    void Promise.allSettled([
-      services.collective.listApplications(),
-      cityCanReadCollective ? loadRelationalCityCollectives() : Promise.resolve([]),
-    ]).then(([portal, relational]) => {
+    void loadCollectiveReviewQueue(cityCanReadCollective).then((records) => {
       if (cancelled) return;
-      const records = [
-        ...(portal.status === 'fulfilled' ? portal.value : []),
-        ...(relational.status === 'fulfilled' ? relational.value : []),
-      ];
-      if (portal.status === 'fulfilled' || relational.status === 'fulfilled') hydrateCollectiveStore(records);
+      if (records) hydrateCollectiveStore(records);
       if (opening?.routeId === 'collective_review') {
-        const found = records.some((app) => app.id === opening.applicationId && isCollectiveCityEligible(app));
+        const found = records?.some((app) => app.id === opening.applicationId && isCollectiveCityEligible(app));
         setProgramReviewLoad(found ? null : 'error');
       }
     });
@@ -885,13 +891,14 @@ export function useStaffWorkflowCoordination({
 
   const handleReloadOfficerWorkspace = useCallback(async (applicationId: string, signal?: AbortSignal) => {
     const actor = getApiActorContext();
+    const applicationPath = `/api/v2/portal/individual/applications/${encodeURIComponent(applicationId)}`;
     const { data } = await apiRequest<{
       data: {
         record: StaffApplicationRecord | null;
         workspace: ApplicationReviewWorkspaceState | null;
         studentApplication: StudentApplicationData | null;
       };
-    }>(`/api/v2/portal/individual/applications/${encodeURIComponent(applicationId)}/review-workspace`);
+    }>(`${applicationPath}/review-workspace${actor?.role === 'CITY_OFFICER' ? '?view=compact' : ''}`);
     if (signal?.aborted) return;
     if (getApiActorContext()?.userId !== actor?.userId) {
       throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng mở lại hồ sơ.');
@@ -927,7 +934,10 @@ export function useStaffWorkflowCoordination({
     });
 
     if (actor?.role === 'CITY_OFFICER') {
-      void resolveDomainServices().individual.getStudentApplication(applicationId).then((studentView) => {
+      void apiRequest<{ data: Pick<StudentApplicationData,
+        'applicationId' | 'submittedRevision' | 'updatedAt' | 'reviewStage' | 'student' |
+        'applicantProfileSnapshot' | 'trainingInstitutionName' | 'supplementRequests'
+      > }>(`${applicationPath}/student-view?view=review-profile`).then(({ data: studentView }) => {
         if (signal?.aborted || getApiActorContext()?.userId !== actor.userId ||
             studentView?.applicationId !== applicationId) return;
         setOfficerStudentAppMap((prev) => {

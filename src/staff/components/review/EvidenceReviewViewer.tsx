@@ -60,6 +60,8 @@ import {
 import { StaffUser } from '../../types';
 import { ReviewStage } from '../../schoolReviewTypes';
 import { getEvidenceAiInsight } from '../../../features/ai-review-copilot/demoCopilotFixtures';
+import { CityAiContext } from './CityAiReview';
+import { CityAiFile } from './CityAiPanel';
 import { isBackendMode } from '../../../shared/config/executionMode';
 import {
   triggerEvidenceOcr,
@@ -469,7 +471,9 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
         )
     );
   const isSchoolStage = reviewStage === 'SCHOOL' || isSchoolUser;
-  const canUseOcr = !isSchoolStage && !viewOnly;
+  const backend = isBackendMode();
+  const canUseOcr = !isSchoolStage && !viewOnly && (!backend || currentUser?.primaryRole === 'CITY_OFFICER');
+  const cityAi = React.useContext(CityAiContext);
   const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
   const [localNote, setLocalNote] = useState<string>('');
   const [noteSavedFeedback, setNoteSavedFeedback] = useState<boolean>(false);
@@ -485,9 +489,12 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
   const [considerationReasonInput, setConsiderationReasonInput] = useState<string>('');
   const [considerationReasonError, setConsiderationReasonError] = useState<string | null>(null);
   const [isScanningOcr, setIsScanningOcr] = useState<boolean>(false);
-  const [ocrResult, setOcrResult] = useState<OcrEvidenceExtractionResult | null>(null);
+  const [manualOcr, setOcrResult] = useState<OcrEvidenceExtractionResult | null>(null);
+  const ocrResult = cityAi.data && evidence
+    ? cityAi.lookup?.(evidence.id, scope.criterionId, scope.requirementId, scope.declarationId)
+    : manualOcr;
 
-  // Sync local note and trigger OCR with evidence change
+  // Keep draft notes independent from background AI progress.
   useEffect(() => {
     if (evidence) {
       const rec = evidenceRecord || evidenceRecordsMap[evidence.id];
@@ -499,7 +506,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
       setUnsuitableReasonError(null);
       setConsiderationReasonError(null);
 
-      if (canUseOcr) {
+      if (canUseOcr && !backend) {
         const syncOcr = getCachedEvidenceOcrSync({
           evidenceId: evidence.id,
           fileName: evidence.name,
@@ -524,7 +531,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
         setOcrResult(null);
       }
     }
-  }, [evidence?.id, evidenceRecord, canUseOcr]);
+  }, [evidence?.id, evidenceRecord, canUseOcr, backend]);
 
   const handleRescanOcr = async () => {
     if (!canUseOcr || !evidence || isScanningOcr) return;
@@ -597,8 +604,8 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
           highlightRegionId: 'authority',
         },
       ]
-    : baseRecognizedFields;
-  const rawAiInsight = getEvidenceAiInsight(evidence.id);
+    : backend ? [] : baseRecognizedFields;
+  const rawAiInsight = backend ? undefined : getEvidenceAiInsight(evidence.id);
   const isRealMinhChungFile = Boolean(evidence.url?.includes('/minhchung_test/'));
   const aiInsight =
     rawAiInsight && rawAiInsight.criterionId === scope.criterionId && !isRealMinhChungFile
@@ -965,7 +972,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
                       </h4>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      {ocrResult && (
+                      {!cityAi.data && ocrResult && (
                         <span
                           className={`inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded-full border ${
                             ocrResult.matchWithDeclaration === 'matched' &&
@@ -988,7 +995,7 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
                           </span>
                         </span>
                       )}
-                      <button
+                      {!cityAi.data && !cityAi.loading && <button
                         type="button"
                         onClick={handleRescanOcr}
                         disabled={isScanningOcr}
@@ -996,11 +1003,13 @@ export const EvidenceReviewViewer: React.FC<EvidenceReviewViewerProps> = ({
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[11px] font-semibold bg-white hover:bg-[#F1F5F9] text-[#334E68] border border-[#CBD5E1] transition-colors cursor-pointer disabled:opacity-50"
                       >
                         <RefreshCw size={11} className={isScanningOcr ? 'animate-spin text-[#0D78AE]' : ''} />
-                        <span>{isScanningOcr ? 'Đang quét...' : 'Quét lại tệp'}</span>
-                      </button>
+                        <span>{isScanningOcr ? 'Đang quét...' : ocrResult ? 'Quét lại tệp' : 'Quét tệp'}</span>
+                      </button>}
                     </div>
                   </div>
 
+                  <CityAiFile criterionCode={scope.criterionId.toUpperCase()} evidenceId={evidence.id}
+                    requirementId={scope.requirementId} declarationId={scope.declarationId} />
                   {aiInsight && (
                     <p className="text-[12px] text-[#526B7C] leading-relaxed">
                       {aiInsight.summaryText}

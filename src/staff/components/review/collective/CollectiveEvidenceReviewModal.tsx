@@ -1,4 +1,5 @@
 import React from 'react';
+import { CityAiFile } from '../CityAiPanel';
 import { EvidenceExplanationPanel } from '../../school/EvidenceExplanationPanel';
 import type { ExplanationDetail } from '../../school/useSchoolCityExplanations';
 import {
@@ -173,6 +174,7 @@ export const CollectiveEvidenceReviewModal: React.FC<CollectiveEvidenceReviewMod
                 </h4>
               </div>
 
+              <CityAiFile criterionCode={activeReqId} evidenceId={activeEvidenceModalFile.id} />
               {explanations && <EvidenceExplanationPanel detail={explanations} criterionCode={activeReqId} evidenceId={activeEvidenceModalFile.id} />}
 
               <div className="space-y-2">

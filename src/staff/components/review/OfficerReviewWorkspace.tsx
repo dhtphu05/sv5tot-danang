@@ -80,6 +80,8 @@ import {
   CheckCircle2,
   RotateCcw,
 } from 'lucide-react';
+import { CityAiContext, useCityAiReview } from './CityAiReview';
+import { CityAiPanel } from './CityAiPanel';
 import { isBackendMode } from '../../../shared/config/executionMode';
 import { BackendApiError } from '../../../shared/api/httpClient';
 import { UnitAmendmentEditor } from '../school/UnitAmendmentEditor';
@@ -239,6 +241,15 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     [activeAiDemoScenarioId]
   );
 
+  const accessCheck = useMemo(
+    () => canOfficerReviewApplication(currentUser, applicationRecord),
+    [currentUser, applicationRecord]
+  );
+
+  const cityReviewId = showCityAi && accessCheck.allowed && currentUser.primaryRole === 'CITY_OFFICER'
+    ? applicationRecord?.applicationId : undefined;
+  const revision = effectiveStudentApp?.submittedRevision ?? applicationRecord?.submittedRevision;
+  const cityAi = useCityAiReview('INDIVIDUAL', currentUser.id, cityReviewId, revision);
   const isRealBackend = isBackendMode();
   const [ocrTick, setOcrTick] = useState<number>(0);
   const [isReanalyzing, setIsReanalyzing] = useState<boolean>(false);
@@ -250,7 +261,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
   }, []);
 
   useEffect(() => {
-    if (awaitingCityTransfer || !effectiveStudentApp?.criteria) return;
+    if (isRealBackend || awaitingCityTransfer || !effectiveStudentApp?.criteria) return;
     let cancelled = false;
     const tasks: Promise<any>[] = [];
     for (const crit of effectiveStudentApp.criteria) {
@@ -284,10 +295,11 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [awaitingCityTransfer, workspaceState.applicationId, effectiveStudentApp]);
+  }, [isRealBackend, awaitingCityTransfer, workspaceState.applicationId, effectiveStudentApp]);
 
   const applicationAiVerdict = useMemo(() => {
     return evaluateApplicationPreliminaryVerdict({
+      lookup: cityAi.lookup,
       applicationId: workspaceState.applicationId,
       studentApp: effectiveStudentApp,
       customFindings: isRealBackend ? [] : scenarioConfig.findings,
@@ -299,6 +311,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     effectiveStudentApp,
     scenarioConfig,
     isRealBackend,
+    cityAi.lookup,
     ocrTick,
   ]);
 
@@ -332,11 +345,6 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     window.setTimeout(() => setToastFeedback(null), 3200);
   }, []);
 
-  const accessCheck = useMemo(
-    () => canOfficerReviewApplication(currentUser, applicationRecord),
-    [currentUser, applicationRecord]
-  );
-
   const isCityPublished =
     applicationRecord?.workflowStatus === 'finalized_recognized' ||
     applicationRecord?.workflowStatus === 'finalized_not_recognized' ||
@@ -348,8 +356,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
 
   const explanations = useSchoolCityExplanationDetail(
     'INDIVIDUAL', `${currentUser.id}:${currentUser.primaryRole}`,
-    !isSchoolStage && !awaitingCityTransfer && accessCheck.allowed && currentUser.primaryRole === 'CITY_OFFICER' ? applicationRecord?.applicationId : undefined,
-    effectiveStudentApp?.submittedRevision ?? applicationRecord?.submittedRevision,
+    cityReviewId, revision,
   );
   const legacySupplementsLocked = explanations.loading || Boolean(explanations.error || explanations.capabilities?.legacySupplementsLocked);
   const committeeBlocked = explanationBlocksCommittee(explanations);
@@ -632,6 +639,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
   const unitResolvedRequest = applicationRecord.supplementSummary?.latestRequest?.resolutionLabel === 'Đơn vị đã xử lý';
 
   return (
+    <CityAiContext.Provider value={cityAi}>
     <div className="flex-1 min-w-0 bg-[#F4F7FA] p-4 lg:p-5 xl:p-6 max-w-[1720px] 2xl:max-w-[1840px] w-full mx-auto space-y-3.5">
       {awaitingCityTransfer ? (
         <div role="status" className="rounded-[6px] border border-[#DCE7EE] bg-white px-4 py-3 text-[13px] text-[#334E68]">
@@ -674,6 +682,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         isReadOnly={effectiveIsReadOnly}
       />
 
+      <CityAiPanel review={cityAi} />
       <ReviewExplanationNotice key={applicationRecord.applicationId} detail={explanations} onInspect={(item) => {
         const location = locateIndividualEvidence(effectiveStudentApp, item);
         if (location) setEvidenceViewerState(location);
@@ -985,6 +994,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
                       );
                       if (st === 'not_reviewed') {
                         const insight = evaluateDeclarationQuickInsight({
+                          lookup: cityAi.lookup, declarationId: decl.id,
                           criterionId: crit.id,
                           requirementId: req.id,
                           requirementTitle: req.title,
@@ -1023,6 +1033,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
                         );
                         if (st === 'not_reviewed') {
                           const insight = evaluateDeclarationQuickInsight({
+                            lookup: cityAi.lookup, declarationId: decl.id,
                             criterionId: crit.id,
                             requirementId: req.id,
                             requirementTitle: req.title,
@@ -1054,7 +1065,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
               : undefined
           }
           isReanalyzing={isReanalyzing}
-          onReanalyzeAllEvidence={async () => {
+          onReanalyzeAllEvidence={isRealBackend ? undefined : async () => {
             if (isReanalyzing) return;
             setIsReanalyzing(true);
             showToast('Đang quét và đối chiếu lại toàn bộ minh chứng...');
@@ -1245,6 +1256,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
       {/* MODALS */}
       {evidenceViewerState && (
         <EvidenceReviewViewer
+          key={JSON.stringify([currentUser.id, applicationRecord.applicationId, revision, evidenceViewerState.scope])}
           isOpen
           evidence={evidenceViewerState.evidence}
           evidenceList={evidenceViewerState.evidenceList}
@@ -1409,5 +1421,6 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         </div>
       )}
     </div>
+    </CityAiContext.Provider>
   );
 };

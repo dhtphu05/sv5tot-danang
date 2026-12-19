@@ -11,6 +11,8 @@ import {
   SharedOperationalTable,
 } from '../../staff/components/shared/SharedOperationalTable';
 import { CollectiveOfficerReviewWorkspace } from '../../staff/components/review/CollectiveOfficerReviewWorkspace';
+import { CityAiContext, useCityAiReview } from '../../staff/components/review/CityAiReview';
+import { CityAiPanel } from '../../staff/components/review/CityAiPanel';
 import { useSchoolCityExplanationDetail } from '../../staff/components/school/useSchoolCityExplanations';
 import { RelationalCollectiveCityWorkspace } from '../../staff/components/review/RelationalCollectiveCityWorkspace';
 import { isRelationalCityCollective } from '../../staff/components/review/relationalCollectiveCity';
@@ -27,7 +29,7 @@ import {
   isCollectiveWaitingForSchoolTransfer,
   WAITING_FOR_SCHOOL_TRANSFER_LABEL,
 } from '../../staff/programCityEligibility';
-import { loadWaitingCollectiveApplications, mergeCollectiveCityRows, useWaitingProgramApplications } from './useWaitingProgramApplications';
+import { loadWaitingCollectiveApplications, mergeCollectiveCityRows, useDeferredProgramQueue, useWaitingProgramApplications } from './useWaitingProgramApplications';
 import {
   COLLECTIVE_LIST_STATUS_OPTIONS,
   collectiveListStatus,
@@ -71,7 +73,8 @@ export const StaffCollectiveReviewRoute: React.FC<
   activeSeasonLabel,
 }) => {
   const isCommitteeRole = currentUser.primaryRole === 'CITY_COMMITTEE';
-  const waitingApps = useWaitingProgramApplications(currentUser, loadWaitingCollectiveApplications);
+  const queue = useDeferredProgramQueue(currentUser, collectiveWorkspaceOpen, 'collective');
+  const waitingApps = useWaitingProgramApplications(currentUser, loadWaitingCollectiveApplications, !queue.deferred);
   const collectiveApps = mergeCollectiveCityRows(
     getAllCollectiveApplications().filter(isCollectiveCityEligible), waitingApps
   );
@@ -80,9 +83,12 @@ export const StaffCollectiveReviewRoute: React.FC<
     ? collectiveApps.find((a) => a.assignedOfficerId === currentUser.id) || collectiveApps[0]
     : undefined);
   const currentAppIsWaiting = Boolean(currentApp && isCollectiveWaitingForSchoolTransfer(currentApp));
+  const cityReviewId = collectiveWorkspaceOpen && !currentAppIsWaiting && currentUser.primaryRole === 'CITY_OFFICER'
+    ? currentApp?.id : undefined;
+  const cityAi = useCityAiReview('COLLECTIVE', currentUser.id, cityReviewId, currentApp?.submittedRevision);
   const explanations = useSchoolCityExplanationDetail(
     'COLLECTIVE', `${currentUser.id}:${currentUser.primaryRole}`,
-    collectiveWorkspaceOpen && !currentAppIsWaiting && currentUser.primaryRole === 'CITY_OFFICER' ? currentApp?.id : undefined,
+    cityReviewId,
     currentApp?.submittedRevision,
   );
 
@@ -110,14 +116,18 @@ export const StaffCollectiveReviewRoute: React.FC<
             >
               <ArrowRight size={14} className="rotate-180" />
               <span>
-                Danh sách hồ sơ tập thể ({assignedCollectiveApps.length})
+                Danh sách hồ sơ tập thể{!queue.deferred && ` (${assignedCollectiveApps.length})`}
               </span>
             </button>
             <span className="text-[#B9CCD9]">·</span>
             <span className="text-[12.5px] font-bold text-[#172A3A]">
               Chuyển hồ sơ nhanh:
             </span>
-            <select
+            {queue.deferred ? (
+              <Button type="button" variant="secondary" size="sm" disabled={queue.requested} onClick={queue.requestQueue}>
+                {queue.requested ? 'Đang tải…' : 'Chọn hồ sơ'}
+              </Button>
+            ) : <select
               value={currentApp.id}
               onChange={(e) => onSelectCollectiveId(e.target.value)}
               className="h-8 px-2.5 text-[12px] font-medium bg-[#F8FBFD] border border-[#DCE7EE] rounded-[6px]"
@@ -128,7 +138,7 @@ export const StaffCollectiveReviewRoute: React.FC<
                   {collectiveListStatusLabel(collectiveListStatus(a))}
                 </option>
               ))}
-            </select>
+            </select>}
           </div>
           <Button
             type="button"
@@ -141,6 +151,8 @@ export const StaffCollectiveReviewRoute: React.FC<
           </Button>
         </div>
 
+        <CityAiPanel review={cityAi} />
+        <CityAiContext.Provider value={cityAi}>
         {isRelationalCityCollective(currentApp) ? (
           <RelationalCollectiveCityWorkspace
             key={currentApp.id}
@@ -167,6 +179,7 @@ export const StaffCollectiveReviewRoute: React.FC<
             explanations={explanations}
           />
         )}
+        </CityAiContext.Provider>
       </div>
     );
   }

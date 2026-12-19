@@ -15,7 +15,7 @@
 
 import { CriterionId } from '../../types/application';
 import { isBackendMode } from '../../shared/config/executionMode';
-import { evaluateCriterionHolisticConditions } from '../../shared/api/copilotApi';
+import { evaluateCriterionHolisticConditions, type OcrLookup } from '../../shared/api/copilotApi';
 import {
   AiFinding,
   AiEvidenceInsight,
@@ -326,6 +326,7 @@ export const PRELIMINARY_VERDICT_META: Record<
 };
 
 export interface EvaluateApplicationParams {
+  lookup?: OcrLookup;
   applicationId: string;
   studentApp?: any;
   customFindings?: AiFinding[];
@@ -342,7 +343,8 @@ export function evaluateCriterionPreliminaryAssessment(
   studentApp: any,
   findings: AiFinding[] = [],
   policySeason = '2025–2026',
-  reviewerFeedbacks: Record<string, any> = {}
+  reviewerFeedbacks: Record<string, any> = {},
+  lookup?: OcrLookup
 ): import('./copilotTypes').CriterionPreliminaryAssessment {
   const critFindings = findings.filter((f) => f.criterionId === criterionId);
   const activeDiscrepancies = critFindings.filter(
@@ -415,7 +417,7 @@ export function evaluateCriterionPreliminaryAssessment(
   };
 
   const holisticEval = studentApp?.criteria
-    ? evaluateCriterionHolisticConditions(criterionId, studentApp)
+    ? evaluateCriterionHolisticConditions(criterionId, studentApp, lookup)
     : undefined;
 
   if (!isPolicyValid) {
@@ -801,7 +803,8 @@ export function evaluateApplicationPreliminaryVerdict(
       studentApp,
       customFindings,
       policySeason,
-      reviewerFeedbacks
+      reviewerFeedbacks,
+      params.lookup
     );
     assessment.status =
       assessment.verdict === 'preliminary_meets'

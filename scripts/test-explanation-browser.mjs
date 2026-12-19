@@ -1,4 +1,5 @@
-// Build the frontend, then run with "node --import tsx scripts/test-explanation-browser.mjs".
+// Build with VITE_EXECUTION_MODE=BACKEND VITE_API_BASE_URL='' VITE_DEMO_MODE=false, then
+// run with "node --import tsx scripts/test-explanation-browser.mjs".
 // PLAYWRIGHT_CORE can point to an installed playwright-core/index.mjs. CHROME_PATH overrides Chromium.
 // Every browser request is intercepted. Only local bundles, synthetic fixtures and simulated API responses are served.
 import assert from 'node:assert/strict';
@@ -15,6 +16,26 @@ const dist = process.env.TEST_DIST || 'dist';
 const url = 'http://127.0.0.1:48721';
 const index = readFileSync(join(dist, 'index.html'));
 const api = '/api/v2/school-city-explanations';
+const aiApi = '/api/v2/city-ai/';
+const retryPath = aiApi + 'INDIVIDUAL/CN-1/retry';
+const aiCases = {
+  'CN-1': {
+    track: 'INDIVIDUAL', criterionCode: 'ETHICS', evidenceId: 'file-cn-1',
+    detail: '/portal/individual/applications/CN-1/review-workspace?view=compact',
+  },
+  'TT-1': {
+    track: 'COLLECTIVE', criterionCode: 'TT01', evidenceId: 'file-tt',
+    detail: '/portal/collective/applications/TT-1',
+  },
+  'TT-2': {
+    track: 'COLLECTIVE', criterionCode: 'TT03', evidenceId: 'file-rel',
+    detail: '/collective-applications/TT-2',
+  },
+  'GT-1': {
+    track: 'WHITE_BIRD', criterionCode: 'WB03', evidenceId: 'file-gt',
+    detail: '/portal/white-bird/applications/GT-1',
+  },
+};
 const flags = { enabled: false, failOnce: false };
 const paths = { 'CN-1': 'applications', 'TT-1': 'collective', 'TT-2': 'collective', 'GT-1': 'white-bird' };
 const review = (id) => '/staff/' + paths[id] + '/' + id + '/review';
@@ -39,6 +60,8 @@ const applicant = {
   student: { ...STAFF_APPLICATIONS_DATASET[1].student, studentCode: 'QA1001', fullName: 'Cá nhân mẫu' },
 };
 const { studentApp, workspaceState } = buildFallbackBundleForStaffRecord(applicant);
+studentApp.submittedRevision = applicant.submittedRevision;
+studentApp.reviewStage = applicant.currentReviewStage;
 const req = studentApp.criteria[0].requirements[0];
 req.declarations = [1, 2].map((i) => ({
   ...req.declarations[0],
@@ -111,6 +134,30 @@ const items = [];
 const writes = [];
 const errors = [];
 const calls = [];
+
+function aiSnapshot(applicationId) {
+  if (!flags.aiStatus || !aiCases[applicationId]) return { enabled: false };
+  const { track, criterionCode, evidenceId } = aiCases[applicationId];
+  const status = flags.aiStatus;
+  const fileName = applicationId === 'CN-1' ? 'Trung_ten.png' : evidenceId + '.png';
+  const result = status === 'READY' ? {
+    summary: 'Đã đối chiếu ' + evidenceId,
+    preliminaryStatus: 'preliminary_meets',
+    ocr: {
+      evidenceId, fileName, isReadable: true, documentType: 'Chứng nhận', extractedValue: 'Kê khai thử 1',
+      issuingAuthority: 'Trường mẫu', issueDate: '01/01/2026', hasRedStampOrSignature: 'verified',
+      matchWithDeclaration: 'matched', extractedAt: now(), aiSource: 'openai', modelUsed: 'mock',
+    },
+  } : undefined;
+  return {
+    enabled: true, track, applicationId, submittedRevision: 3, total: 1,
+    ready: Number(status === 'READY'), pending: Number(status === 'PENDING'), failed: Number(status === 'FAILED'),
+    items: [{
+      criterionCode, evidenceId, fileName, status, result,
+      ...(applicationId === 'CN-1' && { requirementId: req.id, declarationId: 'decl-1' }),
+    }],
+  };
+}
 
 // The fake server exposes the same split between queue summaries and private dossier details as the API.
 function command(path, input) {
@@ -189,9 +236,24 @@ async function mockRoute(route, school) {
   if (path.endsWith('/individual/applications')) data = [applicant];
   if (path.endsWith('/collective/applications') && !uri.search) data = [team];
   if (path.endsWith('/white-bird/applications') && !uri.search) data = [award];
+  if (path.endsWith('/portal/collective/applications/TT-1')) data = team;
+  if (path.endsWith('/portal/collective/applications/TT-2'))
+    return route.fulfill({ status: 404, json: { success: false, error: { code: 'NOT_FOUND' } } });
+  if (path.endsWith('/portal/white-bird/applications/GT-1')) data = award;
+  if (path.startsWith(aiApi)) {
+    if (flags.slowResponse) await flags.slowResponse.promise;
+    if (path === retryPath && request.method() === 'POST') flags.aiStatus = 'PENDING';
+    data = aiSnapshot(path.slice(aiApi.length).split('/')[1]);
+  }
   if (path.endsWith('/review-workspace'))
     data = { record: applicant, workspace: workspaceState, studentApplication: studentApp };
   if (path.endsWith('/student-view')) data = studentApp;
+  if (path.endsWith('/student-view') && uri.searchParams.get('view') === 'review-profile') {
+    const { applicationId, submittedRevision, reviewStage, updatedAt, student,
+      applicantProfileSnapshot, trainingInstitutionName, supplementRequests } = studentApp;
+    data = { applicationId, submittedRevision, reviewStage, updatedAt, student,
+      applicantProfileSnapshot, trainingInstitutionName, supplementRequests };
+  }
   if (path.endsWith('/collective-applications/city-review')) data = [relational];
   if (path.endsWith('/collective-applications/TT-2')) data = relational;
   if (path.endsWith('/collective-judgments')) data = { judgments: [] };
@@ -256,16 +318,17 @@ const text = (page, value) => page.getByText(value, { exact: true }).first();
 async function ask(page, applicationId, evidenceId, criterionCode, declarationId) {
   const question = 'Đơn vị làm rõ ' + evidenceId + ' theo quy chế?';
   const previous = items.length;
+  const evaluated = aiCases[applicationId].evidenceId;
+  const result = page.getByText('Đã đối chiếu ' + evaluated).filter({ visible: true });
+  if (evidenceId === evaluated) await result.waitFor();
+  else assert.equal(await result.count(), 0, 'AI assessment followed a similarly named file');
   await questionField(page).fill(question);
   await button(page, 'Gửi yêu cầu').click();
   await page.locator('section[aria-label="Trao đổi về minh chứng"]').getByText(question, { exact: true }).waitFor();
   assert.equal(items.length, previous + 1);
   const item = items.at(-1);
   assert.equal(item.applicationId, applicationId);
-  assert.equal(
-    item.track,
-    { 'CN-1': 'INDIVIDUAL', 'TT-1': 'COLLECTIVE', 'TT-2': 'COLLECTIVE', 'GT-1': 'WHITE_BIRD' }[applicationId],
-  );
+  assert.equal(item.track, aiCases[applicationId].track);
   assert.equal(item.criterionCode, criterionCode);
   assert.equal(item.evidenceId, evidenceId);
   if (declarationId) {
@@ -278,12 +341,66 @@ async function ask(page, applicationId, evidenceId, criterionCode, declarationId
   console.log('PASS correct request', applicationId, criterionCode, evidenceId);
 }
 
+function assertNoLists(requests) {
+  const listPath = /\/(?:portal\/(?:individual|collective|white-bird)\/applications|collective-applications\/city-review)(?:\?|$)/;
+  assert.deepEqual(requests.filter(([, path]) => listPath.test(path)), [], 'Direct review fetched a dossier list');
+}
+
+async function checkBackgroundReviews() {
+  const page = await staff('CITY_OFFICER');
+  await page.clock.install();
+  const panel = page.getByRole('region', { name: 'Đánh giá AI sơ bộ' });
+  // Keep the first AI request in flight until the officer can already access the dossier.
+  flags.slowResponse = Promise.withResolvers();
+  for (const [id, { track, evidenceId, detail }] of Object.entries(aiCases)) {
+    const start = calls.length;
+    flags.aiStatus = id === 'CN-1' ? 'FAILED' : 'READY';
+    await page.goto(url + review(id));
+    if (id === 'CN-1') {
+      await panel.getByText(/Đang tải kết quả/).waitFor();
+      await studentFile(page, 0).waitFor();
+      flags.slowResponse.resolve();
+      flags.slowResponse = undefined;
+      await panel.getByText(/1 tệp lỗi/).waitFor();
+      assert.equal(writes.length, 0, 'AI errors must not trigger writes on page load');
+      await button(panel, 'Thử lại tệp lỗi').click();
+      await panel.getByText(/1 đang xử lý/).waitFor();
+      flags.aiStatus = 'READY';
+      await page.clock.fastForward(16_000);
+    }
+    await panel.getByText(/Đã phân tích 1\/1 minh chứng/).waitFor();
+    await panel.getByText('Xem kết quả từng minh chứng').click();
+    await panel.getByText('Đã đối chiếu ' + evidenceId).waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('5tot_ocr_extractions_v2')), null);
+    await page.clock.fastForward(16_000);
+    const requests = calls.slice(start);
+    assertNoLists(requests);
+    assert.equal(requests.filter(([, path]) => path === '/api/v2' + detail).length, 1, detail);
+    if (id === 'CN-1') {
+      assert.deepEqual(requests.filter(([, path]) => path.includes('/student-view')), [
+        ['city', '/api/v2/portal/individual/applications/CN-1/student-view?view=review-profile'],
+      ]);
+    }
+    const snapshot = aiApi + track + '/' + id;
+    assert.deepEqual(
+      requests.filter(([, path]) => path.startsWith(aiApi)).map(([, path]) => path),
+      id === 'CN-1' ? [snapshot, retryPath, snapshot] : [snapshot],
+    );
+    console.log('PASS direct review, precomputed AI and no list downloads', id);
+  }
+  await page.context().close();
+  flags.aiStatus = undefined;
+}
+
 async function createCityRequests(page) {
+  const start = calls.length;
   await page.goto(url + review('CN-1'));
   await studentFile(page, 0).click();
   await button(page, 'Bổ sung').last().waitFor();
+  assert.equal(await page.getByRole('region', { name: 'Đánh giá AI sơ bộ' }).count(), 0);
   assert.equal(await questionField(page).count(), 0);
   flags.enabled = true;
+  flags.aiStatus = 'READY';
   await page.reload();
   await studentFile(page, 0).click();
   await questionField(page).fill('  ');
@@ -309,6 +426,7 @@ async function createCityRequests(page) {
   await page.goto(url + review('TT-2'));
   await button(page, 'file-rel.png').click();
   await ask(page, 'TT-2', 'file-rel', 'TT03');
+  assertNoLists(calls.slice(start));
 }
 
 async function replyAsSchool(page) {
@@ -386,6 +504,7 @@ async function resolveAsCity(page) {
   await page.goto(url + '/staff/explanations');
   await text(page, '6 yêu cầu · 4 hồ sơ').waitFor();
   for (const item of items) {
+    const start = calls.length;
     const source = page.locator('a[href*="' + item.id + '"]');
     const [tab] = await Promise.all([page.context().waitForEvent('page'), source.click()]);
     await tab.waitForURL(url + review(item.applicationId) + '?explanationId=' + item.id);
@@ -399,6 +518,7 @@ async function resolveAsCity(page) {
       .waitFor();
     assert.equal(item.status, 'RESOLVED');
     await tab.close();
+    assertNoLists(calls.slice(start));
     console.log('PASS new tab targets matching evidence, answer and resolution', item.evidenceId);
   }
 }
@@ -472,6 +592,7 @@ async function checkStaleAndScope(city) {
 }
 
 try {
+  await checkBackgroundReviews();
   const city = await staff('CITY_OFFICER');
   await createCityRequests(city);
   const school = await staff('SCHOOL_OFFICER');
@@ -480,11 +601,9 @@ try {
   await simultaneousAndExpired(school, city);
   await checkStaleAndScope(city);
   assert.deepEqual(errors, []);
-  // Opening an individual review can start its existing OCR workflow. No grade or dossier writes are expected.
-  assert.deepEqual(
-    writes.filter(([path]) => !path.startsWith(api) && !path.endsWith('/ocr-evidence')),
-    [],
-  );
+  assert.deepEqual(calls.filter(([, path]) => /\/ocr-(evidence|cache)\b/.test(path)), []);
+  assert.deepEqual(calls.filter(([role, path]) => role === 'school' && path.startsWith(aiApi)), []);
+  assert.deepEqual(writes.filter(([path]) => !path.startsWith(api)).map(([path]) => path), [retryPath]);
 } catch (error) {
   for (const ctx of browser.contexts())
     for (const p of ctx.pages()) console.log(p.url(), (await p.locator('body').innerText()).slice(-1700));

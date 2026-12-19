@@ -1232,3 +1232,22 @@ model SchoolCityExplanation {
   @@index([track, applicationId, status])
   @@index([schoolReviewUnitId, seasonId, track, requestedAt(sort: Desc)], map: "SchoolCityExplanation_queue_idx")
 }
+
+model CityAiJob {
+  key           String                @id
+  seasonId      String
+  unitId        String
+  track         SchoolForwardingTrack
+  applicationId String
+  evidenceId    String
+  status        String                @default("QUEUED")
+  attempts      Int                   @default(0)
+  availableAt   DateTime              @default(now()) @db.Timestamptz(3)
+  leaseId       String?               @db.Uuid
+  leaseUntil    DateTime?             @db.Timestamptz(3)
+  result        Json?
+  updatedAt     DateTime              @default(now()) @updatedAt @db.Timestamptz(3)
+
+  @@index([seasonId, status, availableAt])
+  @@index([status, leaseUntil])
+}

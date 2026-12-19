@@ -13,6 +13,7 @@ import { ProgramForwardingDocumentButton } from './ProgramForwardingDocumentButt
 import { EXPLANATION_COMMITTEE_BLOCK, explanationBlocksCommittee, type ExplanationDetail } from '../school/useSchoolCityExplanations';
 import { ReviewExplanationNotice } from './ReviewExplanationNotice';
 import { locateProgramEvidence } from './reviewEvidenceLocation';
+import { CityAiFile } from './CityAiPanel';
 import { EvidenceExplanationPanel } from '../school/EvidenceExplanationPanel';
 import {
   completeRelationalCityReview, loadRelationalCityDetail, projectRelationalCityCollective, publishRelationalCommitteeDecision,
@@ -49,7 +50,7 @@ export function RelationalCollectiveCityWorkspace({ application, currentUser, on
     setLoading(true);
     setError('');
     setDetail(null);
-    void loadRelationalCityDetail(id).then(
+    void loadRelationalCityDetail(id, refresh === 0 ? application : undefined).then(
       (loaded) => { if (!disposed) { setDetail(loaded); setNote(loaded.application.officerSummaryNote || ''); } },
       (cause: unknown) => { if (!disposed) setError(getProgramError(cause)); },
     ).finally(() => { if (!disposed) setLoading(false); });
@@ -195,6 +196,7 @@ function RelationalEvidencePreview({ code, file, explanations, onClose }: Relati
       .catch((cause: unknown) => setError(getProgramError(cause)))}
     reviewPanel={<>
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+      <CityAiFile criterionCode={code} evidenceId={file.id} />
       <EvidenceExplanationPanel detail={explanations} criterionCode={code} evidenceId={file.id} />
     </>}
   />;

@@ -19,6 +19,7 @@ export type LocatedExplanationEvidence = Required<ExplanationEvidenceInput> & {
   declarationTitle: string | null;
   objectKey?: string;
   bucketName?: string;
+  storageVersion?: string;
 };
 
 function mismatch(): never {
@@ -52,18 +53,20 @@ function individualDeclaration(app: Snapshot, input: ExplanationEvidenceInput): 
   return rows(requirement?.declarations).find((item) => item.id === input.declarationId) ?? mismatch();
 }
 
-function programSection(app: Snapshot, input: ExplanationEvidenceInput): Snapshot {
+export function programSection(app: Snapshot, input: Pick<ExplanationEvidenceInput, 'criterionCode'>): Snapshot {
   const key = input.criterionCode.toLowerCase();
   const nested = objectValue(objectValue(app.requirements)[key]);
   return key.startsWith('tt') ? { ...nested, ...objectValue(app[key]) } : nested;
 }
 
-// Read the exact storage alias without fetching file contents or looking up a file by name.
-async function portalStorage(tx: RevisionTx, target: SchoolCityTarget, evidenceId: string) {
-  const [record] = await tx.$queryRaw`
-    SELECT p.payload->>'id' AS id, p.payload->>'ownerTrack' AS "ownerTrack",
+// Read exact storage aliases without returning file contents or looking up files by name.
+async function portalStorageRows(tx: RevisionTx, target: SchoolCityTarget, ids: string[]) {
+  return await tx.$queryRaw`
+    SELECT requested.id AS "requestedId", p.payload->>'id' AS id, p.payload->>'ownerTrack' AS "ownerTrack",
       p.payload->>'applicationId' AS "applicationId", p.payload->>'remoteEvidenceId' AS "remoteEvidenceId",
       p.payload->>'r2ObjectKey' AS "objectKey", p.payload->>'r2Bucket' AS bucket,
+      CASE WHEN f.id IS NULL AND p.payload->>'r2ObjectKey' IS NOT NULL
+        THEN EXTRACT(EPOCH FROM p.updated_at)::text END AS "directVersion",
       f."currentVersionNo" AS version, f."sha256Checksum" AS checksum,
       f."bucketName" AS "storageBucket", f."objectKey" AS "storageKey",
       encode(sha256(convert_to(p.payload->>'base64Content', 'UTF8')), 'hex') AS "inlineVersion",
@@ -74,12 +77,35 @@ async function portalStorage(tx: RevisionTx, target: SchoolCityTarget, evidenceI
         AND (p.payload->>'r2Bucket' IS NULL OR p.payload->>'r2Bucket' = f."bucketName")) AS "storageMatches",
       (f."ownerUserId" = a."applicantUserId" AND f.track = 'INDIVIDUAL'
         AND f."bucketName" = p.payload->>'r2Bucket' AND f."objectKey" = p.payload->>'r2ObjectKey') AS "validLegacy"
-    FROM (VALUES (${evidenceId}::text)) AS requested(id)
+    FROM unnest(${ids}::text[]) AS requested(id)
     LEFT JOIN portal_persistent_records p ON p.collection = 'evidence_record' AND p.record_key = requested.id
     LEFT JOIN "EvidenceObject" f ON f.id = COALESCE(p.payload->>'remoteEvidenceId', requested.id)
     LEFT JOIN "IndividualApplication" a ON a.id = ${target.source.id}
     WHERE p.record_key IS NOT NULL OR f.id IS NOT NULL
-  ` as Snapshot[];
+  ` as (Snapshot & { requestedId: string })[];
+}
+
+function portalVersion(record: Snapshot) {
+  return createHash('sha256').update(JSON.stringify([
+    record.storageId, record.storageKey, record.storageBucket, record.version, record.checksum, record.inlineVersion,
+    record.id, record.objectKey, record.bucket, record.directVersion, record.remoteEvidenceId, record.ownerTrack, record.applicationId,
+    record.track, record.individualAppId, record.collectiveAppId, record.ready, record.validLegacy, record.storageMatches,
+  ])).digest('hex');
+}
+
+export async function portalStorageVersions(tx: RevisionTx, target: SchoolCityTarget, ids: string[]) {
+  const records = ids.length ? await portalStorageRows(tx, target, [...new Set(ids)]) : [];
+  return new Map(records.map(record => [record.requestedId, portalVersion(record)]));
+}
+
+export function relationalStorageVersion(file: Snapshot) {
+  return createHash('sha256').update(JSON.stringify([
+    file.currentVersionNo, file.sha256Checksum, file.objectKey, file.bucketName,
+  ])).digest('hex');
+}
+
+async function portalStorage(tx: RevisionTx, target: SchoolCityTarget, evidenceId: string) {
+  const [record] = await portalStorageRows(tx, target, [evidenceId]);
   if (!record) return null; // Some older submitted records contain only the portal snapshot.
   const belongs = (id: unknown) => id === target.source.code || id === target.source.id;
   if (record.recordKey && (record.id !== evidenceId || record.ownerTrack !== target.track)) mismatch();
@@ -99,7 +125,8 @@ async function portalStorage(tx: RevisionTx, target: SchoolCityTarget, evidenceI
   if (!record.storageId && objectKey &&
       !objectKey.startsWith(`evidence/${target.track.toLowerCase()}/${record.applicationId}/${evidenceId}-`) &&
       objectKey !== `revision-evidence/${evidenceId}`) mismatch();
-  return { objectKey, bucketName, version: [record.storageId, objectKey, bucketName, record.version, record.checksum, record.inlineVersion] };
+  return { objectKey, bucketName, storageVersion: portalVersion(record),
+    version: [record.storageId, objectKey, bucketName, record.version, record.checksum, record.inlineVersion] };
 }
 
 async function snapshotFile(
@@ -111,7 +138,7 @@ async function snapshotFile(
   const evidenceName = label(file.name, file.fileName, file.title) ?? mismatch();
   const storage = await portalStorage(tx, target, input.evidenceId);
   return {
-    evidenceName, objectKey: storage?.objectKey, bucketName: storage?.bucketName,
+    evidenceName, objectKey: storage?.objectKey, bucketName: storage?.bucketName, storageVersion: storage?.storageVersion,
     declarationTitle: label(declaration.value, declaration.title),
     version: [evidenceName, file.size, file.uploadedAt, storage?.version],
   };
@@ -165,6 +192,7 @@ async function relationalFile(tx: RevisionTx, target: SchoolCityTarget, input: E
     declarationTitle: label(link.individualDeclarationItem?.title),
     objectKey: link.evidenceObject.objectKey as string,
     bucketName: link.evidenceObject.bucketName as string,
+    storageVersion: relationalStorageVersion(link.evidenceObject),
     version: [link.id, link.evidenceObject.currentVersionNo, link.evidenceObject.sha256Checksum,
       link.evidenceObject.objectKey, link.evidenceObject.bucketName],
   };

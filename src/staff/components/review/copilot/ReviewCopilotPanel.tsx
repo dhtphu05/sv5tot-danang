@@ -13,6 +13,8 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { isBackendMode } from '../../../../shared/config/executionMode';
+import { CityAiFile } from '../CityAiPanel';
 import {
   Sparkles,
   RefreshCw,
@@ -75,7 +77,7 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
 }) => {
   const criterionToken = CRITERIA[selectedScope.criterionId];
   
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(!isBackendMode());
   const [error, setError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<CopilotScopeAnalysisResponse | null>(null);
   
@@ -86,7 +88,7 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
   const [isCopilotExpanded, setIsCopilotExpanded] = useState<boolean>(true);
   const [copiedNote, setCopiedNote] = useState<boolean>(false);
 
-  // Load analysis whenever scope or declaration changes
+  // Server analysis requires a deliberate action from the officer.
   const loadAnalysis = async (force = false) => {
     setLoading(true);
     setError(null);
@@ -131,7 +133,7 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
   };
 
   useEffect(() => {
-    loadAnalysis();
+    if (!isBackendMode()) void loadAnalysis();
   }, [
     selectedScope.criterionId,
     selectedScope.requirementId,
@@ -241,6 +243,17 @@ export const ReviewCopilotPanel: React.FC<ReviewCopilotPanelProps> = ({
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
         </button>
       </div>
+
+      {!loading && !analysis && !error && (
+        <div className="space-y-2">
+          {evidenceList.map(file => <CityAiFile key={file.id} criterionCode={selectedScope.criterionId.toUpperCase()}
+            evidenceId={file.id} requirementId={selectedScope.requirementId} declarationId={selectedScope.declarationId} />)}
+          <button type="button" onClick={() => void loadAnalysis()}
+            className="rounded-lg border border-[#DCE7EE] bg-white px-3 py-2 text-[13px] font-semibold text-[#0D658F]">
+            Phân tích thêm mục đang chọn
+          </button>
+        </div>
+      )}
 
       {/* Loading Skeleton */}
       {loading && (

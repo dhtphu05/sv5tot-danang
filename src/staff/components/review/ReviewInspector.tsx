@@ -412,6 +412,7 @@ export const ReviewInspector: React.FC<ReviewInspectorProps> = ({
       {/* =================================================================== */}
       {!isSchoolStage && inspectorMode === 'copilot' ? (
         <ReviewCopilotPanel
+          key={JSON.stringify([currentUser.id, applicationRecord.applicationId, applicationRecord.submittedRevision, selectedScope])}
           currentUser={currentUser}
           applicationRecord={applicationRecord}
           selectedScope={selectedScope}

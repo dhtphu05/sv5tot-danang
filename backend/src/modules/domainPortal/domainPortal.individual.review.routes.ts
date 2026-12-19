@@ -351,14 +351,25 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       res.status(404).json({ success: false, error: `Không tìm thấy hồ sơ ${id}` });
       return;
     }
+    const compact = role === 'CITY_OFFICER' && req.query.view === 'compact';
+    // Older dossiers can have achievements only on the embedded staff snapshot.
+    const legacyAchievements = record?.studentApplication?.otherAchievements;
+    const restoreAchievements = compact && studentApplication && !studentApplication.submittedRevision &&
+      !isProtectedIndividualSnapshot(studentApplication) && !studentApplication.otherAchievements?.length &&
+      Array.isArray(legacyAchievements) && legacyAchievements.length > 0;
     res.status(200).json({
       success: true,
       data: {
         applicationId: id,
         workspace: record?.workspaceState || null,
-        workspaceState: record?.workspaceState || null,
-        studentApplication: studentApplication || null,
-        record: record ? { ...record, ...cityOfficerReadOnlyFields(role, record) } : null,
+        workspaceState: compact ? undefined : record?.workspaceState || null,
+        studentApplication: restoreAchievements
+          ? { ...studentApplication, otherAchievements: legacyAchievements }
+          : studentApplication || null,
+        record: record ? {
+          ...record, ...cityOfficerReadOnlyFields(role, record),
+          ...(compact && { workspaceState: undefined, studentApplication: undefined }),
+        } : null,
       },
     });
   }));

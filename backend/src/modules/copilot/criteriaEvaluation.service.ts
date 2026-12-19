@@ -165,7 +165,7 @@ function parseMetricFromTextFallback(text: string): number | undefined {
   return undefined;
 }
 
-function evaluateMandatoryThresholdBreach(
+export function evaluateMandatoryThresholdBreach(
   criterionId: string,
   requirementTitle: string,
   declaredTitle: string,

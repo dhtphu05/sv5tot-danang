@@ -44,6 +44,7 @@ import {
 import { ContextualSupplementEditor } from './ContextualSupplementEditor';
 import { SupplementRequestFormPayload } from './SupplementRequestFormModal';
 import { SupplementAllowedAction } from '../../../components/supplement/supplementTypes';
+import { CityAiContext } from './CityAiReview';
 import {
   evaluateDeclarationQuickInsight,
   subscribeCopilotOcrUpdates,
@@ -87,6 +88,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
   isAlternativeOption = false,
   groupType,
 }) => {
+  const { lookup } = React.useContext(CityAiContext);
   const decl = declaration || requirement.declarations[0];
   const declarationCount = requirement.declarations.length;
   const isMultiDeclaration = declarationCount > 1 && !declaration;
@@ -117,6 +119,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
       else unreviewedCount++;
 
       const insight = evaluateDeclarationQuickInsight({
+        lookup, declarationId: d.id,
         criterionId,
         requirementId: requirement.id,
         requirementTitle: requirement.title,
@@ -315,6 +318,7 @@ export const InlineRowReviewControls: React.FC<InlineRowReviewControlsProps> = (
   }, []);
 
   const quickInsight = evaluateDeclarationQuickInsight({
+    lookup, declarationId: declId,
     criterionId,
     requirementId: requirement.id,
     requirementTitle: requirement.title,

@@ -265,6 +265,15 @@ export function registerIndividualStudentPortalRoutes(
       // Ignore if offline
     }
 
+    if (isCityOfficer && req.query.view === 'review-profile') {
+      const { applicationId, submittedRevision, updatedAt, reviewStage, student,
+        applicantProfileSnapshot, trainingInstitutionName, supplementRequests } = app;
+      res.json({ success: true, data: {
+        applicationId, submittedRevision, updatedAt, reviewStage, student,
+        applicantProfileSnapshot, trainingInstitutionName, supplementRequests,
+      } });
+      return;
+    }
     res.status(200).json({ success: true, data: supplementDisplay ? { ...app, ...supplementDisplay } : app });
   }));
 

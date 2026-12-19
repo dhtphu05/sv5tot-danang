@@ -28,6 +28,7 @@ type SchoolCitySource = {
   isCityReview: boolean;
   label: string | null;
   studentCode?: string | null;
+  hasPortal?: boolean;
   portal?: JsonObject;
 };
 
@@ -73,13 +74,15 @@ async function individualSources(tx: RevisionTx, keys: string[], lock: boolean, 
     ORDER BY a.id ${lock ? Prisma.sql`FOR UPDATE OF a` : Prisma.empty}
   `;
   if (!rows.length) return [];
-  // Only a write needs the full submitted content for verifying the original file.
+  // Only evidence lookups need the submitted content. Never fetch a second copy in the staff workspace.
   const records: Array<PortalRow & { collection: string }> = hasPortal ? await tx.$queryRaw`
-    SELECT record_key AS key, collection, ${includePayload ? Prisma.sql`payload` : Prisma.sql`jsonb_build_object(
+    SELECT record_key AS key, collection, CASE WHEN ${includePayload} AND collection = 'student_application' THEN payload
+       ELSE jsonb_build_object(
        'submittedRevision', payload->'submittedRevision', 'workflowStatus', payload->'workflowStatus',
        'schoolReviewUnitId', payload->'schoolReviewUnitId',
        'currentReviewStage', payload->'currentReviewStage', 'reviewStage', payload->'reviewStage',
-       'submittedToCommitteeAt',payload#>'{committeeSummary,submittedToCommitteeAt}')`} AS payload
+       'submittedToCommitteeAt',COALESCE(NULLIF(payload->>'submittedToCommitteeAt',''),
+         payload#>>'{committeeSummary,submittedToCommitteeAt}')) END AS payload
     FROM portal_persistent_records
     WHERE collection IN ('student_application', 'staff_record') AND record_key IN (${Prisma.join(rows.map(r => r.code))})
     ORDER BY record_key, collection ${lock ? Prisma.sql`FOR UPDATE` : Prisma.empty}
@@ -99,7 +102,7 @@ async function individualSources(tx: RevisionTx, keys: string[], lock: boolean, 
         review.submittedToCommitteeAt || objectValue(review.committeeSummary).submittedToCommitteeAt
       ));
     return [{
-      ...row, kind: 'individual', unitId, submittedRevision, portal,
+      ...row, kind: 'individual', unitId, submittedRevision, portal, hasPortal,
       isCityReview: row.stage === 'CITY_REVIEW' && normalizedCity.has(row.status) && !row.completed && !complete &&
         !['COMMITTEE', 'COMPLETED'].includes(String(portal?.reviewStage)),
     }];

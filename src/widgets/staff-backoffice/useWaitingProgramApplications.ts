@@ -5,6 +5,10 @@ import type { WhiteBirdApplication } from '../../components/white-bird/whiteBird
 import type { CollectiveApplication } from '../../staff/collectiveTypes';
 import { isRelationalCityCollective, loadRelationalCityCollectives } from '../../staff/components/review/relationalCollectiveCity';
 import { isCollectiveWaitingForSchoolTransfer, isWhiteBirdWaitingForSchoolTransfer } from '../../staff/programCityEligibility';
+import { hydrateCollectiveStore } from '../../staff/collectiveStore';
+import { hydrateWhiteBirdStore } from '../../components/white-bird/whiteBirdStore';
+import { parseStaffUrlPath } from '../../staff/permissions';
+import { loadCollectiveReviewQueue } from '../../features/staff-workflow/loadCityProgramReview';
 import type { StaffUser } from '../../staff/types';
 
 type PortalCollectiveApplication = CollectiveApplication & {
@@ -26,6 +30,35 @@ export function useWaitingProgramApplications<T>(user: StaffUser, load: () => Pr
   }, [officerId, load]);
 
   return loaded && loaded.officerId === officerId ? loaded.applications : [];
+}
+
+// A deep link already has a freshly authorized record. Fetch the queue only on return or quick switch.
+export function useDeferredProgramQueue(user: StaffUser, workspaceOpen: boolean, track: 'collective' | 'white-bird') {
+  const [deferred, setDeferred] = useState(() => {
+    if (!workspaceOpen || user.primaryRole !== 'CITY_OFFICER' || !isBackendMode() || typeof window === 'undefined') return false;
+    const target = parseStaffUrlPath(window.location.pathname);
+    const route = track === 'collective' ? 'collective_review' : 'white_bird_review';
+    return target.routeId === route && Boolean(target.applicationId);
+  });
+  const [requested, setRequested] = useState(false);
+
+  useEffect(() => {
+    if (!deferred || (workspaceOpen && !requested)) return;
+    let active = true;
+    const load = async () => {
+      if (track === 'white-bird') {
+        await hydrateWhiteBirdStore();
+      } else {
+        const records = await loadCollectiveReviewQueue(true);
+        if (active && records) hydrateCollectiveStore(records);
+      }
+      if (active) setDeferred(false);
+    };
+    void load();
+    return () => { active = false; };
+  }, [deferred, requested, workspaceOpen, track, user.id]);
+
+  return { deferred, requested, requestQueue: () => setRequested(true) };
 }
 
 export async function loadWaitingWhiteBirdApplications(): Promise<WhiteBirdApplication[]> {
