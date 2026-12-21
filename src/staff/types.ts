@@ -230,6 +230,8 @@ export interface StaffApplicationRecord {
     }
   >;
   submittedRevision?: number;
+  cityReviewCycle?: number;
+  submittedToCommitteeAt?: string | null;
   unitAmendmentNeedsRecheck?: string[];
   lastUnitAmendment?: unknown;
   student: {
@@ -267,6 +269,7 @@ export interface StaffApplicationRecord {
   finalResultSummary: {
     isPublished: boolean;
     outcome: 'recognized' | 'not_recognized' | null;
+    decidedAt?: string;
     decisionNumber?: string;
     publishedAt?: string;
   } | null;

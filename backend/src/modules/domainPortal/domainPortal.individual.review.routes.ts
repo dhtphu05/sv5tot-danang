@@ -42,6 +42,7 @@ import {
   ensureAllSubmittedApplicationsHaveStaffRecords,
   isIndividualPortalDossierAtCity,
 } from './domainPortal.individual.sync';
+import { checkCityReviewCycle, hasCityDecision, isPendingCommittee, recallIndividualCityReview } from './individualCityRecall';
 import { projectIndividualCityQueueRow } from './domainPortal.individual.cityQueue';
 
 const LEGACY_UDN_UNIT_IDS = new Set([
@@ -374,6 +375,15 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
     });
   }));
 
+  router.post(
+    '/individual/applications/:id/recall',
+    requireAllowedRoles('CITY_OFFICER'),
+    portalProgramHandler(async (req, res) => {
+      const data = await recallIndividualCityReview(req.params.id, resolveSessionActor(req), req.body);
+      res.status(200).json({ success: true, data });
+    })
+  );
+
   router.put(
     '/individual/applications/:id/review-workspace',
     requireAllowedRoles('SCHOOL_OFFICER', 'CITY_OFFICER', 'CITY_MANAGER', 'ADMIN'),
@@ -415,6 +425,13 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       const current = write?.staff ?? portalState.individualStaffRecords[idx];
       if (!assertSchoolOfficerUnitAndMutable(req, res, current)) {
         return;
+      }
+      if (actor.role !== 'SCHOOL_OFFICER' && isIndividualPortalDossierAtCity(current)) {
+        checkCityReviewCycle(current, req.body?.expectedCityReviewCycle);
+        const application = write?.application ?? portalState.studentApplications[id];
+        if (hasCityDecision(current, application) || isPendingCommittee(current, application)) {
+          throw ApiError.conflict('Hồ sơ đã chốt thẩm định. Vui lòng tải lại trước khi xét tiếp.', 'CITY_REVIEW_CLOSED');
+        }
       }
       const schoolRequests = (write?.relational.supplementRequests ?? [])
         .filter((request: { stage: string }) => request.stage === 'SCHOOL') as Array<{ status: string }>;
@@ -592,7 +609,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
             noteSummary:
               conc?.conclusion === 'fail'
                 ? `Không đạt${conc.reason ? `: ${conc.reason}` : ''}`
-                : conc?.reason || cr.noteSummary || 'Đạt yêu cầu tiêu chí',
+                : conc?.reason || (isAtCity && conc?.conclusion === 'pass' ? undefined : cr.noteSummary) || 'Đạt yêu cầu tiêu chí',
           };
         }
         return {
@@ -642,20 +659,14 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         otherAchievementsEvidenceCount;
 
       const canReviewAtCity = isAtCity && actor.role !== 'SCHOOL_OFFICER';
-      const explicitCityCompletion = canReviewAtCity &&
-        ['review_completed', 'needs_committee_review', 'ready_for_finalization', 'finalized_recognized', 'finalized_not_recognized']
-          .includes(workflowStatus);
-      let isCityReviewCompleted = canReviewAtCity &&
-        ((workflowStatus || current.workflowStatus) === 'review_completed' || completedCount === 5);
-      // A fifth criterion can be graded while answers are pending. Explicit completion
-      // remains guarded inside the same transaction as the official decision.
-      if (!explicitCityCompletion && isCityReviewCompleted && write?.cityExplanationReview) {
-        try {
-          await assertSchoolCityExplanationsComplete(undefined, 'INDIVIDUAL', id);
-        } catch (error) {
-          if (!(error instanceof ApiError) || error.code !== 'SCHOOL_CITY_EXPLANATION_PENDING_REVIEW') throw error;
-          isCityReviewCompleted = false;
-        }
+      // Five retained conclusions are not a new handoff. Only the completion button can submit.
+      const isCityReviewCompleted = canReviewAtCity && workflowStatus === 'review_completed';
+      if (canReviewAtCity && workflowStatus && !SCHOOL_WORKSPACE_STATUSES.has(workflowStatus)) {
+        throw ApiError.badRequest('Trạng thái thẩm định không hợp lệ.', 'INVALID_CITY_WORKSPACE');
+      }
+      if (isCityReviewCompleted && (completedCount !== 5 || waitingSupp ||
+          !createDefaultCriteriaReviewList().every(({ criterionId }) => completedMap[criterionId] === true))) {
+        throw ApiError.conflict('Cần kết luận đủ 5 tiêu chí trước khi trình Hội đồng.', 'CITY_REVIEW_INCOMPLETE');
       }
       const flaggedCrit = nextCriteriaReview.find(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -701,7 +712,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
                 new Date().toLocaleDateString('vi-VN'),
             }
           : current.committeeSummary,
-        schoolReviewSummary:
+        schoolReviewSummary: canReviewAtCity ? current.schoolReviewSummary :
           actor.role === 'SCHOOL_OFFICER' || current.schoolReviewSummary
             ? {
                 ...(current.schoolReviewSummary || {
@@ -805,21 +816,19 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       }
       const committed = write ? await commitIndividualUnitWrite(write, reviewApplication, updated, {
         beginsReview,
-        normalized: write.cityExplanationReview && (explicitCityCompletion || isCityReviewCompleted)
+        normalized: write.cityExplanationReview && isCityReviewCompleted
           ? async (tx) => {
               await assertSchoolCityExplanationsComplete(tx, 'INDIVIDUAL', id);
-              if (isCityReviewCompleted) {
-                await tx.individualApplication.update({
-                  where: { id: write.relational.id },
-                  data: {
-                    currentReviewStage: 'COMMITTEE_FINALIZATION',
-                    cityWorkflowStatus: 'COMMITTEE_PENDING',
-                    cityReviewCompletedAt: new Date(),
-                    cityOfficerSummaryNote: latestOperationalNote,
-                    version: { increment: 1 },
-                  },
-                });
-              }
+              await tx.individualApplication.update({
+                where: { id: write.relational.id },
+                data: {
+                  currentReviewStage: 'COMMITTEE_FINALIZATION',
+                  cityWorkflowStatus: 'COMMITTEE_PENDING',
+                  cityReviewCompletedAt: new Date(),
+                  cityOfficerSummaryNote: latestOperationalNote,
+                  version: { increment: 1 },
+                },
+              });
             }
           : undefined,
       }) : undefined;
@@ -1147,6 +1156,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
     requireAllowedRoles('CITY_COMMITTEE'),
     portalProgramHandler(async (req, res) => {
       const { id } = req.params;
+      await refreshIndividualSubmittedRevision(id);
       const { outcome, internalNote } = (req.body || {}) as {
         outcome?: string;
         internalNote?: string;
@@ -1162,6 +1172,12 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
         id, actor, submittedRevisionOf(portalState.studentApplications[id] ?? {}), { cityExplanationReview: 'decision' }
       );
       const current = write?.staff ?? portalState.individualStaffRecords[idx];
+      checkCityReviewCycle(current, req.body?.expectedCityReviewCycle);
+      if (current.cityReviewCycle && (!isPendingCommittee(current, write?.application ?? portalState.studentApplications[id]) ||
+          !write || write.relational.currentReviewStage !== 'COMMITTEE_FINALIZATION' ||
+          write.relational.cityWorkflowStatus !== 'COMMITTEE_PENDING')) {
+        throw ApiError.conflict('Hồ sơ đã được thu hồi hoặc đã có kết luận. Vui lòng tải lại.', 'COMMITTEE_STATE_CHANGED');
+      }
       const resolvedOutcome = outcome || 'recognized';
       const application = write ? structuredClone(write.application) : portalState.studentApplications[id];
       if (application) {

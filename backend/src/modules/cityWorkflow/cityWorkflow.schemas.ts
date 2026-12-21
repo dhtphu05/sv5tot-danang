@@ -55,4 +55,10 @@ export const completeCityReviewSchema = z.object({
 
 export const reopenCityReviewSchema = z.object({
   reason: z.string().max(1000).optional(),
+  expectedVersion: z.number().int().positive().optional(),
+});
+
+export const reopenCollectiveCityReviewSchema = z.object({
+  reason: z.string().trim().min(1).max(1000),
+  expectedVersion: z.number().int().positive(),
 });

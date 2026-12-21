@@ -10,9 +10,12 @@ import {
 } from "../collectiveTypes";
 import {
   saveCollectiveApplication,
+  persistCollectiveApplication,
+  cacheCollectiveApplication,
   getCollectiveApplicationById,
 } from "./collectiveStoreCore";
 import { isCollectiveEligibleForCommittee } from "./collectiveReviewOperations";
+import { isBackendMode } from '../../shared/config/executionMode';
 import { isCollectiveCityEligible } from "../programCityEligibility";
 
 export function requestCitySupplement(
@@ -184,7 +187,7 @@ export function recordCommitteeDecision(
   return res.success;
 }
 
-export function recordCollectiveCommitteeDecision(
+function buildCollectiveCommitteeDecision(
   appId: string,
   outcome: 'recognized' | 'not_recognized' | 'needs_consideration',
   notes: string,
@@ -249,12 +252,29 @@ export function recordCollectiveCommitteeDecision(
     ],
   };
 
-  saveCollectiveApplication(updatedApp);
   return {
     success: true,
     message: 'Đã ghi nhận kết luận của Hội đồng xét chọn.',
     data: updatedApp,
   };
+}
+
+export function recordCollectiveCommitteeDecision(...args: Parameters<typeof buildCollectiveCommitteeDecision>) {
+  const result = buildCollectiveCommitteeDecision(...args);
+  if (result.data) saveCollectiveApplication(result.data);
+  return result;
+}
+
+export async function confirmCollectiveCommitteeDecision(...args: Parameters<typeof buildCollectiveCommitteeDecision>) {
+  if (!isBackendMode()) return recordCommitteeDecision(...args);
+  const result = buildCollectiveCommitteeDecision(...args);
+  if (!result.data) throw new Error(result.message);
+  const { data } = await persistCollectiveApplication(result.data, { preserveDraft: false });
+  if (data.status !== result.data.status || data.committeeOutcome !== result.data.committeeOutcome) {
+    throw new Error('Máy chủ chưa xác nhận kết luận của Hội đồng.');
+  }
+  cacheCollectiveApplication(data);
+  return true;
 }
 
 export function reopenCollectiveCommitteeDecision(

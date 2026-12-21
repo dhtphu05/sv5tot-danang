@@ -38,7 +38,7 @@ import {
 import { StaffApplicationRecord, StaffUser } from '../../types';
 import {
   CommitteeCaseDetail,
-  CommitteeDecisionOutcome,
+  RecordCommitteeDecision,
   CriterionKey,
 } from '../../committeeTypes';
 import {
@@ -69,11 +69,7 @@ export interface CommitteeApplicationWorkspaceProps {
     resolutionNote: string
   ) => void;
   onAddCommitteeNote: (applicationId: string, noteContent: string) => void;
-  onRecordDecision: (
-    applicationId: string,
-    outcome: CommitteeDecisionOutcome,
-    internalNote: string
-  ) => void;
+  onRecordDecision: RecordCommitteeDecision;
   onOpenResultsPage: () => void;
 }
 
@@ -455,9 +451,9 @@ export const CommitteeApplicationWorkspace: React.FC<
         application={application}
         caseDetail={caseDetail}
         onClose={() => setIsDecisionDialogOpen(false)}
-        onConfirmDecision={(outcome, internalNote) => {
-          onRecordDecision(application.applicationId, outcome, internalNote);
-        }}
+        onConfirmDecision={(outcome, note) =>
+          onRecordDecision(application.applicationId, outcome, note, application.cityReviewCycle ?? 0)
+        }
       />
 
       {/* School Decision Preview Modal (Section 11) */}

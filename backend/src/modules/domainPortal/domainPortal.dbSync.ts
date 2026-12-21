@@ -333,7 +333,7 @@ function mapCityWorkflowEnum(
   if (status === 'supplement_sent' || workflowStatus === 'supplement_returned') {
     return 'CITY_SUPPLEMENT_RESUBMITTED';
   }
-  if (workflowStatus === 'in_review') return 'CITY_IN_REVIEW';
+  if (workflowStatus === 'in_review' || workflowStatus === 'under_review') return 'CITY_IN_REVIEW';
   return 'CITY_ASSIGNED';
 }
 

@@ -738,7 +738,7 @@ export function buildIndividualApplicationTableColumns(params: {
         } else if (isHero || progress.reviewedCount === 0) {
           actionLabel = 'Bắt đầu thẩm định';
           buttonVariant = 'primary';
-        } else if (progress.isFullyReviewed) {
+        } else if (progress.isFullyReviewed && app.workflowStatus !== 'under_review') {
           actionLabel = 'Xem hồ sơ';
           buttonVariant = 'secondary';
         } else {
@@ -746,7 +746,7 @@ export function buildIndividualApplicationTableColumns(params: {
           buttonVariant = 'secondary';
         }
 
-        if (isOfficer && !waiting && (isHero || !progress.isFullyReviewed)) {
+        if (isOfficer && !waiting && (isHero || !progress.isFullyReviewed || app.workflowStatus === 'under_review')) {
           return (
             <StaffReviewLink route="application_review" applicationId={app.applicationId} variant={buttonVariant}>
               {actionLabel}

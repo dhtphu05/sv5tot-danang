@@ -15,18 +15,21 @@ export const committeeQueueQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
-export const recordDecisionSchema = z.object({
-  track: z.enum(['INDIVIDUAL', 'COLLECTIVE']),
+const committeeAction = z.discriminatedUnion('track', [
+  z.object({ track: z.literal('INDIVIDUAL') }),
+  z.object({ track: z.literal('COLLECTIVE'), expectedVersion: z.number().int().positive() }),
+]);
+
+export const recordDecisionSchema = committeeAction.and(z.object({
   applicationId: z.string().min(1),
   outcome: z.enum(['RECOGNIZED', 'NOT_RECOGNIZED']),
   decisionNote: z.string().max(2000).optional(),
-});
+}));
 
-export const reopenDecisionSchema = z.object({
-  track: z.enum(['INDIVIDUAL', 'COLLECTIVE']),
+export const reopenDecisionSchema = committeeAction.and(z.object({
   applicationId: z.string().min(1),
   reopenReason: z.string().max(1000).optional(),
-});
+}));
 
 export const publishBatchSchema = z.object({
   seasonId: z.string().min(1),

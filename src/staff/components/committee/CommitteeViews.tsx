@@ -15,9 +15,10 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Scale } from 'lucide-react';
 import {
   getAllCollectiveApplications,
-  recordCommitteeDecision,
+  confirmCollectiveCommitteeDecision,
   subscribeToCollectiveStore,
 } from '../../collectiveStore';
+import { isProgramAtCommittee } from '../../programReviewRecall';
 import { isCollectiveCityEligible } from '../../programCityEligibility';
 import { cacheCollectiveApplication } from '../../collective/collectiveStoreCore';
 import { RelationalCollectiveCityWorkspace } from '../review/RelationalCollectiveCityWorkspace';
@@ -31,7 +32,7 @@ import {
 } from '../../types';
 import {
   CommitteeCaseDetail,
-  CommitteeDecisionOutcome,
+  RecordCommitteeDecision,
   CommitteeDemoScenarioId,
 } from '../../committeeTypes';
 import {
@@ -69,11 +70,7 @@ export interface CommitteeViewsProps {
   onSelectCommitteeScenario: (scenarioId: CommitteeDemoScenarioId) => void;
   onSelectRoute: (routeId: StaffRouteId) => void;
   onOpenApplicationWorkspace: (applicationId: string) => void;
-  onRecordDecision: (
-    applicationId: string,
-    outcome: CommitteeDecisionOutcome,
-    internalNote: string
-  ) => void;
+  onRecordDecision: RecordCommitteeDecision;
   onFinalizeResultSet: () => void;
   onPublishResults: () => void;
   activeSeasonLabel?: string;
@@ -95,9 +92,13 @@ export const CommitteeViews: React.FC<CommitteeViewsProps> = ({
 }) => {
   // Shared Filter & Selection State
   const [trackFilter, setTrackFilter] = useState<'all' | 'individual' | 'collective'>('all');
+  const [decisionError, setDecisionError] = useState('');
+  const [savingDecision, setSavingDecision] = useState(false);
+  const committeeEligible = (app: CollectiveApplication) =>
+    isCollectiveCityEligible(app) && (!isBackendMode() || isProgramAtCommittee(app));
   const [collectiveApps, setCollectiveApps] = useState<CollectiveApplication[]>(() => {
     const all = getAllCollectiveApplications();
-    return all.filter(isCollectiveCityEligible);
+    return all.filter(committeeEligible);
   });
   const [decisionTargetCollective, setDecisionTargetCollective] =
     useState<CollectiveApplication | null>(null);
@@ -116,7 +117,7 @@ export const CommitteeViews: React.FC<CommitteeViewsProps> = ({
   useEffect(() => {
     return subscribeToCollectiveStore(() => {
       const all = getAllCollectiveApplications();
-      setCollectiveApps(all.filter(isCollectiveCityEligible));
+      setCollectiveApps(all.filter(committeeEligible));
     });
   }, []);
 
@@ -390,6 +391,7 @@ export const CommitteeViews: React.FC<CommitteeViewsProps> = ({
           renderCommitteeScenarioStrip={renderCommitteeScenarioStrip}
           onSelectCollective={(app) => setActiveCollectiveWorkspaceApp(app)}
           onOpenCollectiveDecisionModal={(app) => {
+            setDecisionError('');
             if (isRelationalCityCollective(app)) setActiveCollectiveWorkspaceApp(app);
             else setDecisionTargetCollective(app);
           }}
@@ -457,10 +459,9 @@ export const CommitteeViews: React.FC<CommitteeViewsProps> = ({
           application={decisionTargetApp}
           caseDetail={committeeCases[decisionTargetApp.applicationId]}
           onClose={() => setDecisionTargetApp(null)}
-          onConfirmDecision={(outcome, note) => {
-            onRecordDecision(decisionTargetApp.applicationId, outcome, note);
-            setDecisionTargetApp(null);
-          }}
+          onConfirmDecision={(outcome, note) =>
+            onRecordDecision(decisionTargetApp.applicationId, outcome, note, decisionTargetApp.cityReviewCycle ?? 0)
+          }
         />
       )}
 
@@ -521,10 +522,12 @@ export const CommitteeViews: React.FC<CommitteeViewsProps> = ({
               />
             </div>
 
+            {decisionError && <p role="alert" className="text-[13px] text-[#B91C1C]">{decisionError}</p>}
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#EEF2F6]">
               <Button
                 variant="secondary"
                 size="md"
+                disabled={savingDecision}
                 onClick={() => setDecisionTargetCollective(null)}
               >
                 Hủy
@@ -532,14 +535,24 @@ export const CommitteeViews: React.FC<CommitteeViewsProps> = ({
               <Button
                 variant="primary"
                 size="md"
-                onClick={() => {
-                  recordCommitteeDecision(
-                    decisionTargetCollective.id,
-                    collectiveOutcome,
-                    collectiveDecisionNotes,
-                    { name: currentUser.fullName, role: currentUser.roleLabel }
-                  );
-                  setDecisionTargetCollective(null);
+                isLoading={savingDecision}
+                onClick={async () => {
+                  setSavingDecision(true);
+                  setDecisionError('');
+                  try {
+                    const ok = await confirmCollectiveCommitteeDecision(
+                      decisionTargetCollective.id,
+                      collectiveOutcome,
+                      collectiveDecisionNotes,
+                      { name: currentUser.fullName, role: currentUser.roleLabel }
+                    );
+                    if (ok) setDecisionTargetCollective(null);
+                    else setDecisionError('Không thể lưu kết luận. Vui lòng tải lại.');
+                  } catch (cause) {
+                    setDecisionError(cause instanceof Error ? cause.message : 'Không thể lưu kết luận. Vui lòng tải lại.');
+                  } finally {
+                    setSavingDecision(false);
+                  }
                 }}
               >
                 Lưu kết luận Hội đồng

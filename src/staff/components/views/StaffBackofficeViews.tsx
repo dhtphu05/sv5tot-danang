@@ -14,7 +14,7 @@ import {
 } from '../../types';
 import {
   CommitteeCaseDetail,
-  CommitteeDecisionOutcome,
+  RecordCommitteeDecision,
   CommitteeDemoScenarioId,
 } from '../../committeeTypes';
 import { CommitteeViews } from '../committee/CommitteeViews';
@@ -95,11 +95,7 @@ export interface StaffBackofficeViewsProps {
   onSelectRoute: (routeId: StaffRouteId) => void;
   onAssignOfficer?: (applicationId: string, officerId: string) => void;
   onMarkNotificationRead?: (notifId: string) => void;
-  onRecordCommitteeDecision?: (
-    applicationId: string,
-    outcome: CommitteeDecisionOutcome,
-    internalNote: string
-  ) => void;
+  onRecordCommitteeDecision?: RecordCommitteeDecision;
   onFinalizeResultSet?: () => void;
   onPublishResults?: () => void;
   adminInstitutions?: Institution[];

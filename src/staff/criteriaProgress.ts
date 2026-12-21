@@ -60,7 +60,8 @@ export function deriveApplicationCriteriaReviewProgress(
   let needsSupplementCount = 0;
 
   for (const crit of criteria) {
-    if (crit.status === 'reviewed') {
+    if (crit.status === 'reviewed' ||
+        (crit.status === 'needs_discussion' && crit.noteSummary?.startsWith('Không đạt'))) {
       reviewedCount += 1;
       // In canonical dataset, 'reviewed' indicates the criterion has been evaluated by staff.
       // If noteSummary explicitly denotes not meeting standards, it's counted as not met.

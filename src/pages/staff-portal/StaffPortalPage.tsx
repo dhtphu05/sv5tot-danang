@@ -21,7 +21,7 @@ import { buildFallbackBundleForStaffRecord } from '../../staff/fixtures/officerR
 import { SchoolDemoScenarioId } from '../../staff/fixtures/schoolReviewFixtures';
 import {
   CommitteeCaseDetail,
-  CommitteeDecisionOutcome,
+  RecordCommitteeDecision,
   CommitteeDemoScenarioId,
 } from '../../staff/committeeTypes';
 import {
@@ -32,6 +32,7 @@ import {
   getApplicationsAwaitingDecision,
   getCommitteeOperationalSummary,
   isApplicationForwardedToCityScope,
+  isRecalledForCityReview,
 } from '../../staff/committeeSelectors';
 import { getCurrentSeason } from '../../staff/adminSelectors';
 import {
@@ -139,11 +140,7 @@ export interface StaffPortalPageProps {
     resolutionNote: string
   ) => void;
   handleAddCommitteeNote: (applicationId: string, noteContent: string) => void;
-  handleRecordCommitteeDecision: (
-    applicationId: string,
-    outcome: CommitteeDecisionOutcome,
-    internalNote: string
-  ) => void;
+  handleRecordCommitteeDecision: RecordCommitteeDecision;
   handleFinalizeResultSet: () => void;
   handlePublishResults: () => void;
   handleRecordRecommendation: (
@@ -487,7 +484,7 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
     (selectedStaffRecord
       ? buildFallbackBundleForStaffRecord(selectedStaffRecord).workspaceState
       : initialHeroOfficerBundle.workspaceState);
-  const activeCommitteeCase =
+  const activeCommitteeCase = selectedStaffRecord && isRecalledForCityReview(selectedStaffRecord) ? undefined :
     committeeCasesMap[effectiveStaffAppId] ||
     (selectedStaffRecord
       ? buildDefaultCommitteeCase(selectedStaffRecord)
@@ -500,7 +497,7 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
       a.workflowStatus === 'unassigned' ||
       a.workflowStatus === 'assigned_not_started' ||
       (a.workflowStatus as string) === 'assigned' ||
-      (a.workflowStatus === 'under_review' && (a.reviewedCriteriaCount || 0) < 5) ||
+      a.workflowStatus === 'under_review' ||
       a.workflowStatus === 'supplement_returned' ||
       a.workflowStatus === 'needs_recheck' ||
       a.isAging

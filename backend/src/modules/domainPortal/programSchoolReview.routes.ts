@@ -13,6 +13,7 @@ import {
   programSchoolReviewActionSchema,
 } from '../schoolReviews/programSchoolReview.policy';
 import { appendPortalAuditLog } from './domainPortal.state';
+import { assertProgramCityUpdate, programRecall } from './programCityRecall';
 import {
   assertProgramOwner, assertProgramSupplementWriteVersion, canEditProgramDeclarations, canReadProgram, cityStatuses, findPortalProgramApplication,
   isLegacySchoolApplication, isProgramAwaitingCityTransfer, isProgramCityActor, isProgramCityEligible, listPortalProgramApplications, persistPortalProgramApplication,
@@ -204,6 +205,7 @@ export function registerProgramSchoolReviewRoutes(
       if (detail.cityReviewReadOnly) res.set('Cache-Control', 'private, no-store');
       res.json({ success: true, data: detail });
     }));
+    router.post(`${base}/:id/recall`, programRecall(track));
     router.put(`${base}/:id`, portalProgramHandler(async (req, res) => {
       const actor = requireProgramActor(req);
       const { id } = req.params;
@@ -220,9 +222,13 @@ export function registerProgramSchoolReviewRoutes(
         if (incoming.status && !cityStatuses[track].has(incoming.status)) {
           throw ApiError.conflict('Trạng thái hồ sơ Thành phố không hợp lệ.');
         }
+        assertProgramCityUpdate(app, incoming, actor.role);
         const { cityReviewReadOnly: _cityReviewReadOnly, ...cityFields } = incoming;
         next = {
           ...app, ...cityFields, id, updatedAt: now,
+          ...(actor.role === 'CITY_COMMITTEE' && track === 'collective' && incoming.status === 'committee_pending' && {
+            committeeOutcome: undefined, committeeDecision: undefined, finalResult: undefined,
+          }),
           schoolReview: app.schoolReview, preparedByUserId: app.preparedByUserId,
           preparedByUserEmail: app.preparedByUserEmail, preparedByUserName: app.preparedByUserName,
           institutionId: app.institutionId, institutionName: app.institutionName,

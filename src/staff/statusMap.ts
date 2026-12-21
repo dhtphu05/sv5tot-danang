@@ -9,6 +9,7 @@
  * - Uses restrained semantic tones (small dot + text or subtle badge, never noisy pills).
  */
 
+import { deriveApplicationCriteriaReviewProgress } from './criteriaProgress';
 import {
   StaffApplicationStatus,
   StaffCriterionReviewStatus,
@@ -294,36 +295,8 @@ export function getRoleAwareStatusProjection(
   app: import('./types').StaffApplicationRecord,
   role?: import('./types').StaffRole
 ): LeanRoleAwareStatusProjection {
-  const criteria = app.criteriaReview || [];
-  let reviewedCount = 0;
-  let metCount = 0;
-  let notMetCount = 0;
-
-  for (const crit of criteria) {
-    if (crit.status === 'reviewed') {
-      reviewedCount += 1;
-      const note = (crit.noteSummary || '').toLowerCase();
-      const isNotMet =
-        note.includes('không đạt') ||
-        note.includes('chưa đạt') ||
-        note.includes('không đủ điều kiện');
-      if (isNotMet) {
-        notMetCount += 1;
-      } else {
-        metCount += 1;
-      }
-    }
-  }
-
-  if (app.reviewedCriteriaCount !== undefined && app.reviewedCriteriaCount > reviewedCount) {
-    reviewedCount = app.reviewedCriteriaCount;
-    if (metCount < reviewedCount) {
-      metCount = reviewedCount - notMetCount;
-    }
-  }
-
-  const isFullyReviewed = reviewedCount === 5;
-  const isAllMet = isFullyReviewed && metCount === 5;
+  const { reviewedCount, criteriaMetCount: metCount, isFullyReviewed, isAllMet } =
+    deriveApplicationCriteriaReviewProgress(app);
 
   // 1. Review progress
   let reviewProgLabel: LeanReviewProgress = 'Chưa xét';
@@ -476,7 +449,7 @@ export function getRoleAwareStatusProjection(
     app.workflowStatus === 'ready_for_finalization' ||
     app.workflowStatus === 'finalized_recognized' ||
     app.workflowStatus === 'finalized_not_recognized' ||
-    isFullyReviewed;
+    (isFullyReviewed && app.workflowStatus !== 'under_review');
 
   if (app.cityReviewReadOnly || (!isForwardedToCity && app.currentReviewStage === 'SCHOOL')) {
     cityLabel = 'Chờ Trường chuyển giao';
@@ -612,4 +585,3 @@ export function resolveUserFacingStatus(
 ): StaffStatusDisplayMeta {
   return getRoleAwareStatusProjection(app, role).primaryBadge;
 }
-

@@ -39,6 +39,7 @@ export class CommitteeService {
       applicationId: string;
       outcome: CommitteeOutcome;
       decisionNote?: string;
+      expectedVersion?: number;
     }
   ): Promise<CommitteeDecisionRecordDto> {
     if (actor.activeRole !== 'CITY_COMMITTEE') {
@@ -60,6 +61,7 @@ export class CommitteeService {
       track: ApplicationTrack;
       applicationId: string;
       reopenReason?: string;
+      expectedVersion?: number;
     }
   ): Promise<void> {
     if (actor.activeRole !== 'CITY_COMMITTEE') {

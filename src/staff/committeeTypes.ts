@@ -62,6 +62,13 @@ export interface CommitteeNoteEntry {
  */
 export type CommitteeDecisionOutcome = 'recognized' | 'not_recognized';
 
+export type RecordCommitteeDecision = (
+  applicationId: string,
+  outcome: CommitteeDecisionOutcome,
+  internalNote: string,
+  expectedCityReviewCycle: number
+) => void | Promise<void>;
+
 export interface CommitteeAuthoritativeDecision {
   outcome: CommitteeDecisionOutcome;
   outcomeLabel:

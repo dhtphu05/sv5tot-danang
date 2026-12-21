@@ -159,11 +159,41 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
     };
   }
 
+  // Claim the application row before touching decisions. A concurrent recall changes
+  // the status, so a waiting UPDATE then matches no row, even outside explanation windows.
+  private async transitionCommittee(
+    tx: PrismaTransactionScope,
+    { track, applicationId, expectedVersion }: { track: ApplicationTrack; applicationId: string; expectedVersion?: number },
+    next: 'COMMITTEE_PENDING' | 'FINALIZED_RECOGNIZED' | 'FINALIZED_NOT_RECOGNIZED'
+  ) {
+    await assertSchoolCityExplanationsComplete(tx, track, applicationId);
+    if (track === 'COLLECTIVE') {
+      await this.requireCollectiveAtCity(tx, applicationId);
+      if (expectedVersion === undefined) throw ApiError.badRequest('Vui lòng tải lại hồ sơ trước khi xét chọn.', 'VERSION_REQUIRED');
+    }
+    const finalized = ['FINALIZED_RECOGNIZED', 'FINALIZED_NOT_RECOGNIZED'] as const;
+    const previous = { in: next === 'COMMITTEE_PENDING' ? [...finalized] : [...finalized, 'COMMITTEE_PENDING'] };
+    const where = { id: applicationId, finalResult: { isNot: { isPublished: true } } };
+    const result = track === 'INDIVIDUAL'
+      ? await tx.individualApplication.updateMany({
+          where: { ...where, currentReviewStage: 'COMMITTEE_FINALIZATION', cityWorkflowStatus: previous },
+          data: { cityWorkflowStatus: next, version: { increment: 1 } },
+        })
+      : await tx.collectiveApplication.updateMany({
+          where: { ...collectiveAtCityWhere(), ...where, workflowStatus: previous, version: expectedVersion },
+          data: { workflowStatus: next, version: { increment: 1 } },
+        });
+    if (result.count !== 1) {
+      throw ApiError.conflict('Hồ sơ đã thay đổi hoặc đã được thu hồi. Vui lòng tải lại danh sách Hội đồng.', 'COMMITTEE_STATE_CHANGED');
+    }
+  }
+
   public async recordDecision(data: {
     track: ApplicationTrack;
     applicationId: string;
     outcome: CommitteeOutcome;
     decisionNote?: string;
+    expectedVersion?: number;
     decidedByUserId: string;
     decidedByNameSnapshot: string;
   }): Promise<CommitteeDecisionRecordDto> {
@@ -180,7 +210,7 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
 
     // Atomic transaction: deactivate previous decisions, insert new decision, update application status
     return prisma.$transaction(async (tx) => {
-      await assertSchoolCityExplanationsComplete(tx, data.track, data.applicationId);
+      await this.transitionCommittee(tx, data, data.outcome === 'RECOGNIZED' ? 'FINALIZED_RECOGNIZED' : 'FINALIZED_NOT_RECOGNIZED');
       if (data.track === 'INDIVIDUAL') {
         await tx.committeeDecisionRecord.updateMany({
           where: { individualApplicationId: data.applicationId, isCurrentActive: true },
@@ -196,13 +226,6 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
             decidedByUserId: data.decidedByUserId,
             decidedByNameSnapshot: data.decidedByNameSnapshot,
             isCurrentActive: true,
-          },
-        });
-
-        await tx.individualApplication.update({
-          where: { id: data.applicationId },
-          data: {
-            cityWorkflowStatus: data.outcome === 'RECOGNIZED' ? 'FINALIZED_RECOGNIZED' : 'FINALIZED_NOT_RECOGNIZED',
           },
         });
 
@@ -238,7 +261,6 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
           isCurrentActive: created.isCurrentActive,
         };
       } else {
-        await this.requireCollectiveAtCity(tx, data.applicationId);
         await tx.committeeDecisionRecord.updateMany({
           where: { collectiveApplicationId: data.applicationId, isCurrentActive: true },
           data: { isCurrentActive: false },
@@ -253,13 +275,6 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
             decidedByUserId: data.decidedByUserId,
             decidedByNameSnapshot: data.decidedByNameSnapshot,
             isCurrentActive: true,
-          },
-        });
-
-        await tx.collectiveApplication.update({
-          where: { id: data.applicationId },
-          data: {
-            workflowStatus: data.outcome === 'RECOGNIZED' ? 'FINALIZED_RECOGNIZED' : 'FINALIZED_NOT_RECOGNIZED',
           },
         });
 
@@ -302,6 +317,7 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
     applicationId: string;
     reopenedByUserId: string;
     reopenReason?: string;
+    expectedVersion?: number;
   }): Promise<void> {
     const prisma = await this.getPrisma();
 
@@ -314,7 +330,7 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
     }
 
     await prisma.$transaction(async (tx) => {
-      await assertSchoolCityExplanationsComplete(tx, data.track, data.applicationId);
+      await this.transitionCommittee(tx, data, 'COMMITTEE_PENDING');
       if (data.track === 'INDIVIDUAL') {
         await tx.committeeDecisionRecord.updateMany({
           where: { individualApplicationId: data.applicationId, isCurrentActive: true },
@@ -326,16 +342,10 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
           },
         });
 
-        await tx.individualApplication.update({
-          where: { id: data.applicationId },
-          data: { cityWorkflowStatus: 'COMMITTEE_PENDING' },
-        });
-
         await tx.applicationFinalResult.deleteMany({
           where: { individualApplicationId: data.applicationId, isPublished: false },
         });
       } else {
-        await this.requireCollectiveAtCity(tx, data.applicationId);
         await tx.committeeDecisionRecord.updateMany({
           where: { collectiveApplicationId: data.applicationId, isCurrentActive: true },
           data: {
@@ -344,11 +354,6 @@ export class PrismaCommitteeRepository implements ICommitteeRepository {
             reopenedByUserId: data.reopenedByUserId,
             reopenReason: data.reopenReason,
           },
-        });
-
-        await tx.collectiveApplication.update({
-          where: { id: data.applicationId },
-          data: { workflowStatus: 'COMMITTEE_PENDING' },
         });
 
         await tx.applicationFinalResult.deleteMany({

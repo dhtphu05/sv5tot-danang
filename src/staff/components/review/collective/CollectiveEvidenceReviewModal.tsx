@@ -20,6 +20,7 @@ import {
 } from '../../../collectiveTypes';
 
 interface CollectiveEvidenceReviewModalProps {
+  readOnly: boolean;
   explanations?: ExplanationDetail;
   legacySupplementsLocked: boolean;
   activeEvidenceModalFile: ApplicationEvidence | null;
@@ -38,6 +39,7 @@ interface CollectiveEvidenceReviewModalProps {
 }
 
 export const CollectiveEvidenceReviewModal: React.FC<CollectiveEvidenceReviewModalProps> = ({
+  readOnly,
   activeEvidenceModalFile,
   activeReqId,
   explanations,
@@ -177,6 +179,7 @@ export const CollectiveEvidenceReviewModal: React.FC<CollectiveEvidenceReviewMod
               <CityAiFile criterionCode={activeReqId} evidenceId={activeEvidenceModalFile.id} />
               {explanations && <EvidenceExplanationPanel detail={explanations} criterionCode={activeReqId} evidenceId={activeEvidenceModalFile.id} />}
 
+              <fieldset disabled={readOnly} className="space-y-4">
               <div className="space-y-2">
                 <label className="block text-[12px] font-bold text-[#172A3A]">
                   Kết luận thẩm định minh chứng:
@@ -257,6 +260,7 @@ export const CollectiveEvidenceReviewModal: React.FC<CollectiveEvidenceReviewMod
                   className="w-full p-2.5 bg-[#F8FBFD] border border-[#DCE7EE] rounded-[8px] text-[12px] outline-none"
                 />
               </div>
+              </fieldset>
             </div>
 
             <div className="pt-4 border-t border-[#EEF4F8] flex items-center justify-end gap-2">
@@ -270,7 +274,7 @@ export const CollectiveEvidenceReviewModal: React.FC<CollectiveEvidenceReviewMod
               <Button
                 type="button"
                 variant="primary"
-                disabled={explanations?.loading || explanations?.writes.busy || (legacySupplementsLocked && evidenceJudgmentDraft === 'needs_supplement')}
+                disabled={readOnly || explanations?.loading || explanations?.writes.busy || (legacySupplementsLocked && evidenceJudgmentDraft === 'needs_supplement')}
                 onClick={onSaveEvidenceJudgment}
               >
                 Lưu kết quả xét minh chứng

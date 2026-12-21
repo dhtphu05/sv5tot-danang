@@ -148,12 +148,13 @@ export class CityWorkflowService {
     actor: AuthenticatedActor,
     track: 'INDIVIDUAL' | 'COLLECTIVE',
     applicationId: string,
-    reason?: string
+    reason?: string,
+    expectedVersion?: number
   ): Promise<void> {
     if (track === 'INDIVIDUAL') {
       await this.repo.reopenIndividualReview(applicationId, actor.userId, reason);
     } else {
-      await this.repo.reopenCollectiveReview(applicationId, actor.userId, reason);
+      await this.repo.reopenCollectiveReview(applicationId, actor.userId, reason, expectedVersion, actor.activeRole);
     }
   }
 

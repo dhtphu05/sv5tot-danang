@@ -10,6 +10,7 @@
  * Respects BACKEND_DATABASE_MODE="offline" safety gate.
  */
 
+import { randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient, PrismaTransactionScope } from '@prisma/client';
 import { getEnvironment } from '../../config/environment';
 import { ApiError } from '../../shared/errors/apiError';
@@ -34,6 +35,8 @@ import type { CollectiveApplicationDto, CollectiveWorkflowStatus } from '../coll
 import { assertCollectiveAtCity, collectiveReviewCriteria } from '../schoolReviews/programSchoolReview.policy';
 import { readCityApplicationCounts } from './prismaCityApplicationCounts';
 import { assertSchoolCityExplanationsComplete, schoolCityExplanationsConfigured } from '../schoolCityExplanations/guards';
+
+const noCommitteeDecision = { finalResult: null, committeeDecisions: { none: { isCurrentActive: true } } };
 
 const editableCollectiveReviewStages: readonly CollectiveWorkflowStatus[] = [
   'CITY_UNASSIGNED',
@@ -96,6 +99,7 @@ export class PrismaCityWorkflowRepository implements ICityWorkflowRepository {
         id: current.id,
         workflowStatus: current.workflowStatus,
         version: current.version,
+        ...(data.cityReviewCompletedAt === null && { ...noCommitteeDecision, season: { isActive: true } }),
       },
       data: { ...data, version: { increment: 1 } },
     });
@@ -552,18 +556,43 @@ export class PrismaCityWorkflowRepository implements ICityWorkflowRepository {
       throw ApiError.conflict('Không thể mở lại thẩm định hồ sơ đã được công bố quyết định công nhận.', 'ALREADY_PUBLISHED');
     }
 
-    await prisma.individualApplication.update({
-      where: { id: applicationId },
-      data: {
-        cityWorkflowStatus: 'CITY_IN_REVIEW',
-        currentReviewStage: 'CITY_REVIEW',
-        cityReviewCompletedAt: null,
-        version: { increment: 1 },
-      },
+    if (current.cityWorkflowStatus === 'FINALIZED_RECOGNIZED' || current.cityWorkflowStatus === 'FINALIZED_NOT_RECOGNIZED') {
+      throw ApiError.conflict('Hồ sơ đã có kết luận từ Hội đồng xét chọn.', 'APPLICATION_ALREADY_COMPLETED');
+    }
+    if (current.currentReviewStage !== 'COMMITTEE_FINALIZATION' || current.cityWorkflowStatus !== 'COMMITTEE_PENDING') {
+      throw ApiError.badRequest('Hồ sơ phải đang chờ Hội đồng xét chọn để thu hồi.', 'INVALID_WORKFLOW_STATE');
+    }
+
+    await prisma.$transaction(async tx => {
+      const changed = await tx.individualApplication.updateMany({
+        where: {
+          id: applicationId, version: current.version, currentReviewStage: 'COMMITTEE_FINALIZATION',
+          cityWorkflowStatus: 'COMMITTEE_PENDING', ...noCommitteeDecision,
+        },
+        data: {
+          cityWorkflowStatus: 'CITY_IN_REVIEW',
+          currentReviewStage: 'CITY_REVIEW',
+          cityReviewCompletedAt: null,
+          version: { increment: 1 },
+        },
+      });
+      if (changed.count !== 1) {
+        throw ApiError.conflict('Hồ sơ đã thay đổi. Vui lòng tải lại trước khi thu hồi.', 'VERSION_CONFLICT');
+      }
+
+      // Only the portal recall can reopen its saved staff and student views atomically.
+      const [{ hasPortal }] = await tx.$queryRaw`SELECT to_regclass('portal_persistent_records') IS NOT NULL AS "hasPortal"`;
+      if (hasPortal) {
+        const records = await tx.$queryRaw`SELECT 1 FROM portal_persistent_records
+          WHERE record_key = ${current.applicationCode} AND collection IN ('student_application', 'staff_record') LIMIT 1`;
+        if (records.length) {
+          throw ApiError.conflict('Vui lòng thu hồi tại màn hình thẩm định hồ sơ cá nhân.', 'PORTAL_RECALL_REQUIRED');
+        }
+      }
     });
   }
 
-  public async reopenCollectiveReview(applicationId: string, officerUserId: string, reason?: string): Promise<void> {
+  public async reopenCollectiveReview(applicationId: string, officerUserId: string, reason?: string, expectedVersion?: number, actorRole?: string): Promise<void> {
     const prisma = await this.getPrisma();
     const current = await this.requireCollectiveAtCity(prisma, applicationId);
     if (current.workflowStatus === 'PUBLISHED') {
@@ -577,9 +606,31 @@ export class PrismaCityWorkflowRepository implements ICityWorkflowRepository {
       throw ApiError.badRequest('Hồ sơ cần hoàn tất thẩm định trước khi mở lại.', 'INVALID_WORKFLOW_STATE');
     }
 
-    await this.updateCollectiveStage(prisma, current, {
-      workflowStatus: 'CITY_IN_REVIEW',
-      cityReviewCompletedAt: null,
+    if (actorRole !== 'CITY_OFFICER' && !(actorRole === 'CITY_MANAGER' && current.workflowStatus === 'CITY_REVIEW_COMPLETED')) {
+      throw ApiError.forbidden();
+    }
+    if (!reason?.trim()) throw ApiError.badRequest('Vui lòng nhập lý do thu hồi.', 'REASON_REQUIRED');
+    if (expectedVersion !== current.version) {
+      throw ApiError.conflict('Hồ sơ đã thay đổi. Vui lòng tải lại trước khi thu hồi.', 'VERSION_CONFLICT');
+    }
+
+    await prisma.$transaction(async tx => {
+      const officer = await tx.userRoleAssignment.findFirst({
+        where: { userId: officerUserId, roleCode: actorRole, isActive: true, revokedAt: null, user: { status: 'ACTIVE' } },
+        select: { userId: true },
+      });
+      if (!officer) throw ApiError.forbidden();
+      await this.updateCollectiveStage(tx, current, {
+        workflowStatus: 'CITY_IN_REVIEW',
+        cityReviewCompletedAt: null,
+      });
+      await tx.auditLogEvent.create({ data: {
+        requestId: randomUUID(), actorUserId: officerUserId, actorRole, track: 'COLLECTIVE',
+        applicationId, entityId: applicationId, entityType: 'CollectiveApplication', actionCode: 'RECALL_PROGRAM_CITY_REVIEW',
+        previousState: { status: current.workflowStatus, version: current.version },
+        nextState: { status: 'CITY_IN_REVIEW', version: current.version + 1 },
+        metadata: { reason: reason.trim(), track: 'COLLECTIVE' },
+      } });
     });
   }
 

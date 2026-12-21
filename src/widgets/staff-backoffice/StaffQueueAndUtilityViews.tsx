@@ -312,7 +312,7 @@ export const StaffApplicationQueueRouteView: React.FC<
           a.workflowStatus === 'unassigned' ||
           a.workflowStatus === 'assigned_not_started' ||
           (a.workflowStatus as string) === 'assigned' ||
-          (a.workflowStatus === 'under_review' && (a.reviewedCriteriaCount || 0) < 5) ||
+          a.workflowStatus === 'under_review' ||
           a.workflowStatus === 'supplement_returned' ||
           a.workflowStatus === 'needs_recheck' ||
           a.isAging

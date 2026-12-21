@@ -24,6 +24,7 @@ import {
 import {
   CommitteeCaseDetail,
   CommitteeDecisionOutcome,
+  RecordCommitteeDecision,
 } from '../../staff/committeeTypes';
 import { StaffApplicationRecord } from '../../staff/types';
 import { Button } from '../buttons/Button';
@@ -32,11 +33,7 @@ export interface DossierCommitteeDecisionBarProps {
   application: StaffApplicationRecord;
   caseDetail: CommitteeCaseDetail;
   canRecordDecision: boolean;
-  onRecordDecision: (
-    applicationId: string,
-    outcome: CommitteeDecisionOutcome,
-    internalNote: string
-  ) => void;
+  onRecordDecision: RecordCommitteeDecision;
   onOpenSecretaryReport?: () => void;
   className?: string;
 }
@@ -59,6 +56,8 @@ export const DossierCommitteeDecisionBar: React.FC<
       'Hội đồng đã xem xét hồ sơ, đối chiếu minh chứng gốc và thống nhất biểu quyết.'
   );
   const [isSaved, setIsSaved] = useState<boolean>(!!caseDetail.decision);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   React.useEffect(() => {
     setOutcome(caseDetail.decision?.outcome || 'recognized');
@@ -67,11 +66,21 @@ export const DossierCommitteeDecisionBar: React.FC<
         'Hội đồng đã xem xét hồ sơ, đối chiếu minh chứng gốc và thống nhất biểu quyết.'
     );
     setIsSaved(!!caseDetail.decision);
-  }, [application.applicationId, caseDetail.decision]);
+    setSaveError(null);
+  }, [application.applicationId, application.cityReviewCycle, caseDetail.decision]);
 
-  const handleSaveDecision = () => {
-    onRecordDecision(application.applicationId, outcome, internalNote);
-    setIsSaved(true);
+  const handleSaveDecision = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      await onRecordDecision(application.applicationId, outcome, internalNote, application.cityReviewCycle ?? 0);
+      setIsSaved(true);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Chưa thể ghi nhận kết luận xét chọn lúc này.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const flaggedCount = caseDetail.flaggedItems?.length || 0;
@@ -142,7 +151,7 @@ export const DossierCommitteeDecisionBar: React.FC<
           <div className="inline-flex items-center gap-2">
             <button
               type="button"
-              disabled={!canRecordDecision || caseDetail.isPublished}
+              disabled={!canRecordDecision || caseDetail.isPublished || isSaving}
               onClick={() => {
                 setOutcome('recognized');
                 setIsSaved(false);
@@ -162,7 +171,7 @@ export const DossierCommitteeDecisionBar: React.FC<
 
             <button
               type="button"
-              disabled={!canRecordDecision || caseDetail.isPublished}
+              disabled={!canRecordDecision || caseDetail.isPublished || isSaving}
               onClick={() => {
                 setOutcome('not_recognized');
                 setIsSaved(false);
@@ -188,6 +197,7 @@ export const DossierCommitteeDecisionBar: React.FC<
               variant="primary"
               size="sm"
               disabled={!canRecordDecision}
+              isLoading={isSaving}
               onClick={handleSaveDecision}
               iconLeading={<FileCheck2 size={14} />}
             >
@@ -212,11 +222,12 @@ export const DossierCommitteeDecisionBar: React.FC<
             setInternalNote(e.target.value);
             setIsSaved(false);
           }}
-          disabled={!canRecordDecision || caseDetail.isPublished}
+          disabled={!canRecordDecision || caseDetail.isPublished || isSaving}
           placeholder="Nhập căn cứ / ghi chú kết luận của Hội đồng..."
           className="w-full h-[36px] px-3.5 rounded-[8px] border border-[#C5D9E8] bg-[#F8FBFD] text-[12.5px] text-[#172A3A] focus:outline-none focus:border-[#0D78AE] focus:bg-white transition-colors"
         />
       </div>
+      {saveError && <p role="alert" className="text-[12.5px] font-semibold text-[#991B1B]">{saveError}</p>}
     </div>
   );
 };

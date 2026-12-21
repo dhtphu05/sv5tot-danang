@@ -367,6 +367,7 @@ export interface CityOfficerReviewServiceContract {
 export interface CommitteeDecisionServiceContract {
   recordIndividualDecision(params: {
     applicationId: string;
+    expectedCityReviewCycle?: number;
     outcome: CommitteeDecisionOutcome;
     internalNote?: string;
     actor: ServiceActor;

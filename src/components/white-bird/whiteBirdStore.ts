@@ -934,7 +934,7 @@ export async function confirmWhiteBirdCommitteeSubmission(appId: string, summary
 /**
  * Hội đồng xét duyệt cấp Thành phố ra quyết định Công nhận / Không công nhận Giải thưởng 9/1
  */
-export function recordWhiteBirdCommitteeDecision(
+function buildWhiteBirdCommitteeDecision(
   appId: string,
   outcome: 'recognized' | 'not_recognized',
   decisionNumber: string,
@@ -957,10 +957,22 @@ export function recordWhiteBirdCommitteeDecision(
     decidedByName,
     updatedAt: now,
   };
+  return updated;
+}
 
-  const next = [...storeApps];
-  next[idx] = updated;
-  saveToStorage(next);
+export function recordWhiteBirdCommitteeDecision(...args: Parameters<typeof buildWhiteBirdCommitteeDecision>) {
+  const updated = buildWhiteBirdCommitteeDecision(...args);
+  if (!updated) return null;
+  cacheWhiteBirdApplication(updated);
   syncAppToBackend(updated);
   return updated;
+}
+
+export async function confirmWhiteBirdCommitteeDecision(...args: Parameters<typeof buildWhiteBirdCommitteeDecision>) {
+  const updated = buildWhiteBirdCommitteeDecision(...args);
+  if (!updated) throw new Error('Không thể ghi nhận kết luận. Vui lòng tải lại hồ sơ.');
+  const { data } = await persistWhiteBirdApplication(updated, { preserveDraft: false });
+  if (data.status !== updated.status) throw new Error('Máy chủ chưa xác nhận kết luận của Hội đồng.');
+  cacheWhiteBirdApplication(data);
+  return data;
 }

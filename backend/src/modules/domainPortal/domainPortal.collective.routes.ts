@@ -50,6 +50,7 @@ import {
   type PortalProgramTrack,
 } from './programSchoolReview.store';
 import { EXT_TO_MIME } from './evidenceMime';
+import { assertProgramCityWrite, programRecall } from './programCityRecall';
 
 async function resolveProgramEvidenceApplication(applicationId: string, ownerTrack?: string) {
   const preferred = ownerTrack === 'WHITE_BIRD' ? 'white-bird' : 'collective';
@@ -176,6 +177,15 @@ async function assertProgramEvidenceAccess(
     assertProgramSupplementWriteVersion(program.app, req.get('x-submitted-revision'));
   }
   return program;
+}
+
+async function requireCollectiveCityWrite(req: Request, mode: Parameters<typeof assertProgramCityWrite>[2]) {
+  const original = await requirePortalProgramApplication('collective', req.params.id);
+  if (!isProgramCityEligible('collective', original)) {
+    throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
+  }
+  assertProgramCityWrite(original, req.body?.cityRecallId, mode);
+  return original;
 }
 
 export function registerCollectiveAndEvidencePortalRoutes(router: Router): void {
@@ -362,10 +372,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
         assignmentNote?: string;
       };
       requireProgramActor(req);
-      const original = await requirePortalProgramApplication('collective', id);
-      if (!isProgramCityEligible('collective', original)) {
-        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
-      }
+      const original = await requireCollectiveCityWrite(req, 'grade');
       const app = structuredClone(original);
 
       const isReassignment = Boolean(app.assignedOfficerId);
@@ -405,10 +412,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     requireAllowedRoles('CITY_OFFICER', 'CITY_MANAGER', 'ADMIN'),
     portalProgramHandler(async (req, res) => {
       requireProgramActor(req);
-      const original = await requirePortalProgramApplication('collective', req.params.id);
-      if (!isProgramCityEligible('collective', original)) {
-        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
-      }
+      const original = await requireCollectiveCityWrite(req, 'grade');
       const app = structuredClone(original);
       app.status = 'city_in_review';
       app.updatedAt = new Date().toISOString();
@@ -422,10 +426,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     requireAllowedRoles('CITY_OFFICER', 'CITY_MANAGER', 'ADMIN'),
     portalProgramHandler(async (req, res) => {
       requireProgramActor(req);
-      const original = await requirePortalProgramApplication('collective', req.params.id);
-      if (!isProgramCityEligible('collective', original)) {
-        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
-      }
+      const original = await requireCollectiveCityWrite(req, 'grade');
       const app = structuredClone(original);
       const { requirementId, judgment, notes } = (req.body || {}) as {
         requirementId?: string;
@@ -464,10 +465,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     requireAllowedRoles('CITY_OFFICER', 'CITY_MANAGER', 'ADMIN'),
     portalProgramHandler(async (req, res) => {
       requireProgramActor(req);
-      const original = await requirePortalProgramApplication('collective', req.params.id);
-      if (!isProgramCityEligible('collective', original)) {
-        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
-      }
+      const original = await requireCollectiveCityWrite(req, 'grade');
       const app = structuredClone(original);
       const { requirementId, evidenceId, status, notes } = (req.body || {}) as {
         requirementId?: string;
@@ -508,10 +506,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     requireAllowedRoles('CITY_OFFICER', 'CITY_MANAGER', 'ADMIN'),
     portalProgramHandler(async (req, res) => {
       requireProgramActor(req);
-      const original = await requirePortalProgramApplication('collective', req.params.id);
-      if (!isProgramCityEligible('collective', original)) {
-        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
-      }
+      const original = await requireCollectiveCityWrite(req, 'grade');
       const app = structuredClone(original);
       const { requirementId, reason, deadline, scopeType } = (req.body || {}) as {
         requirementId?: string;
@@ -616,10 +611,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     requireAllowedRoles('CITY_OFFICER', 'CITY_MANAGER', 'ADMIN'),
     portalProgramHandler(async (req, res) => {
       requireProgramActor(req);
-      const original = await requirePortalProgramApplication('collective', req.params.id);
-      if (!isProgramCityEligible('collective', original)) {
-        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
-      }
+      const original = await requireCollectiveCityWrite(req, 'grade');
       const app = structuredClone(original);
       const { summaryNote } = (req.body || {}) as { summaryNote?: string };
       app.status = 'city_review_completed';
@@ -635,36 +627,14 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     })
   );
 
-  router.post(
-    '/collective/applications/:id/review/reopen',
-    requireAllowedRoles('CITY_OFFICER', 'CITY_MANAGER', 'ADMIN'),
-    portalProgramHandler(async (req, res) => {
-      requireProgramActor(req);
-      const original = await requirePortalProgramApplication('collective', req.params.id);
-      if (!isProgramCityEligible('collective', original)) {
-        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
-      }
-      const app = structuredClone(original);
-      app.status = 'city_in_review';
-      app.updatedAt = new Date().toISOString();
-      await persistPortalProgramApplication('collective', original, app);
-      res.status(200).json({
-        success: true,
-        message: 'Đã mở lại thẩm định hồ sơ tập thể.',
-        data: app,
-      });
-    })
-  );
+  router.post('/collective/applications/:id/review/reopen', programRecall('collective'));
 
   router.post(
     '/collective/applications/:id/committee/decision',
     requireAllowedRoles('CITY_COMMITTEE'),
     portalProgramHandler(async (req, res) => {
       requireProgramActor(req);
-      const original = await requirePortalProgramApplication('collective', req.params.id);
-      if (!isProgramCityEligible('collective', original)) {
-        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
-      }
+      const original = await requireCollectiveCityWrite(req, 'decision');
       const app = structuredClone(original);
       const { outcome, notes } = (req.body || {}) as { outcome?: string; notes?: string };
       if (outcome !== 'recognized' && outcome !== 'not_recognized') {
@@ -709,10 +679,7 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     requireAllowedRoles('CITY_COMMITTEE'),
     portalProgramHandler(async (req, res) => {
       requireProgramActor(req);
-      const original = await requirePortalProgramApplication('collective', req.params.id);
-      if (!isProgramCityEligible('collective', original)) {
-        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
-      }
+      const original = await requireCollectiveCityWrite(req, 'publish');
       const app = structuredClone(original);
       const { decisionNumber, decisionDate } = (req.body || {}) as {
         decisionNumber?: string;
@@ -720,9 +687,13 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
       };
 
       const actor = resolveSessionActor(req);
+      const outcome = app.committeeDecision?.outcome ?? app.committeeOutcome ?? app.finalResult?.outcome;
+      if (outcome !== 'recognized' && outcome !== 'not_recognized') {
+        throw ApiError.conflict('Hồ sơ chưa có kết luận của Hội đồng.');
+      }
       app.status = 'published';
       app.finalResult = {
-        outcome: app.committeeDecision?.outcome || 'recognized',
+        outcome,
         decisionNumber: decisionNumber || '112/QĐ-HSVTP',
         decisionDate: decisionDate || new Date().toLocaleDateString('vi-VN'),
         publishedAt: new Date().toISOString(),
@@ -754,12 +725,12 @@ export function registerCollectiveAndEvidencePortalRoutes(router: Router): void 
     requireAllowedRoles('CITY_COMMITTEE'),
     portalProgramHandler(async (req, res) => {
       requireProgramActor(req);
-      const original = await requirePortalProgramApplication('collective', req.params.id);
-      if (!isProgramCityEligible('collective', original)) {
-        throw ApiError.conflict('Hồ sơ chưa được chuyển đến Thành phố.', 'NOT_FORWARDED');
-      }
+      const original = await requireCollectiveCityWrite(req, 'reopenDecision');
       const app = structuredClone(original);
       app.status = 'city_review_completed';
+      delete app.committeeDecision;
+      delete app.committeeOutcome;
+      delete app.finalResult;
       app.updatedAt = new Date().toISOString();
       await persistPortalProgramApplication('collective', original, app);
       res.status(200).json({

@@ -11,6 +11,10 @@ export function isNewerIndividualSubmission(
   const currentVersion = submittedRevisionOf(current ?? {});
   const incomingVersion = submittedRevisionOf(incoming);
   if (incomingVersion !== currentVersion) return incomingVersion > currentVersion;
+  // An explicit city recall legitimately moves the same submission back from committee.
+  if ((incoming.cityReviewCycle ?? 0) !== (current?.cityReviewCycle ?? 0)) {
+    return (incoming.cityReviewCycle ?? 0) > (current?.cityReviewCycle ?? 0);
+  }
   if (!(incoming.submittedToSchoolAt || incoming.submittedAt)) return false;
   return !(current?.submittedToSchoolAt || current?.submittedAt) ||
     individualReviewStages.indexOf(incoming.reviewStage) > individualReviewStages.indexOf(current.reviewStage);

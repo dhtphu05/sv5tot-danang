@@ -249,16 +249,16 @@ export async function completeRelationalCityReview(id: string, expectedVersion: 
   await apiRequest(`${workflowPath}/${encodeURIComponent(id)}/complete?track=COLLECTIVE`, { method: 'POST', body: { expectedVersion, summaryNote } });
 }
 
-export async function reopenRelationalCityReview(id: string, reason: string): Promise<void> {
-  await apiRequest(`${workflowPath}/${encodeURIComponent(id)}/reopen?track=COLLECTIVE`, { method: 'POST', body: { reason } });
+export async function reopenRelationalCityReview(id: string, reason: string, expectedVersion: number): Promise<void> {
+  await apiRequest(`${workflowPath}/${encodeURIComponent(id)}/reopen?track=COLLECTIVE`, { method: 'POST', body: { reason, expectedVersion } });
 }
 
-export async function recordRelationalCommitteeDecision(id: string, outcome: RelationalCommitteeOutcome, decisionNote: string): Promise<void> {
-  await apiRequest(`${committeePath}/decision`, { method: 'POST', body: { track: 'COLLECTIVE', applicationId: id, outcome, decisionNote } });
+export async function recordRelationalCommitteeDecision(id: string, outcome: RelationalCommitteeOutcome, decisionNote: string, expectedVersion: number): Promise<void> {
+  await apiRequest(`${committeePath}/decision`, { method: 'POST', body: { track: 'COLLECTIVE', applicationId: id, outcome, decisionNote, expectedVersion } });
 }
 
-export async function reopenRelationalCommitteeDecision(id: string, reopenReason: string): Promise<void> {
-  await apiRequest(`${committeePath}/reopen`, { method: 'POST', body: { track: 'COLLECTIVE', applicationId: id, reopenReason } });
+export async function reopenRelationalCommitteeDecision(id: string, reopenReason: string, expectedVersion: number): Promise<void> {
+  await apiRequest(`${committeePath}/reopen`, { method: 'POST', body: { track: 'COLLECTIVE', applicationId: id, reopenReason, expectedVersion } });
 }
 
 export interface RelationalPublication {

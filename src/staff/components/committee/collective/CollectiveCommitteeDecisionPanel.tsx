@@ -24,6 +24,7 @@ export interface CollectiveCommitteeDecisionPanelProps {
   setNotes: (val: string) => void;
   saveSuccessMsg: string | null;
   actionErrorMsg: string | null;
+  savingDecision: boolean;
   onSaveDecision: () => void;
   onFinalize: () => void;
   onOpenPublishModal: () => void;
@@ -38,6 +39,7 @@ export const CollectiveCommitteeDecisionPanel: React.FC<CollectiveCommitteeDecis
   setNotes,
   saveSuccessMsg,
   actionErrorMsg,
+  savingDecision,
   onSaveDecision,
   onFinalize,
   onOpenPublishModal,
@@ -150,6 +152,7 @@ export const CollectiveCommitteeDecisionPanel: React.FC<CollectiveCommitteeDecis
 
           <Button
             variant="primary"
+            isLoading={savingDecision}
             onClick={onSaveDecision}
             className="w-full justify-center h-[38px] font-bold text-[13px]"
           >

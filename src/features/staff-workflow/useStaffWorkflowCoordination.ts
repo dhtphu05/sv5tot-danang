@@ -44,7 +44,7 @@ import {
   buildCommitteeScenarioBundle,
   buildDefaultCommitteeCase,
 } from '../../staff/fixtures/committeeFixtures';
-import { isApplicationForwardedToCityScope } from '../../staff/committeeSelectors';
+import { isInCommitteeScope } from '../../staff/committeeSelectors';
 import { isIndividualAtCityForReview } from '../../staff/individualCityEligibility';
 import { SchoolForwardingRecommendation } from '../../staff/schoolReviewTypes';
 import {
@@ -160,7 +160,8 @@ function normalizeCriteriaReviewArray(
 function sanitizeBackendWorkspace(
   appId: string,
   ws: ApplicationReviewWorkspaceState,
-  currentReviewStage?: string
+  currentReviewStage?: string,
+  cityReviewCycle?: number
 ): ApplicationReviewWorkspaceState {
   if (!ws || (!isBackendMode() && appId === HERO_STAFF_APP_ID)) return ws;
 
@@ -185,6 +186,9 @@ function sanitizeBackendWorkspace(
       historyEvents: cleanHistory,
     };
   }
+
+  // A recalled workspace can have legacy completion flags without separate conclusions.
+  if (cityReviewCycle && ws.reviewStage === 'CITY') return ws;
 
   const conclusions = { ...(ws.criterionConclusions || {}) };
   const completedMap = { ...(ws.criterionCompletedMap || {}) };
@@ -398,23 +402,14 @@ export function useStaffWorkflowCoordination({
       let changed = false;
       const next: Record<string, CommitteeCaseDetail> = { ...prev };
       for (const app of staffApplications) {
-        if (!isApplicationForwardedToCityScope(app)) {
+        if (!isInCommitteeScope(app)) {
           if (next[app.applicationId]) {
             delete next[app.applicationId];
             changed = true;
           }
           continue;
         }
-        const isInCommitteeScope =
-          app.workflowStatus === 'review_completed' ||
-          app.workflowStatus === 'needs_committee_review' ||
-          app.workflowStatus === 'waiting_decision' ||
-          app.workflowStatus === 'ready_for_finalization' ||
-          app.workflowStatus === 'finalized_recognized' ||
-          app.workflowStatus === 'finalized_not_recognized' ||
-          app.committeeSummary !== null ||
-          app.finalResultSummary !== null;
-        if (isInCommitteeScope && !next[app.applicationId]) {
+        if (!next[app.applicationId]) {
           next[app.applicationId] = buildDefaultCommitteeCase(app);
           changed = true;
         }
@@ -511,7 +506,8 @@ export function useStaffWorkflowCoordination({
             backendWorkspaces[rec.applicationId] = sanitizeBackendWorkspace(
               rec.applicationId,
               remoteWs,
-              rec.currentReviewStage
+              rec.currentReviewStage,
+              rec.cityReviewCycle
             );
           }
           const inlineStuApp = (rec as any).studentApplication as
@@ -553,7 +549,8 @@ export function useStaffWorkflowCoordination({
               next[rec.applicationId] = sanitizeBackendWorkspace(
                 rec.applicationId,
                 next[rec.applicationId],
-                rec.currentReviewStage
+                rec.currentReviewStage,
+                rec.cityReviewCycle
               );
             }
           });
@@ -564,17 +561,7 @@ export function useStaffWorkflowCoordination({
         setCommitteeCasesMap((prev) => {
           const nextCases: Record<string, CommitteeCaseDetail> = {};
           for (const rec of records) {
-            if (!isApplicationForwardedToCityScope(rec)) continue;
-            const isInCommitteeScope =
-              rec.workflowStatus === 'review_completed' ||
-              rec.workflowStatus === 'needs_committee_review' ||
-              rec.workflowStatus === 'waiting_decision' ||
-              rec.workflowStatus === 'ready_for_finalization' ||
-              rec.workflowStatus === 'finalized_recognized' ||
-              rec.workflowStatus === 'finalized_not_recognized' ||
-              rec.committeeSummary !== null ||
-              rec.finalResultSummary !== null;
-            if (isInCommitteeScope) {
+            if (isInCommitteeScope(rec)) {
               const built = buildDefaultCommitteeCase(rec);
               const existing = prev[rec.applicationId];
               nextCases[rec.applicationId] = existing
@@ -909,7 +896,7 @@ export function useStaffWorkflowCoordination({
     const record = { ...data.record, criteriaReview: normalizeCriteriaReviewArray(data.record.criteriaReview) };
     const studentApplication = data.studentApplication;
     const workspace: ApplicationReviewWorkspaceState = data.workspace
-      ? sanitizeBackendWorkspace(applicationId, data.workspace, record.currentReviewStage)
+      ? sanitizeBackendWorkspace(applicationId, data.workspace, record.currentReviewStage, record.cityReviewCycle)
       : {
           ...buildFallbackBundleForStaffRecord(record).workspaceState,
           reviewStage: isIndividualAtCityForReview(record) ? 'CITY' : 'SCHOOL',
@@ -1062,10 +1049,14 @@ export function useStaffWorkflowCoordination({
       const targetRecord =
         staffApplications.find((a) => a.applicationId === selectedStaffAppId) ||
         staffApplications[0];
-      if (
-        staffUser.primaryRole === 'CITY_OFFICER' &&
-        (!targetRecord || !isIndividualAtCityForReview(targetRecord))
-      ) return;
+      const recallReason = options?.recallReason;
+      if (recallReason && (staffUser.primaryRole !== 'CITY_OFFICER' || targetRecord?.applicationId !== selectedStaffAppId)) {
+        throw new Error('Không thể thu hồi hồ sơ này. Vui lòng tải lại.');
+      }
+      if (staffUser.primaryRole === 'CITY_OFFICER' &&
+          (!targetRecord || !isIndividualAtCityForReview(targetRecord))) {
+        throw new Error('Hồ sơ chưa được chuyển lên Thành phố.');
+      }
       const appId = targetRecord?.applicationId || selectedStaffAppId;
       const fallbackBundle = targetRecord
         ? buildFallbackBundleForStaffRecord(targetRecord)
@@ -1091,7 +1082,7 @@ export function useStaffWorkflowCoordination({
           : rawCurrentStudentApp;
 
       const result = updater(currentWorkspace, currentStudentApp);
-      const effectiveNextStudentApp = result.nextStudentApp
+      let effectiveNextStudentApp: StudentApplicationData | undefined = result.nextStudentApp
         ? {
             ...result.nextStudentApp,
             otherAchievements:
@@ -1141,15 +1132,22 @@ export function useStaffWorkflowCoordination({
           unitId: staffUser.schoolReviewUnitId,
           token: targetStaffToken,
         };
+        const version = {
+          expectedSubmittedRevision: currentStudentApp.submittedRevision ?? 1,
+          expectedCityReviewCycle: targetRecord.cityReviewCycle ?? 0,
+        };
         const saveReview = apiRequest<{
           success: boolean;
-          data: StaffApplicationRecord & { workspaceState?: ApplicationReviewWorkspaceState };
+          data: StaffApplicationRecord & {
+            workspaceState?: ApplicationReviewWorkspaceState;
+            studentApplication?: StudentApplicationData;
+          };
         }>(
-          `/api/v2/portal/individual/applications/${encodeURIComponent(appId)}/review-workspace`,
+          `/api/v2/portal/individual/applications/${encodeURIComponent(appId)}/${recallReason ? 'recall' : 'review-workspace'}`,
           {
-            method: 'PUT',
-            body: {
-              expectedSubmittedRevision: currentStudentApp.submittedRevision ?? 1,
+            method: recallReason ? 'POST' : 'PUT',
+            body: recallReason ? { ...version, reason: recallReason } : {
+              ...version,
               workspaceState: result.nextWorkspace,
               workflowStatus: result.nextStaffStatus,
               schoolPreliminaryStatus: nextSchoolStatus,
@@ -1163,7 +1161,7 @@ export function useStaffWorkflowCoordination({
         );
         const isSchoolReview = staffUser.primaryRole === 'SCHOOL_OFFICER';
         const explicitlyCompletesCityReview = !isSchoolReview && result.nextStaffStatus === 'review_completed';
-        if (isSchoolReview || options?.cityWrite === 'confirmed') {
+        if (recallReason || isSchoolReview || options?.cityWrite === 'confirmed') {
           const saved = await saveReview;
           const latestActor = getApiActorContext();
           if (latestActor?.userId !== currentActor?.userId || latestActor?.role !== currentActor?.role) {
@@ -1174,6 +1172,14 @@ export function useStaffWorkflowCoordination({
               (startsReview && !saved.data.workspaceState?.hasStartedReview) ||
               (explicitlyCompletesCityReview && !['review_completed', 'needs_committee_review'].includes(saved.data.workflowStatus))) {
             throw new Error('Máy chủ chưa xác nhận thao tác xét duyệt.');
+          }
+          if (recallReason) {
+            if (saved.data.workflowStatus !== 'under_review' || !saved.data.workspaceState ||
+                saved.data.workspaceState.completedAt || saved.data.committeeSummary !== null ||
+                !saved.data.studentApplication || saved.data.cityReviewCycle !== version.expectedCityReviewCycle + 1) {
+              throw new Error('Máy chủ chưa xác nhận thu hồi hồ sơ. Vui lòng tải lại.');
+            }
+            effectiveNextStudentApp = saved.data.studentApplication;
           }
           if (isSchoolReview) confirmedSchoolReview = saved.data;
           else confirmedCityReview = saved.data;
@@ -1257,7 +1263,8 @@ export function useStaffWorkflowCoordination({
                 noteSummary:
                   cConc.conclusion === 'fail'
                     ? `Không đạt${cConc.reason ? `: ${cConc.reason}` : ''}`
-                    : cConc.reason || cr.noteSummary || 'Đạt yêu cầu tiêu chí',
+                    : cConc.reason || (staffUser.primaryRole === 'SCHOOL_OFFICER' ? cr.noteSummary : undefined) ||
+                      'Đạt yêu cầu tiêu chí',
               };
             }
             if (result.nextWorkspace.criterionCompletedMap?.[cid]) {
@@ -1280,8 +1287,7 @@ export function useStaffWorkflowCoordination({
           const isCityReviewCompleted =
             staffUser.primaryRole !== 'SCHOOL_OFFICER' &&
             options?.cityWrite !== 'autosaveEvidenceNote' &&
-            ((result.nextStaffStatus || app.workflowStatus) === 'review_completed' ||
-              completedCount === 5);
+            result.nextStaffStatus === 'review_completed';
           const flaggedCrit = nextCriteriaReview.find(
             (cr) =>
               cr.status === 'needs_discussion' ||
@@ -1327,7 +1333,8 @@ export function useStaffWorkflowCoordination({
                   submittedToCommitteeAt:
                     app.committeeSummary?.submittedToCommitteeAt || 'Vừa xong',
                 }
-              : app.committeeSummary,
+              : recallReason ? null : app.committeeSummary,
+            cityReviewCycle: recallReason ? (app.cityReviewCycle ?? 0) + 1 : app.cityReviewCycle,
             schoolReviewSummary:
               staffUser.primaryRole === 'SCHOOL_OFFICER' && app.schoolReviewSummary
                 ? {
@@ -1596,24 +1603,29 @@ export function useStaffWorkflowCoordination({
   );
 
   const handleRecordCommitteeDecision = useCallback(
-    (
+    async (
       applicationId: string,
       outcome: CommitteeDecisionOutcome,
-      internalNote: string
+      internalNote: string,
+      expectedCityReviewCycle: number
     ) => {
       if (isBackendMode()) {
-        resolveDomainServices()
-          .committeeDecision.recordIndividualDecision({
-            applicationId,
-            outcome: outcome === 'not_recognized' ? 'not_recognized' : 'recognized',
-            internalNote,
-            actor: {
-              id: staffUser.id,
-              name: staffUser.fullName,
-              role: 'CITY_COMMITTEE',
-            },
-          })
-          .catch(() => {});
+        const actor = getApiActorContext();
+        await resolveDomainServices().committeeDecision.recordIndividualDecision({
+          applicationId,
+          expectedCityReviewCycle,
+          outcome,
+          internalNote,
+          actor: {
+            id: staffUser.id,
+            name: staffUser.fullName,
+            role: 'CITY_COMMITTEE',
+          },
+        });
+        const latestActor = getApiActorContext();
+        if (latestActor?.userId !== actor?.userId || latestActor?.role !== actor?.role) {
+          throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng mở lại hồ sơ.');
+        }
       }
 
       const { nextCases, nextApps } = applyRecordCommitteeDecision(
@@ -1624,9 +1636,13 @@ export function useStaffWorkflowCoordination({
         internalNote,
         staffUser
       );
-      setCommitteeCasesMap(nextCases);
-      setStaffApplications(nextApps);
-      savePersistedStaffApplications(nextApps);
+      setCommitteeCasesMap(prev => ({ ...prev, [applicationId]: nextCases[applicationId] }));
+      const updated = nextApps.find(app => app.applicationId === applicationId);
+      if (updated) setStaffApplications(prev => {
+        const next = prev.map(app => app.applicationId === applicationId ? updated : app);
+        savePersistedStaffApplications(next);
+        return next;
+      });
 
       if (!isBackendMode() && applicationId === HERO_STAFF_APP_ID) {
         applyPrototypeScenario('waiting_final', {
@@ -1678,7 +1694,8 @@ export function useStaffWorkflowCoordination({
           name: staffUser.fullName,
           role: staffUser.roleLabel,
         });
-        if (isBackendMode()) {
+        // The full record PUT above carries the recall marker. A legacy POST cannot identify this round.
+        if (isBackendMode() && !('cityRecallId' in app && app.cityRecallId)) {
           resolveDomainServices()
             .committeeDecision.publishCollectiveResult({
               applicationId: app.id,

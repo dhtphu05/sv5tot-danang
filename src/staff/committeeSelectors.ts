@@ -177,7 +177,7 @@ export function isApplicationForwardedToCityScope(
     return true;
   }
   if (
-    app.committeeSummary !== null ||
+    app.committeeSummary != null ||
     app.workflowStatus === 'needs_committee_review' ||
     app.workflowStatus === 'waiting_decision' ||
     app.workflowStatus === 'ready_for_finalization' ||
@@ -193,6 +193,18 @@ export function isApplicationForwardedToCityScope(
   return false;
 }
 
+export function isRecalledForCityReview(app: StaffApplicationRecord): boolean {
+  return Boolean(app.cityReviewCycle && !app.committeeSummary && !app.finalResultSummary?.outcome &&
+    ['under_review', 'needs_recheck', 'supplement_requested', 'supplement_returned'].includes(app.workflowStatus));
+}
+
+export function isInCommitteeScope(app: StaffApplicationRecord): boolean {
+  return isApplicationForwardedToCityScope(app) && !isRecalledForCityReview(app) &&
+    (['review_completed', 'needs_committee_review', 'waiting_decision', 'ready_for_finalization',
+      'finalized_recognized', 'finalized_not_recognized'].includes(app.workflowStatus) ||
+      app.committeeSummary != null || Boolean(app.submittedToCommitteeAt || app.finalResultSummary?.outcome));
+}
+
 /**
  * Returns all applications that belong in the Committee operational scope (Section 17).
  * Excludes ordinary in-progress or unassigned Officer applications, and excludes unforwarded School-stage records.
@@ -201,23 +213,8 @@ export function getCommitteeQueue(
   applications: StaffApplicationRecord[],
   committeeCases: Record<string, CommitteeCaseDetail>
 ): StaffApplicationRecord[] {
-  return applications.filter((app) => {
-    if (!isApplicationForwardedToCityScope(app)) {
-      return false;
-    }
-    if (committeeCases[app.applicationId]) {
-      return true;
-    }
-    return (
-      app.workflowStatus === 'review_completed' ||
-      app.workflowStatus === 'needs_committee_review' ||
-      app.workflowStatus === 'waiting_decision' ||
-      app.workflowStatus === 'ready_for_finalization' ||
-      app.workflowStatus === 'finalized_recognized' ||
-      app.workflowStatus === 'finalized_not_recognized' ||
-      app.committeeSummary !== null
-    );
-  });
+  return applications.filter(app => isInCommitteeScope(app) ||
+    (committeeCases[app.applicationId] && !isRecalledForCityReview(app) && isApplicationForwardedToCityScope(app)));
 }
 
 /**

@@ -37,7 +37,7 @@ export interface DecisionDialogProps {
   onConfirmDecision: (
     outcome: CommitteeDecisionOutcome,
     internalNote: string
-  ) => void;
+  ) => void | Promise<void>;
 }
 
 export const DecisionDialog: React.FC<DecisionDialogProps> = ({
@@ -83,18 +83,19 @@ export const DecisionDialog: React.FC<DecisionDialogProps> = ({
     setStep('confirm');
   };
 
-  const handleFinalConfirm = () => {
+  const handleFinalConfirm = async () => {
     if (isSubmitting) return;
     setIsSubmitting(true);
-    if (simulateError) {
-      // Section 94: Do not optimistically commit; show error and keep form values
+    setErrorMessage(null);
+    try {
+      if (simulateError) throw new Error('Chưa thể ghi nhận kết luận xét chọn lúc này.');
+      await onConfirmDecision(selectedOutcome, internalNote.trim());
+      onClose();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Chưa thể ghi nhận kết luận xét chọn lúc này.');
+    } finally {
       setIsSubmitting(false);
-      setErrorMessage('Chưa thể ghi nhận kết luận xét chọn lúc này.');
-      return;
     }
-    onConfirmDecision(selectedOutcome, internalNote.trim());
-    setIsSubmitting(false);
-    onClose();
   };
 
   return (
@@ -129,6 +130,7 @@ export const DecisionDialog: React.FC<DecisionDialogProps> = ({
           <button
             type="button"
             onClick={onClose}
+            disabled={isSubmitting}
             aria-label="Đóng cửa sổ"
             className="p-1.5 rounded-[7px] text-[#607483] hover:text-[#0F2335] hover:bg-[#EAF2F8] transition-colors cursor-pointer"
           >
@@ -317,6 +319,7 @@ export const DecisionDialog: React.FC<DecisionDialogProps> = ({
                 variant="secondary"
                 size="md"
                 iconLeading={<ArrowLeft size={14} />}
+                disabled={isSubmitting}
                 onClick={() => {
                   setErrorMessage(null);
                   setStep('form');

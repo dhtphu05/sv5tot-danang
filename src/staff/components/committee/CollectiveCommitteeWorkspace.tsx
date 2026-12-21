@@ -37,7 +37,7 @@ import {
   CityRequirementJudgment,
 } from '../../collectiveTypes';
 import {
-  recordCommitteeDecision,
+  confirmCollectiveCommitteeDecision,
   finalizeCollectiveResult,
   publishCollectiveResult,
   getCollectiveApplicationById,
@@ -81,6 +81,7 @@ export const CollectiveCommitteeWorkspace: React.FC<CollectiveCommitteeWorkspace
       'Hội đồng thống nhất thông qua kết luận đạt tiêu chuẩn Tập thể Sinh viên 5 tốt cấp Thành phố Đà Nẵng.'
   );
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
+  const [savingDecision, setSavingDecision] = useState(false);
   const [actionErrorMsg, setActionErrorMsg] = useState<string | null>(null);
 
   // Active requirement metadata & reviews
@@ -122,21 +123,25 @@ export const CollectiveCommitteeWorkspace: React.FC<CollectiveCommitteeWorkspace
   const isTT02Met = appData.tt02.participatingCount === totalMembers && totalMembers > 0;
   const isTT03Met = appData.tt03.recognizedCount * 100 >= totalMembers * 20 && totalMembers > 0;
 
-  const handleSaveDecision = () => {
+  const handleSaveDecision = async () => {
+    if (savingDecision) return;
     setActionErrorMsg(null);
-    const ok = recordCommitteeDecision(appData.id, outcome, notes, {
-      name: currentUser.fullName,
-      role: currentUser.roleLabel,
-    });
-
-    if (ok) {
+    setSaveSuccessMsg(null);
+    setSavingDecision(true);
+    try {
+      const ok = await confirmCollectiveCommitteeDecision(appData.id, outcome, notes, {
+        name: currentUser.fullName, role: currentUser.roleLabel,
+      });
+      if (!ok) throw new Error('Không thể ghi nhận kết luận. Vui lòng kiểm tra điều kiện hồ sơ.');
       const refreshed = getCollectiveApplicationById(appData.id);
       if (refreshed) setAppData(refreshed);
       setSaveSuccessMsg(`Đã ghi nhận kết luận xét chọn cho ${appData.collectiveName} thành công.`);
       setTimeout(() => setSaveSuccessMsg(null), 3500);
       if (onDecisionRecorded) onDecisionRecorded();
-    } else {
-      setActionErrorMsg('Không thể ghi nhận kết luận. Vui lòng kiểm tra điều kiện hồ sơ.');
+    } catch (cause) {
+      setActionErrorMsg(cause instanceof Error ? cause.message : 'Không thể lưu kết luận. Vui lòng tải lại.');
+    } finally {
+      setSavingDecision(false);
     }
   };
 
@@ -431,6 +436,7 @@ export const CollectiveCommitteeWorkspace: React.FC<CollectiveCommitteeWorkspace
           setNotes={setNotes}
           saveSuccessMsg={saveSuccessMsg}
           actionErrorMsg={actionErrorMsg}
+          savingDecision={savingDecision}
           onSaveDecision={handleSaveDecision}
           onFinalize={handleFinalize}
           onOpenPublishModal={() => setShowPublicationModal(true)}

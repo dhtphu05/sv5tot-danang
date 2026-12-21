@@ -4,6 +4,8 @@
 
 import React from 'react';
 import { ArrowRight, Download, Search, Users } from 'lucide-react';
+import { isBackendMode } from '../../shared/config/executionMode';
+import { isProgramAtCommittee } from '../../staff/programReviewRecall';
 import { StaffRouteId, StaffUser } from '../../staff/types';
 import { CURRENT_STAFF_SEASON } from '../../staff/fixtures/staffDataset';
 import {
@@ -75,9 +77,10 @@ export const StaffCollectiveReviewRoute: React.FC<
   const isCommitteeRole = currentUser.primaryRole === 'CITY_COMMITTEE';
   const queue = useDeferredProgramQueue(currentUser, collectiveWorkspaceOpen, 'collective');
   const waitingApps = useWaitingProgramApplications(currentUser, loadWaitingCollectiveApplications, !queue.deferred);
-  const collectiveApps = mergeCollectiveCityRows(
-    getAllCollectiveApplications().filter(isCollectiveCityEligible), waitingApps
-  );
+  const intake = getAllCollectiveApplications().filter(isCollectiveCityEligible);
+  const collectiveApps = isCommitteeRole && isBackendMode()
+    ? intake.filter(isProgramAtCommittee)
+    : mergeCollectiveCityRows(intake, waitingApps);
   const selectedApp = collectiveApps.find((a) => a.id === selectedCollectiveId);
   const currentApp = selectedApp || (!collectiveWorkspaceOpen || !selectedCollectiveId
     ? collectiveApps.find((a) => a.assignedOfficerId === currentUser.id) || collectiveApps[0]
@@ -176,6 +179,7 @@ export const StaffCollectiveReviewRoute: React.FC<
             currentOfficerId={currentUser.id}
             currentUserRole={currentUser.roleLabel}
             isManager={isManager}
+            canRecall={currentUser.primaryRole === 'CITY_OFFICER'}
             explanations={explanations}
           />
         )}

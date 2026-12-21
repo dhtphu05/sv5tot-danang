@@ -25,6 +25,9 @@ import {
   Users,
   Building2,
 } from 'lucide-react';
+import { isBackendMode } from '../../shared/config/executionMode';
+import { canRecallProgramReview, isProgramAtCommittee, recallProgramReview } from '../../staff/programReviewRecall';
+import { RecallReviewDialog } from '../../staff/components/review/RecallReviewDialog';
 import { StaffRouteId, StaffUser } from '../../staff/types';
 import { triggerBrowserDownload } from '../../staff/exportService';
 import { ProgramForwardingDocumentButton } from '../../staff/components/review/ProgramForwardingDocumentButton';
@@ -73,6 +76,8 @@ import {
   completeWhiteBirdOfficerReviewForCommittee,
   confirmWhiteBirdCommitteeSubmission,
   recordWhiteBirdCommitteeDecision,
+  confirmWhiteBirdCommitteeDecision,
+  cacheWhiteBirdApplication,
 } from '../../components/white-bird/whiteBirdStore';
 
 const DRAFT_STATUS_BADGE = 'bg-[#F1F5F9] text-[#475569] border-[#CBD5E1]';
@@ -108,6 +113,8 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   const [storeTick, setStoreTick] = useState(0);
   const { selectedId: selectedAppId, setSelectedId: setSelectedAppId, workspaceOpen, setWorkspaceOpen } =
     useProgramReviewSelection('white_bird_review');
+  const [recallId, setRecallId] = useState<string>();
+  const [savingDecision, setSavingDecision] = useState(false);
   const [submittingToCommittee, setSubmittingToCommittee] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | WhiteBirdCategory>('ALL');
@@ -143,9 +150,10 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   const submittedApps = useMemo(() => {
     void storeTick;
     const intake = getSubmittedWhiteBirdApplicationsForUdn();
+    if (isBackendMode() && currentUser.primaryRole === 'CITY_COMMITTEE') return intake.filter(isProgramAtCommittee);
     const intakeIds = new Set(intake.map((app) => app.id));
     return [...intake, ...waitingApps.filter((app) => !intakeIds.has(app.id))];
-  }, [storeTick, waitingApps]);
+  }, [storeTick, waitingApps, currentUser.primaryRole]);
 
   const filteredApps = useMemo(
     () => filterWhiteBirdReviewList(submittedApps, { searchQuery, category: categoryFilter, status: statusFilter }),
@@ -156,6 +164,10 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     return submittedApps.find((a) => a.id === selectedAppId) || null;
   }, [submittedApps, selectedAppId]);
   const canReviewAtCity = Boolean(activeApp && isWhiteBirdCityEligible(activeApp));
+  const canGrade = canReviewAtCity && currentUser.primaryRole !== 'CITY_COMMITTEE' &&
+    (!isBackendMode() || (activeApp && !isProgramAtCommittee(activeApp)));
+  const canRecall = isBackendMode() && currentUser.primaryRole === 'CITY_OFFICER' &&
+    activeApp && canRecallProgramReview(activeApp);
   const cityReviewId = workspaceOpen && canReviewAtCity && currentUser.primaryRole === 'CITY_OFFICER'
     ? activeApp?.id : undefined;
   const cityAi = useCityAiReview('WHITE_BIRD', currentUser.id, cityReviewId, activeApp?.submittedRevision);
@@ -240,7 +252,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     reqId: WhiteBirdRequirementId,
     judgment: WhiteBirdRequirementJudgment
   ) => {
-    if (!activeApp || !canReviewAtCity || explanations.loading || explanationWrites.busy) return;
+    if (!activeApp || !canGrade || explanations.loading || explanationWrites.busy) return;
     const note =
       reqId === 'WB01'
         ? activeApp.wb01ReviewerNote || ''
@@ -248,7 +260,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
         ? activeApp.wb02ReviewerNote || ''
         : activeApp.wb03ReviewerNote || '';
     try {
-      const result = explanations.capabilities?.enabled || explanations.error
+      const result = isBackendMode()
         ? await explanationWrites.run(() => confirmWhiteBirdRequirementReview(activeApp.id, reqId, judgment, note, currentUser.fullName))
         : reviewWhiteBirdRequirement(activeApp.id, reqId, judgment, note, currentUser.fullName);
       if (result) showToast(`Đã cập nhật đánh giá ${reqId}`);
@@ -258,7 +270,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   };
 
   const handleRequestSupplement = () => {
-    if (!activeApp || !canReviewAtCity || legacySupplementsLocked) return;
+    if (!activeApp || !canGrade || legacySupplementsLocked) return;
     if (!supplementNoteInput.trim()) {
       showToast('Vui lòng nhập nội dung yêu cầu sinh viên bổ sung hồ sơ.');
       return;
@@ -272,13 +284,16 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
   };
 
   const handleForwardToCommittee = async () => {
-    if (!activeApp || !canReviewAtCity || committeeBlocked || explanations.loading || submittingToCommittee || explanationWrites.busy) return;
+    if (!activeApp || !canGrade || committeeBlocked || explanations.loading || submittingToCommittee || explanationWrites.busy) return;
     setSubmittingToCommittee(true);
     try {
-      const result = explanations.capabilities?.enabled || explanations.error
+      const result = isBackendMode()
         ? await explanationWrites.run(() => confirmWhiteBirdCommitteeSubmission(activeApp.id, councilNoteInput, currentUser.fullName))
         : completeWhiteBirdOfficerReviewForCommittee(activeApp.id, councilNoteInput, currentUser.fullName);
-      if (result) showToast('Đã hoàn tất thẩm định và trình Hội đồng xét duyệt Giải thưởng 9/1 cấp Thành phố!');
+      if (result) {
+        showToast('Đã hoàn tất thẩm định và trình Hội đồng xét duyệt Giải thưởng 9/1 cấp Thành phố!');
+        explanations.reload();
+      }
     } catch (cause) {
       showToast(getProgramError(cause));
       explanations.reload();
@@ -287,20 +302,22 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
     }
   };
 
-  const handleCommitteeDecision = (outcome: 'recognized' | 'not_recognized') => {
-    if (!activeApp || !canReviewAtCity) return;
-    recordWhiteBirdCommitteeDecision(
-      activeApp.id,
-      outcome,
-      decisionNumberInput,
-      councilNoteInput,
-      currentUser.fullName
-    );
-    showToast(
-      outcome === 'recognized'
-        ? `Đã công nhận đạt Giải thưởng 9/1 cho đề cử: ${activeApp.nominationTitle}`
-        : `Đã ghi nhận kết quả chưa đạt Giải thưởng cho đề cử: ${activeApp.nominationTitle}`
-    );
+  const handleCommitteeDecision = async (outcome: 'recognized' | 'not_recognized') => {
+    if (!activeApp || !canReviewAtCity || savingDecision) return;
+    setSavingDecision(true);
+    try {
+      const save = isBackendMode() ? confirmWhiteBirdCommitteeDecision : recordWhiteBirdCommitteeDecision;
+      const result = await save(activeApp.id, outcome, decisionNumberInput, councilNoteInput, currentUser.fullName);
+      if (result) showToast(
+        outcome === 'recognized'
+          ? `Đã công nhận đạt Giải thưởng 9/1 cho đề cử: ${activeApp.nominationTitle}`
+          : `Đã ghi nhận kết quả chưa đạt Giải thưởng cho đề cử: ${activeApp.nominationTitle}`
+      );
+    } catch (cause) {
+      showToast(getProgramError(cause));
+    } finally {
+      setSavingDecision(false);
+    }
   };
 
   // ---------------------------------------------------------------------------
@@ -340,6 +357,18 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
           </div>
 
           <div className="flex items-center gap-2">
+            {canRecall && (
+              <Button variant="secondary" size="sm" onClick={() => setRecallId(activeApp.id)}>Thu hồi và xét lại</Button>
+            )}
+            {canRecall && recallId === activeApp.id && (
+              <RecallReviewDialog onClose={() => setRecallId(undefined)} onConfirm={async reason => {
+                const saved = await recallProgramReview(activeApp, reason);
+                cacheWhiteBirdApplication(saved);
+                setRecallId(undefined);
+                explanations.reload();
+                showToast('Đã thu hồi hồ sơ để xét lại.');
+              }} />
+            )}
             {queue.deferred ? (
               <button type="button" onClick={queue.requestQueue} disabled={queue.requested}
                 className="h-8 px-2.5 text-[12px] font-semibold bg-[#F8FBFD] border border-[#DCE7EE] rounded-lg">
@@ -601,7 +630,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
             >
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EDF3F8] pb-3">
                 <h2 className="text-[15px] font-bold text-[#172A3A]">{sec.title}</h2>
-                {canReviewAtCity && (currentUser.primaryRole === 'CITY_COMMITTEE' ? (
+                {canReviewAtCity && (!canGrade ? (
                   <span
                     className={`px-3 py-1 rounded-lg text-[12px] font-bold border inline-flex items-center gap-1 ${
                       sec.judgment === 'approved'
@@ -722,7 +751,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
               <MessageSquareWarning size={17} className="text-[#D97706]" />
               <span>{legacySupplementsLocked ? 'Thẩm định cấp Thành phố' : 'Thẩm định cấp Thành phố & Yêu cầu bổ sung'}</span>
             </h3>
-            {currentUser.primaryRole === 'CITY_COMMITTEE' ? (
+            {!canGrade ? (
               <div className="text-[12.5px] text-[#475569] bg-[#F8FBFD] border border-[#DCE7EE] rounded-lg p-3.5 space-y-1.5">
                 <div>
                   <strong>Kết quả rà soát của Tổ thẩm định Thành phố:</strong>{' '}
@@ -767,7 +796,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
               <Award size={17} className="text-[#0D78AE]" />
               <span>Quyết định của Hội đồng xét duyệt Giải thưởng “9/1” cấp Thành phố</span>
             </h3>
-            {currentUser.primaryRole === 'CITY_COMMITTEE' || currentUser.primaryRole === 'ADMIN' ? (
+            {currentUser.primaryRole === 'CITY_COMMITTEE' || (!isBackendMode() && currentUser.primaryRole === 'ADMIN') ? (
               <>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   <input
@@ -789,7 +818,8 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
                   <Button
                     type="button"
                     variant="primary"
-                    onClick={() => handleCommitteeDecision('recognized')}
+                    disabled={savingDecision}
+                    onClick={() => void handleCommitteeDecision('recognized')}
                   >
                     <Award size={14} className="mr-1.5" />
                     Công nhận đạt Giải thưởng 9/1
@@ -797,7 +827,8 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
                   <Button
                     type="button"
                     variant="secondary"
-                    onClick={() => handleCommitteeDecision('not_recognized')}
+                    disabled={savingDecision}
+                    onClick={() => void handleCommitteeDecision('not_recognized')}
                   >
                     Không công nhận kỳ này
                   </Button>

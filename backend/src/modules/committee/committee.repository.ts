@@ -31,6 +31,7 @@ export interface ICommitteeRepository {
     applicationId: string;
     outcome: CommitteeOutcome;
     decisionNote?: string;
+    expectedVersion?: number;
     decidedByUserId: string;
     decidedByNameSnapshot: string;
   }): Promise<CommitteeDecisionRecordDto>;
@@ -40,6 +41,7 @@ export interface ICommitteeRepository {
     applicationId: string;
     reopenedByUserId: string;
     reopenReason?: string;
+    expectedVersion?: number;
   }): Promise<void>;
 
   getActiveDecision(track: ApplicationTrack, applicationId: string): Promise<CommitteeDecisionRecordDto | null>;

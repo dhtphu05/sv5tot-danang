@@ -6,6 +6,9 @@ import {
   loadRelationalCityCollectives,
   loadRelationalCityDetail,
   projectRelationalCityCollective,
+  recordRelationalCommitteeDecision,
+  reopenRelationalCityReview,
+  reopenRelationalCommitteeDecision,
   saveRelationalCityJudgment,
   type RelationalCityDetail,
 } from '../staff/components/review/relationalCollectiveCity';
@@ -29,6 +32,22 @@ const detail: RelationalCityDetail = {
   },
   requirements: [{ requirementCode: 'TT01', tt01DecisionNumber: '01/QĐ', evidenceLinks: [{ evidenceObjectId: 'file-id', fileName: 'qd.pdf', mimeType: 'application/pdf' }] }],
 };
+
+test('relational collective recall and committee actions send the displayed version', async (t) => {
+  const calls: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', async (_input: string | Request | URL, init?: RequestInit) => {
+    calls.push(JSON.parse(String(init?.body)));
+    return Response.json({ success: true, data: {} });
+  });
+  await reopenRelationalCityReview('TT', 'Rà soát', 3);
+  await recordRelationalCommitteeDecision('TT', 'RECOGNIZED', 'Đủ điều kiện', 5);
+  await reopenRelationalCommitteeDecision('TT', 'Xem lại', 6);
+  assert.deepEqual(calls, [
+    { reason: 'Rà soát', expectedVersion: 3 },
+    { applicationId: 'TT', track: 'COLLECTIVE', outcome: 'RECOGNIZED', decisionNote: 'Đủ điều kiện', expectedVersion: 5 },
+    { applicationId: 'TT', track: 'COLLECTIVE', reopenReason: 'Xem lại', expectedVersion: 6 },
+  ]);
+});
 
 test('projects only City-eligible Prisma applications and preserves school and City dates', () => {
   assert.equal(projectRelationalCityCollective({ ...detail, application: { ...detail.application, workflowStatus: 'SCHOOL_REVIEW' } }), null);

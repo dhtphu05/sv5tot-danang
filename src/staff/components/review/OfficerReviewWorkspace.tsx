@@ -82,6 +82,8 @@ import {
 } from 'lucide-react';
 import { CityAiContext, useCityAiReview } from './CityAiReview';
 import { CityAiPanel } from './CityAiPanel';
+import { RecallReviewDialog } from './RecallReviewDialog';
+import { buildReopenApplicationReviewMutation } from '../../../entities/review/officerReviewMutators';
 import { isBackendMode } from '../../../shared/config/executionMode';
 import { BackendApiError } from '../../../shared/api/httpClient';
 import { UnitAmendmentEditor } from '../school/UnitAmendmentEditor';
@@ -133,7 +135,7 @@ export interface OfficerReviewWorkspaceProps {
         deadline: string;
       };
     },
-    options?: { cityWrite: 'confirmed' | 'autosaveEvidenceNote' },
+    options?: { cityWrite: 'confirmed' | 'autosaveEvidenceNote'; recallReason?: string },
   ) => void | Promise<void>;
 }
 
@@ -332,6 +334,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     scope: selectedScope,
   });
 
+  const [recallOpen, setRecallOpen] = useState(false);
   const [isCompleteDialogOpen, setIsCompleteDialogOpen] =
     useState<boolean>(false);
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] =
@@ -346,10 +349,15 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     window.setTimeout(() => setToastFeedback(null), 3200);
   }, []);
 
-  const isCityPublished =
+  const finalResult = applicationRecord?.finalResultSummary;
+  const isCityFinal =
+    studentApp?.reviewStage === 'COMPLETED' ||
+    applicationRecord?.workflowStatus === 'ready_for_finalization' ||
+    applicationRecord?.currentReviewStage === 'COMPLETED' ||
+    Boolean(finalResult?.outcome || finalResult?.isPublished || finalResult?.decisionNumber ||
+      finalResult?.publishedAt || finalResult?.decidedAt) ||
     applicationRecord?.workflowStatus === 'finalized_recognized' ||
-    applicationRecord?.workflowStatus === 'finalized_not_recognized' ||
-    Boolean(applicationRecord?.finalResultSummary?.isPublished);
+    applicationRecord?.workflowStatus === 'finalized_not_recognized';
 
   const isSchoolForwarded =
     applicationRecord?.schoolPreliminaryStatus === 'forwarded_to_city' ||
@@ -363,24 +371,19 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
   const committeeBlocked = explanationBlocksCommittee(explanations);
   const explanationWrites = explanations.writes;
 
-  const canReopenCompletedReview = Boolean(
-    applicationRecord &&
-      (isSchoolStage
-        ? currentUser.primaryRole === 'SCHOOL_OFFICER' &&
-          !isSchoolForwarded &&
-          accessCheck.reason !== 'cross_unit_forbidden'
-        : (currentUser.primaryRole === 'CITY_OFFICER' ||
-            currentUser.primaryRole === 'CITY_MANAGER' ||
-            currentUser.primaryRole === 'ADMIN') &&
-          isSchoolForwarded &&
-          !isCityPublished)
-  );
-
+  const canReopenSchool = Boolean(isSchoolStage && applicationRecord &&
+    currentUser.primaryRole === 'SCHOOL_OFFICER' && !isSchoolForwarded &&
+    accessCheck.reason !== 'cross_unit_forbidden');
+  const pendingCity = !isSchoolStage && Boolean(applicationRecord && (
+    ['review_completed', 'needs_committee_review', 'waiting_decision'].includes(applicationRecord.workflowStatus) ||
+    applicationRecord.submittedToCommitteeAt || applicationRecord.committeeSummary?.submittedToCommitteeAt
+  ));
+  const canRecallCity = pendingCity && !submittedVersionStale && !awaitingCityTransfer &&
+    currentUser.primaryRole === 'CITY_OFFICER' && isSchoolForwarded && !isCityFinal;
   const effectiveCanMutate = !submittedVersionStale && !awaitingCityTransfer &&
-    (accessCheck.canMutate || canReopenCompletedReview);
-  const effectiveIsReadOnly = Boolean(
-    awaitingCityTransfer || (accessCheck.isReadOnly && !canReopenCompletedReview)
-  );
+    (isSchoolStage || !(pendingCity || isCityFinal)) && (accessCheck.canMutate || canReopenSchool);
+  const effectiveIsReadOnly = !effectiveCanMutate;
+  const canReopen = isSchoolStage ? effectiveCanMutate : canRecallCity;
 
   const dossierReview = useMemo(
     () => evaluateApplicationDossierReview(workspaceState, effectiveStudentApp),
@@ -558,7 +561,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     if (mutationInProgress.current || submittedVersionStale) return false;
     mutationInProgress.current = true;
     try {
-      if (explanations.capabilities?.enabled || explanations.error || explanations.loading) {
+      if ((!isSchoolStage && isBackendMode()) || explanations.capabilities?.enabled || explanations.error || explanations.loading) {
         // Notes are emitted per keystroke. Waiting on each one would discard the rest of the text.
         if (intent === 'autosaveEvidenceNote') await onMutateWorkspaceState(updater, { cityWrite: intent });
         else await explanationWrites.run(async () => onMutateWorkspaceState(updater, { cityWrite: 'confirmed' }));
@@ -576,7 +579,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     } finally {
       mutationInProgress.current = false;
     }
-  }, [explanations.capabilities?.enabled, explanations.error, explanations.loading, explanationWrites.run, onMutateWorkspaceState, showToast, submittedVersionStale]);
+  }, [isSchoolStage, explanations.capabilities?.enabled, explanations.error, explanations.loading, explanationWrites.run, onMutateWorkspaceState, showToast, submittedVersionStale]);
 
   const reloadSubmittedVersion = async () => {
     try {
@@ -633,8 +636,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
       applicationRecord.schoolPreliminaryStatus === 'recommended_forwarding' ||
       applicationRecord.schoolPreliminaryStatus === 'not_recommended' ||
       applicationRecord.schoolPreliminaryStatus === 'forwarded_to_city'
-    : applicationRecord.workflowStatus === 'review_completed' ||
-      Boolean(workspaceState.completedAt);
+    : pendingCity || isCityFinal;
   const hasUnitAmendment = Boolean(applicationRecord.lastUnitAmendment ||
     ('lastUnitAmendment' in studentApp && studentApp.lastUnitAmendment));
   const unitResolvedRequest = applicationRecord.supplementSummary?.latestRequest?.resolutionLabel === 'Đơn vị đã xử lý';
@@ -642,6 +644,20 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
   return (
     <CityAiContext.Provider value={cityAi}>
     <div className="flex-1 min-w-0 bg-[#F4F7FA] p-4 lg:p-5 xl:p-6 max-w-[1720px] 2xl:max-w-[1840px] w-full mx-auto space-y-3.5">
+      {recallOpen && canRecallCity && (
+        <RecallReviewDialog
+          onClose={() => setRecallOpen(false)}
+          onConfirm={async reason => {
+            await onMutateWorkspaceState(
+              prev => buildReopenApplicationReviewMutation(prev, currentUser, false),
+              { cityWrite: 'confirmed', recallReason: reason }
+            );
+            setRecallOpen(false);
+            explanations.reload();
+            showToast('Đã thu hồi hồ sơ. Bạn có thể xét lại từng tiêu chí.');
+          }}
+        />
+      )}
       {awaitingCityTransfer ? (
         <div role="status" className="rounded-[6px] border border-[#DCE7EE] bg-white px-4 py-3 text-[13px] text-[#334E68]">
           <strong>Chờ Trường chuyển giao</strong> · Hồ sơ đang ở chế độ chỉ xem.
@@ -808,10 +824,10 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
                 <CheckCircle2 size={13.5} />
                 <span>{isSchoolStage ? 'Đã hoàn tất xét sơ tuyển' : 'Đã hoàn tất thẩm định'}</span>
               </span>
-              {!effectiveIsReadOnly && (
+              {canReopen && (
                 <button
                   type="button"
-                  onClick={handleReopenApplicationReview}
+                  onClick={isSchoolStage ? handleReopenApplicationReview : () => setRecallOpen(true)}
                   title="Hoàn tác chốt kết quả để mở lại xét duyệt hồ sơ này"
                   className="h-[32px] px-2.5 rounded-[5px] bg-white hover:bg-[#FFFBEB] text-[#B45309] border border-[#FADDB6] hover:border-[#F59E0B] font-bold text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
@@ -848,7 +864,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         </div>
       </div>
 
-      {isApplicationCompleted && !effectiveIsReadOnly && (
+      {isApplicationCompleted && canReopen && (
         <div className="w-full rounded-[6px] px-4 py-2.5 bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-[12.5px]">
             <CheckCircle2 size={16} className="text-[#10A37F] shrink-0" />
@@ -868,11 +884,11 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
             <button
               type="button"
-              onClick={handleReopenApplicationReview}
+              onClick={isSchoolStage ? handleReopenApplicationReview : () => setRecallOpen(true)}
               className="h-[32px] px-3 rounded-[5px] bg-white hover:bg-[#FFFBEB] text-[#B45309] border border-[#F59E0B] font-bold text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <RotateCcw size={12.5} />
-              <span>Hoàn tác chốt & Xét lại</span>
+              <span>{isSchoolStage ? 'Hoàn tác chốt & Xét lại' : 'Thu hồi và xét lại'}</span>
             </button>
             <button
               type="button"

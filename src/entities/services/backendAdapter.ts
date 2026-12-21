@@ -661,15 +661,20 @@ export const backendServicesAdapter: DomainServicesBundle = {
   },
 
   committeeDecision: {
-    async recordIndividualDecision({ applicationId, outcome, internalNote, actor }) {
+    async recordIndividualDecision({ applicationId, outcome, internalNote, actor, expectedCityReviewCycle = 0 }) {
       const res = await apiRequest<{ success: boolean; data: StaffApplicationRecord }>(
         `/api/v2/portal/individual/applications/${encodeURIComponent(applicationId)}/committee-decision`,
         {
           method: 'POST',
           actor: toActorHeader(actor),
-          body: { outcome, internalNote, actor },
+          body: { outcome, internalNote, actor, expectedCityReviewCycle },
         }
       );
+      if (!res?.success || res.data?.applicationId !== applicationId ||
+          (res.data.cityReviewCycle ?? 0) !== expectedCityReviewCycle ||
+          res.data.finalResultSummary?.outcome !== outcome) {
+        throw new Error('Máy chủ chưa xác nhận kết luận. Vui lòng tải lại hồ sơ.');
+      }
       return res.data;
     },
 

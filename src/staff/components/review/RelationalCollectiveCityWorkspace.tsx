@@ -11,6 +11,7 @@ import { getProgramError, openProgramDocument, resolveProgramEvidence } from '..
 import { getRelationalCollectiveCriteria, type ProgramReviewCriterion } from '../school/programReviewData';
 import { ProgramForwardingDocumentButton } from './ProgramForwardingDocumentButton';
 import { EXPLANATION_COMMITTEE_BLOCK, explanationBlocksCommittee, type ExplanationDetail } from '../school/useSchoolCityExplanations';
+import { RecallReviewDialog } from './RecallReviewDialog';
 import { ReviewExplanationNotice } from './ReviewExplanationNotice';
 import { locateProgramEvidence } from './reviewEvidenceLocation';
 import { CityAiFile } from './CityAiPanel';
@@ -41,6 +42,7 @@ export function RelationalCollectiveCityWorkspace({ application, currentUser, on
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [recallOpen, setRecallOpen] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [note, setNote] = useState('');
   const id = application.id;
@@ -149,10 +151,17 @@ export function RelationalCollectiveCityWorkspace({ application, currentUser, on
             <label className="block text-xs font-semibold text-[#526B7C]">Nhận xét tổng hợp<textarea className={`${fieldClass} mt-1`} value={note} maxLength={2000} rows={2} onChange={(event) => setNote(event.target.value)} /></label>
             <Button size="sm" variant="primary" disabled={busy || !hasAllJudgments || hasOpenSupplements || explanationCommitteeBlocked || explanationWrites?.busy} onClick={() => void run(() => completeRelationalCityReview(id, detail.application.version, note.trim()), 'Đã hoàn tất thẩm định và chuyển hồ sơ đến Hội đồng.').catch(() => undefined)}>Hoàn tất và trình Hội đồng</Button>
           </div>}
-          {canReviewAtCity && (awaitingCouncil || reviewed) && (isOfficer || isManager) && (
+          {canReviewAtCity && ((isOfficer && (awaitingCouncil || reviewed)) || (isManager && reviewed)) && (
             <div className={cardClass}>
               {current.cityReviewSummaryNote && <p className="whitespace-pre-wrap text-sm text-[#526B7C]">{current.cityReviewSummaryNote}</p>}
-              <Button size="sm" disabled={busy} onClick={() => void run(() => reopenRelationalCityReview(id, ''), 'Đã mở lại thẩm định Thành phố.').catch(() => undefined)}>Mở lại thẩm định</Button>
+              <Button size="sm" disabled={busy || explanationWrites?.busy} onClick={() => setRecallOpen(true)}>Thu hồi và xét lại</Button>
+              {recallOpen && <RecallReviewDialog
+                onClose={() => setRecallOpen(false)}
+                onConfirm={async reason => {
+                  await run(() => reopenRelationalCityReview(id, reason, detail.application.version), 'Đã thu hồi hồ sơ để xét lại.');
+                  setRecallOpen(false);
+                }}
+              />}
             </div>
           )}
           {canReviewAtCity && (isCommittee && (awaitingCouncil || unpublishedDecision) || current.finalResult) && (
@@ -277,8 +286,8 @@ function RelationalCommitteeActions({ application, canDecide, canPublish, busy, 
       {canDecide && <>
         <label className="block text-xs font-semibold text-[#526B7C]">Nhận xét của Hội đồng<textarea className={`${fieldClass} mt-1`} value={decisionNote} maxLength={2000} rows={2} onChange={(event) => setDecisionNote(event.target.value)} /></label>
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" size="sm" disabled={busy} onClick={() => void run(() => recordRelationalCommitteeDecision(application.id, 'RECOGNIZED', decisionNote.trim()), 'Đã ghi kết luận công nhận.').catch(() => undefined)}>Công nhận</Button>
-          <Button size="sm" disabled={busy} onClick={() => void run(() => recordRelationalCommitteeDecision(application.id, 'NOT_RECOGNIZED', decisionNote.trim()), 'Đã ghi kết luận không công nhận.').catch(() => undefined)}>Không công nhận</Button>
+          <Button variant="primary" size="sm" disabled={busy} onClick={() => void run(() => recordRelationalCommitteeDecision(application.id, 'RECOGNIZED', decisionNote.trim(), application.relationalCityRecord.version), 'Đã ghi kết luận công nhận.').catch(() => undefined)}>Công nhận</Button>
+          <Button size="sm" disabled={busy} onClick={() => void run(() => recordRelationalCommitteeDecision(application.id, 'NOT_RECOGNIZED', decisionNote.trim(), application.relationalCityRecord.version), 'Đã ghi kết luận không công nhận.').catch(() => undefined)}>Không công nhận</Button>
         </div>
       </>}
       {canPublish && <>
@@ -289,7 +298,7 @@ function RelationalCommitteeActions({ application, canDecide, canPublish, busy, 
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" size="sm" disabled={busy || fields.some(([field]) => !publication[field].trim())} onClick={() => setPublishOpen(true)}>Công bố kết quả</Button>
-          <Button size="sm" disabled={busy} onClick={() => void run(() => reopenRelationalCommitteeDecision(application.id, ''), 'Đã mở lại kết luận Hội đồng.').catch(() => undefined)}>Mở lại kết luận</Button>
+          <Button size="sm" disabled={busy} onClick={() => void run(() => reopenRelationalCommitteeDecision(application.id, '', application.relationalCityRecord.version), 'Đã mở lại kết luận Hội đồng.').catch(() => undefined)}>Mở lại kết luận</Button>
         </div>
         <Dialog isOpen={publishOpen} title="Xác nhận công bố kết quả" description={`Công bố kết quả của ${application.collectiveName} theo quyết định ${publication.decisionNumber}.`} onClose={() => { if (!busy) setPublishOpen(false); }} primaryAction={{ label: 'Xác nhận công bố', onClick: publish, isLoading: busy }} secondaryAction={{ label: 'Quay lại', onClick: () => { if (!busy) setPublishOpen(false); } }}>
           {publishError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{publishError}</p>}

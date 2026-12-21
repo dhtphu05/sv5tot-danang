@@ -7,7 +7,6 @@ import {
   lockIndividualRevisionRow, readIndividualRevisionRecords, writePortalApplicationRecord,
 } from '../applicationRevisions/individualRevisionAdapter';
 import { canUseApplicationRevision } from '../applicationRevisions/revisionPolicy';
-import { findSchoolCityWindow, readSchoolCityWindows } from '../schoolCityExplanations/policy';
 import { findSchoolCityTarget } from '../schoolCityExplanations/targets';
 import { submittedRevisionOf, type RevisionActor, type RevisionApplication, type RevisionTx } from '../applicationRevisions/revisionTypes';
 
@@ -65,14 +64,14 @@ export async function captureIndividualUnitWrite(
   options?: { studentSupplementResponse?: boolean; cityExplanationReview?: 'grading' | 'decision' },
 ): Promise<IndividualUnitWrite | undefined> {
   if (!isNeonDbSyncEnabled()) return;
-  const cityWindows = options?.cityExplanationReview && ['CITY_OFFICER', 'CITY_MANAGER', 'CITY_COMMITTEE', 'ADMIN'].includes(actor.role)
-    ? readSchoolCityWindows().filter((window) => window.track === 'INDIVIDUAL') : [];
+  // Handoff, recall and council decisions must share a lock even outside the explanations pilot.
+  const cityWrite = options?.cityExplanationReview && ['CITY_OFFICER', 'CITY_MANAGER', 'CITY_COMMITTEE', 'ADMIN'].includes(actor.role);
   const supportsUnitWrite = ['SCHOOL_OFFICER', 'ADMIN', 'STUDENT'].includes(actor.role);
-  if (!supportsUnitWrite && !cityWindows.length) return;
+  if (!supportsUnitWrite && !cityWrite) return;
   const configured = process.env.UNIT_AMENDMENTS_ALLOWLIST;
   const studentSupplementResponse = options?.studentSupplementResponse && actor.role === 'STUDENT';
   const cached = portalState.studentApplications[id];
-  if (!cityWindows.length && !studentSupplementResponse && !configured?.includes('individual:') &&
+  if (!cityWrite && !studentSupplementResponse && !configured?.includes('individual:') &&
       !cached?.lastUnitAmendment && !individualUnitWriteVersion(cached ?? {})) return;
   const prisma = await dbManager.getClient();
   return prisma.$transaction(async (tx) => {
@@ -85,9 +84,9 @@ export async function captureIndividualUnitWrite(
       },
     });
     if (!relational?.submittedToSchoolAt) return;
-    const cityTarget = cityWindows.length ? await findSchoolCityTarget(tx, 'INDIVIDUAL', id) : null;
-    const cityWindow = cityTarget && findSchoolCityWindow(cityWindows, cityTarget.season, 'INDIVIDUAL', cityTarget.unitId);
-    const cityExplanationReview = cityWindow && new Date() >= cityWindow.opensAt;
+    const cityTarget = cityWrite ? await findSchoolCityTarget(tx, 'INDIVIDUAL', id) : null;
+    if (cityWrite && cached?.cityReviewCycle && !cityTarget) throw conflict();
+    const cityExplanationReview = Boolean(cityTarget);
     if (!cityExplanationReview && !supportsUnitWrite) return;
     if (cityExplanationReview && options?.cityExplanationReview === 'grading' && !cityTarget?.isCityReview) {
       throw ApiError.conflict('Hồ sơ đã kết thúc thẩm định. Vui lòng tải lại trước khi tiếp tục.', 'CITY_REVIEW_CLOSED');
@@ -151,6 +150,7 @@ export async function commitIndividualUnitWrite(
     if (!relational || relational.version !== guard.relational.version ||
       relational.schoolPreliminaryStatus !== guard.relational.schoolPreliminaryStatus ||
       relational.currentReviewStage !== guard.relational.currentReviewStage ||
+      relational.cityWorkflowStatus !== guard.relational.cityWorkflowStatus ||
       relational.schoolReviewUnitId !== guard.relational.schoolReviewUnitId ||
       !isDeepStrictEqual(relational.supplementRequests, guard.relational.supplementRequests) ||
       !isDeepStrictEqual(current.application, guard.application) || !isDeepStrictEqual(current.staff, guard.initialCityWorkspace ? undefined : guard.staff)) {

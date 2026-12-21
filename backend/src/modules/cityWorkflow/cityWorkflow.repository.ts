@@ -87,7 +87,7 @@ export interface ICityWorkflowRepository {
 
   reopenIndividualReview(applicationId: string, officerUserId: string, reason?: string): Promise<void>;
 
-  reopenCollectiveReview(applicationId: string, officerUserId: string, reason?: string): Promise<void>;
+  reopenCollectiveReview(applicationId: string, officerUserId: string, reason?: string, expectedVersion?: number, actorRole?: string): Promise<void>;
 
   getIndividualJudgments(applicationId: string): Promise<CityCriterionJudgmentDto[]>;
 

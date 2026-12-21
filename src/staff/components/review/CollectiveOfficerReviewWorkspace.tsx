@@ -56,6 +56,9 @@ import {
   canCompleteCityReview,
   getCollectiveApplicationById,
 } from '../../collectiveStore';
+import { cacheCollectiveApplication } from '../../collective/collectiveStoreCore';
+import { canRecallProgramReview, recallProgramReview } from '../../programReviewRecall';
+import { RecallReviewDialog } from './RecallReviewDialog';
 import { Button } from '../../../components/buttons/Button';
 import { FileTypeIcon } from '../../../components/evidence/FileTypeIcon';
 import { CollectiveDeclaredContentCards } from './collective/CollectiveDeclaredContentCards';
@@ -83,6 +86,7 @@ export interface CollectiveOfficerReviewWorkspaceProps {
   currentOfficerId?: string;
   currentUserRole?: string;
   isManager?: boolean;
+  canRecall?: boolean;
   explanations?: ExplanationDetail;
 }
 
@@ -93,10 +97,11 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
   currentOfficerId = 'staff-off-nam',
   currentUserRole = 'Cán bộ xét duyệt',
   isManager = false,
+  canRecall = false,
   explanations,
 }) => {
   const explanationCommitteeBlocked = explanations && explanationBlocksCommittee(explanations);
-  const explanationWrites = explanations?.capabilities?.enabled || explanations?.error ? explanations.writes : undefined;
+  const explanationWrites = isBackendMode() ? explanations?.writes : undefined;
   const explanationLoading = Boolean(explanations?.loading);
   const legacySupplementsLocked = explanationLoading || Boolean(explanations?.error || explanations?.capabilities?.legacySupplementsLocked);
   // Sync live application data from store
@@ -116,13 +121,12 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
   const [isCompleteModalOpen, setIsCompleteModalOpen] = useState(false);
   const [completingReview, setCompletingReview] = useState(false);
   const [completeSummaryNote, setCompleteSummaryNote] = useState(
-    'Cán bộ đã thẩm định độc lập 4/4 điều kiện xét chọn cấp Thành phố Đà Nẵng và chuyển hồ sơ lên Hội đồng.'
+    initialApp.cityReviewSummaryNote || 'Cán bộ đã thẩm định độc lập 4/4 điều kiện xét chọn cấp Thành phố Đà Nẵng và chuyển hồ sơ lên Hội đồng.'
   );
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [isHistoryExpanded, setIsHistoryExpanded] = useState(false);
   const [isAiCopilotOpen, setIsAiCopilotOpen] = useState(false);
   const [isReopenModalOpen, setIsReopenModalOpen] = useState(false);
-  const [reopenReason, setReopenReason] = useState('Cần rà soát và điều chỉnh nhận xét thẩm định minh chứng.');
 
   // Member roster search in TT02 / TT03 preview
   const [memberSearchQuery, setMemberSearchQuery] = useState('');
@@ -154,9 +158,9 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
     currentUserRole.includes('Quản lý');
   const cityEligible = isCollectiveCityEligible(app);
   const waitingForSchoolTransfer = isCollectiveWaitingForSchoolTransfer(app);
+  const pendingCommittee = app.status === 'city_review_completed' || app.status === 'committee_pending';
   const isReadOnly =
-    !isAuthorizedCityReviewer || !cityEligible ||
-    app.status === 'city_review_completed' ||
+    !isAuthorizedCityReviewer || !cityEligible || pendingCommittee ||
     app.status === 'finalized' ||
     app.status === 'published';
 
@@ -224,7 +228,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
   const handleSaveRequirementJudgment = async (overrideJudgment?: CityRequirementJudgment) => {
     if (explanationLoading || explanationWrites?.busy) return;
     if (isReadOnly) {
-      if (app.status === 'city_review_completed') {
+      if (pendingCommittee) {
         showToast('Hồ sơ đã hoàn tất thẩm định. Vui lòng mở lại hồ sơ nếu muốn điều chỉnh.');
       }
       return;
@@ -330,6 +334,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
       if (res.success) {
         refreshApp();
         setIsCompleteModalOpen(false);
+        explanations?.reload();
         showToast('Đã hoàn tất xét duyệt hồ sơ tập thể cấp Thành phố Đà Nẵng!');
       } else {
         showToast(res.message);
@@ -342,19 +347,19 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
   };
 
   // Handler: Reopen Review (Section 48)
-  const handleConfirmReopen = () => {
-    if (!cityEligible || !isAuthorizedCityReviewer) return;
-    const res = reopenCityReview(app.id, reopenReason, {
-      name: currentOfficerName,
-      role: currentUserRole,
-    });
-    if (res.success) {
-      refreshApp();
-      setIsReopenModalOpen(false);
-      showToast('Đã mở lại hồ sơ để tiếp tục điều chỉnh thẩm định.');
+  const handleConfirmReopen = async (reason: string) => {
+    if (isBackendMode()) {
+      const saved = await recallProgramReview(app, reason);
+      cacheCollectiveApplication(saved);
+      setApp(saved);
+      explanations?.reload();
     } else {
-      showToast(res.message);
+      const result = reopenCityReview(app.id, reason, { name: currentOfficerName, role: currentUserRole });
+      if (!result.success) throw new Error(result.message);
+      refreshApp();
     }
+    setIsReopenModalOpen(false);
+    showToast('Đã thu hồi hồ sơ. Bạn có thể xét lại và trình Hội đồng lần nữa.');
   };
 
   // Helper Labels & Styles
@@ -514,13 +519,13 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
             </Button>
 
             {/* Status & Completion Action */}
-            {app.status === 'city_review_completed' ? (
+            {pendingCommittee ? (
               <div className="flex items-center gap-2">
                 <span className="px-3 py-1 rounded-[6px] text-[12px] font-bold text-[#16A34A] bg-[#EDF9F1] border border-[#C6EED5] flex items-center gap-1.5">
                   <CheckCircle2 size={14} />
                   <span>Đã hoàn tất xét cấp Thành phố Đà Nẵng</span>
                 </span>
-                {isAuthorizedCityReviewer && (
+                {(isBackendMode() ? canRecall && canRecallProgramReview(app) : isAuthorizedCityReviewer) && (
                   <Button
                     type="button"
                     variant="secondary"
@@ -528,7 +533,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
                     onClick={() => setIsReopenModalOpen(true)}
                     className="text-[12px]"
                   >
-                    Mở lại điều chỉnh
+                    Thu hồi và xét lại
                   </Button>
                 )}
               </div>
@@ -1076,6 +1081,7 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
       </div>
 
       <CollectiveEvidenceReviewModal
+        readOnly={isReadOnly}
         explanations={explanations}
         legacySupplementsLocked={legacySupplementsLocked}
         activeEvidenceModalFile={activeEvidenceModalFile}
@@ -1101,12 +1107,11 @@ export const CollectiveOfficerReviewWorkspace: React.FC<CollectiveOfficerReviewW
         cityRequirementReviews={cityRequirementReviews}
         getJudgmentBadge={getJudgmentBadge}
         getJudgmentLabel={getJudgmentLabel}
-        isReopenModalOpen={isReopenModalOpen}
-        onCloseReopenModal={() => setIsReopenModalOpen(false)}
-        onConfirmReopen={handleConfirmReopen}
-        reopenReason={reopenReason}
-        onChangeReopenReason={setReopenReason}
       />
+
+      {isReopenModalOpen && (
+        <RecallReviewDialog onClose={() => setIsReopenModalOpen(false)} onConfirm={handleConfirmReopen} />
+      )}
 
       <CollectiveAuditHistoryModal
         isOpen={isHistoryModalOpen}

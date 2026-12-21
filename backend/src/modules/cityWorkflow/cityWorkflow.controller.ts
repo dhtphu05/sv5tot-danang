@@ -11,6 +11,7 @@ import {
   saveCityCollectiveJudgmentSchema,
   completeCityReviewSchema,
   reopenCityReviewSchema,
+  reopenCollectiveCityReviewSchema,
 } from './cityWorkflow.schemas';
 import type { IndividualCriterionCode } from '../individualApplications/individualApplication.types';
 import { ApiError } from '../../shared/errors/apiError';
@@ -110,9 +111,9 @@ export class CityWorkflowController {
     if (!req.actor) throw ApiError.unauthorized('Yêu cầu xác thực tài khoản.');
     const { id } = req.params;
     const track = (req.query.track as 'INDIVIDUAL' | 'COLLECTIVE') || 'INDIVIDUAL';
-    const body = reopenCityReviewSchema.parse(req.body);
+    const body = (track === 'INDIVIDUAL' ? reopenCityReviewSchema : reopenCollectiveCityReviewSchema).parse(req.body);
 
-    await this.service.reopenReview(req.actor, track, id, body.reason);
+    await this.service.reopenReview(req.actor, track, id, body.reason, body.expectedVersion);
     res.status(200).json({
       success: true,
       data: { message: 'Đã mở lại hồ sơ để hiệu chỉnh thẩm định.' },

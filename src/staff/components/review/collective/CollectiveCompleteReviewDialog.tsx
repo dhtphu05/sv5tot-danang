@@ -15,11 +15,6 @@ interface CollectiveCompleteReviewDialogProps {
   cityRequirementReviews: Record<string, { judgment?: CityRequirementJudgment }> | undefined;
   getJudgmentBadge: (j?: CityRequirementJudgment) => string;
   getJudgmentLabel: (j?: CityRequirementJudgment) => string;
-  isReopenModalOpen: boolean;
-  onCloseReopenModal: () => void;
-  onConfirmReopen: () => void;
-  reopenReason: string;
-  onChangeReopenReason: (val: string) => void;
 }
 
 export const CollectiveCompleteReviewDialog: React.FC<CollectiveCompleteReviewDialogProps> = ({
@@ -31,11 +26,6 @@ export const CollectiveCompleteReviewDialog: React.FC<CollectiveCompleteReviewDi
   cityRequirementReviews,
   getJudgmentBadge,
   getJudgmentLabel,
-  isReopenModalOpen,
-  onCloseReopenModal,
-  onConfirmReopen,
-  reopenReason,
-  onChangeReopenReason,
 }) => {
   return (
     <>
@@ -109,40 +99,6 @@ export const CollectiveCompleteReviewDialog: React.FC<CollectiveCompleteReviewDi
                 onClick={onConfirmCompleteReview}
               >
                 Xác nhận hoàn tất xét
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {isReopenModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs select-none">
-          <div className="relative w-full max-w-md bg-white rounded-[16px] shadow-2xl border border-[#DCE7EE] p-6 space-y-4">
-            <h3 className="font-extrabold text-[16px] text-[#172A3A]">
-              Mở lại thẩm định hồ sơ tập thể
-            </h3>
-            <p className="text-[12.5px] text-[#526B7C]">
-              Thao tác này cho phép bạn tiếp tục điều chỉnh các nhận xét và kết quả xét duyệt trước khi Hội đồng đưa ra kết luận chính thức.
-            </p>
-
-            <div>
-              <label className="block text-[12px] font-bold text-[#172A3A] mb-1">
-                Lý do mở lại:
-              </label>
-              <textarea
-                rows={2}
-                value={reopenReason}
-                onChange={(e) => onChangeReopenReason(e.target.value)}
-                className="w-full p-2.5 bg-white border border-[#DCE7EE] rounded-[8px] text-[12.5px] outline-none"
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#EEF4F8]">
-              <Button type="button" variant="quiet" onClick={onCloseReopenModal}>
-                Hủy
-              </Button>
-              <Button type="button" variant="primary" onClick={onConfirmReopen}>
-                Xác nhận mở lại
               </Button>
             </div>
           </div>
