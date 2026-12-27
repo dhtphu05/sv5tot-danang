@@ -1,8 +1,8 @@
 {
   "baselineName": "5TOT_DANANG_GOLDEN_FRONTEND_S487A_R3",
   "version": "2.0.0",
-  "createdAt": "2026-12-21T21:52:59.213Z",
-  "totalProtectedFiles": 611,
+  "createdAt": "2026-12-27T09:56:09.084Z",
+  "totalProtectedFiles": 613,
   "files": [
     {
       "path": "index.html",
@@ -446,8 +446,8 @@
     },
     {
       "path": "src/components/application/AddEditDeclarationModal.tsx",
-      "sizeBytes": 33364,
-      "sha256": "8cebbbec1c087692b8396de55a2f3a5a4e6b3d443edb27598c87d06d6539c1ac"
+      "sizeBytes": 33525,
+      "sha256": "24e537abfbd131e61a7687dfb0dd93d9e72c6676484fa792c35c7034585b8d6f"
     },
     {
       "path": "src/components/application/AddEvidenceModal.tsx",
@@ -476,8 +476,8 @@
     },
     {
       "path": "src/components/application/CriterionSection.tsx",
-      "sizeBytes": 20327,
-      "sha256": "2c922bc23503c8066e53ea900bd0d356b0586d865605d7ecbfac20b4671bb55a"
+      "sizeBytes": 19451,
+      "sha256": "ae42103142e38ce7e9464677381eeb9bbba4754862b3ff52c1123e189f509d79"
     },
     {
       "path": "src/components/application/EvidenceCell.tsx",
@@ -491,8 +491,8 @@
     },
     {
       "path": "src/components/application/FindDeclarationSearchBar.tsx",
-      "sizeBytes": 24340,
-      "sha256": "be6714433a2693e35627dba59868af265f1d412634ee2120ab02e2525c0852f2"
+      "sizeBytes": 24274,
+      "sha256": "4b64b9f9511948bf97215bbb38f4359bdb8d330588c41f9af762c52b04ec3f67"
     },
     {
       "path": "src/components/application/RepeatableDeclarationList.tsx",
@@ -501,18 +501,23 @@
     },
     {
       "path": "src/components/application/RequirementGroupHeader.tsx",
-      "sizeBytes": 5567,
-      "sha256": "6b013dc59806d89c2fe43fc68c0832205483a1f21ec20f146ca466762b039762"
+      "sizeBytes": 5602,
+      "sha256": "4d0f368eb4d5c6b3fa80e15c96ad3ef950bf1328297fb19d6b5dfdc047fb24f8"
     },
     {
       "path": "src/components/application/RequirementRow.tsx",
-      "sizeBytes": 23045,
-      "sha256": "b226eb5ab4a27a1741e87154080b4217704bc702ed79f57bd288a38c8c3381cd"
+      "sizeBytes": 23329,
+      "sha256": "01733331ee850f07ef9858efe0c962c0d568f295854dbd32b5ac0e27d4865f0a"
     },
     {
       "path": "src/components/application/StudentApplicationWorkspace.tsx",
       "sizeBytes": 43876,
       "sha256": "641c64ef6f418f18a05de56ee8d11ced605a4cd5c081ade7c2b2abdeefabe0c7"
+    },
+    {
+      "path": "src/components/application/declarationProgress.ts",
+      "sizeBytes": 1507,
+      "sha256": "ab467396c9b73f84a01db18cf68d968a98fde3cf42a74235b6261359394fbc1a"
     },
     {
       "path": "src/components/application/modal/InlineEvidenceSection.tsx",
@@ -831,8 +836,8 @@
     },
     {
       "path": "src/components/inspector/RegulationInspectorContent.tsx",
-      "sizeBytes": 20698,
-      "sha256": "7ef2662bc788b5fdde4bad8bb4d688ecfebaef724157dfdcc7305149639d6210"
+      "sizeBytes": 20936,
+      "sha256": "b2d8b729eb22a24fee759f48f152ef08659a393d741987f95bd46a8c1ed81e0f"
     },
     {
       "path": "src/components/inspector/RightInspector.tsx",
@@ -936,8 +941,8 @@
     },
     {
       "path": "src/components/public/landing/OfficialGuidanceModal.tsx",
-      "sizeBytes": 16132,
-      "sha256": "83c9de3e62f3ee8d296de6902acb730029d64de480df2e055c72509803d6f8dc"
+      "sizeBytes": 16100,
+      "sha256": "04f5f263da063b9a584e32e7a5500b6a38370200db73914579a7924c8be3ff17"
     },
     {
       "path": "src/components/public/landing/PublicActionRow.tsx",
@@ -1206,8 +1211,8 @@
     },
     {
       "path": "src/demo/fixtures/criteriaDefinitions.ts",
-      "sizeBytes": 41922,
-      "sha256": "d089addd252bff9e490eb6e781594d05cce018a2833064813a3c99167b795ba7"
+      "sizeBytes": 42106,
+      "sha256": "af8821e9b63750c91f4cdf48b5aaadf5e5b76ab2b4e12ddd90ead49fd52a9d64"
     },
     {
       "path": "src/demo/fixtures/facultyRegistry.ts",
@@ -1241,8 +1246,8 @@
     },
     {
       "path": "src/demo/fixtures/regulationData.ts",
-      "sizeBytes": 20346,
-      "sha256": "d1cc0c4d55a5b48c025da04c379845c955765a53b3c1cfac97b44a6b70b09192"
+      "sizeBytes": 19805,
+      "sha256": "d10ba850052eb7edfb8a73eccfab469bb91f5dffbf645014535fb4fbc610bfad"
     },
     {
       "path": "src/demo/fixtures/resultScenarios.ts",
@@ -1301,8 +1306,8 @@
     },
     {
       "path": "src/entities/application/studentApplicationMutators.ts",
-      "sizeBytes": 35931,
-      "sha256": "bf2f0171b33edd158a8ca46d7debf74c7f852196300cbc540255da5df6fa15f5"
+      "sizeBytes": 35872,
+      "sha256": "39b291fab90cca66bfde7baf14e60199653799d58c72420d47e82cfd0eb88f5e"
     },
     {
       "path": "src/entities/application/studentApplicationTypes.ts",
@@ -1651,8 +1656,8 @@
     },
     {
       "path": "src/index.css",
-      "sizeBytes": 5262,
-      "sha256": "fcdf9203c9c9d1f9e9737a11a8c63f1d18c7e4ee8b57fd7ad413273dbeb1854e"
+      "sizeBytes": 5211,
+      "sha256": "c18513221a3acc7bace0c4ef9a2183590752227a9a87ad6133396af2f523ea90"
     },
     {
       "path": "src/main.tsx",
@@ -2853,6 +2858,11 @@
       "path": "src/test/uxS5InlineReview.test.ts",
       "sizeBytes": 12468,
       "sha256": "5ca6ab4c1f4f81e766b54d05a89fedfa1dbd885ada7eb1cd032ce4275ca6ecbc"
+    },
+    {
+      "path": "src/test/volunteerDisplay.test.ts",
+      "sizeBytes": 5531,
+      "sha256": "9478d1e2170f9bf0be0abda8d943e73e4b784d4c800c26cd89a13242b983142b"
     },
     {
       "path": "src/test/whiteBirdListExport.test.ts",

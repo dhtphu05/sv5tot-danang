@@ -812,7 +812,7 @@ export function computeDynamicPreSubmitAdvisories(
           criterionName: c.name,
           criterionNumber: c.number,
           requirementId: 'volunteer-activities',
-          message: 'Tiêu chí 4: Cần đạt ít nhất 01 trong 02 tiêu chuẩn Tình nguyện tốt: tích lũy tối thiểu 05 ngày tình nguyện/năm (TC4.1) hoặc có khen thưởng tình nguyện từ cấp khoa trở lên (TC4.2).',
+          message: 'Tình nguyện tốt yêu cầu tích lũy tối thiểu 05 ngày tình nguyện trong năm học (TC4.1) và được khen thưởng về hoạt động tình nguyện từ cấp khoa trở lên (TC4.2).',
           actionLabel: 'Kê khai',
           targetType: 'row',
         });
@@ -842,7 +842,7 @@ export function computeDynamicPreSubmitAdvisories(
               criterionName: c.name,
               criterionNumber: c.number,
               requirementId: 'volunteer-activities',
-              message: `Hoạt động tình nguyện tích lũy (TC4.1) hiện đạt ${totalDays}/5 ngày. Bạn cần tích lũy đủ tối thiểu 05 ngày tình nguyện/năm (bao gồm quy đổi hiến máu) hoặc bổ sung khen thưởng tình nguyện từ cấp khoa trở lên (TC4.2).`,
+              message: `Hoạt động tình nguyện tích lũy (TC4.1) hiện đạt ${totalDays}/5 ngày. Cần tích lũy tối thiểu 05 ngày trong năm học và có khen thưởng về hoạt động tình nguyện từ cấp khoa trở lên (TC4.2).`,
               actionLabel: 'Khai thêm',
               targetType: 'row',
             });

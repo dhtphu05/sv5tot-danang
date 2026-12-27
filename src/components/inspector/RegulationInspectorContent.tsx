@@ -394,7 +394,7 @@ export const RegulationInspectorContent: React.FC<RegulationInspectorContentProp
             className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#126A9C] hover:text-[#0D78AE] hover:underline cursor-pointer"
           >
             <FileText size={13} />
-            <span>Xem văn bản gốc</span>
+            <span>{criterion.id === 'volunteer' ? 'Xem hướng dẫn TC4' : 'Xem văn bản gốc'}</span>
           </button>
           <span className="text-[11px] text-[#728391]">
             Phiên bản: {regulation.season}
@@ -413,7 +413,7 @@ export const RegulationInspectorContent: React.FC<RegulationInspectorContentProp
               <div className="flex items-center gap-2">
                 <FileSearch size={17} className="text-[#18A6E0]" />
                 <span className="font-bold text-[14px] text-[#172A3A]">
-                  Trích lục văn bản hướng dẫn
+                  {criterion.id === 'volunteer' ? 'Hướng dẫn kê khai Tình nguyện tốt' : 'Trích lục văn bản hướng dẫn'}
                 </span>
               </div>
               <button
@@ -430,7 +430,7 @@ export const RegulationInspectorContent: React.FC<RegulationInspectorContentProp
             <div className="p-6 overflow-y-auto font-mono text-[12px] text-[#172A3A] bg-[#FAFCFE] whitespace-pre-line leading-relaxed space-y-4">
               <div className="p-3 bg-white rounded border border-[#DCE7EE] text-center font-sans">
                 <span className="font-bold text-[13px] text-[#126A9C] block">
-                  HỘI SINH VIÊN VIỆT NAM ĐẠI HỌC ĐÀ NẴNG
+                  {criterion.id === 'volunteer' ? 'HỘI SINH VIÊN VIỆT NAM THÀNH PHỐ ĐÀ NẴNG' : 'HỘI SINH VIÊN VIỆT NAM ĐẠI HỌC ĐÀ NẴNG'}
                 </span>
                 <span className="text-[11px] text-[#607483]">
                   Hệ thống quản lý và xét chọn danh hiệu Sinh viên 5 tốt

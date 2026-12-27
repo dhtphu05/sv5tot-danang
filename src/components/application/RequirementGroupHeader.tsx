@@ -1,6 +1,8 @@
 import React from 'react';
 import { ChevronDown } from 'lucide-react';
-import { ApplicationRequirementGroup } from '../../demo/fixtures/studentApplication';
+import type { ApplicationRequirementGroup } from '../../demo/fixtures/studentApplication';
+import { isMandatoryForDisplay } from '../../demo/fixtures/criteriaDefinitions';
+import { hasNamedEvidence, volunteerProgress } from './declarationProgress';
 import { CriterionDefinition } from '../../tokens';
 
 export interface RequirementGroupHeaderProps {
@@ -23,11 +25,13 @@ export const RequirementGroupHeader: React.FC<RequirementGroupHeaderProps> = ({
   onToggleCollapse,
   className = '',
 }) => {
+  const volunteer = group.criterionId === 'volunteer' ? volunteerProgress(group.requirements) : null;
+  const allRequired = isMandatoryForDisplay(group);
+  const totalCount = volunteer ? 2 : group.requirements.length;
   const getAdministrativeRuleTitle = (): string => {
-    if (group.groupType === 'ALL_REQUIRED') {
-      const count = group.requirements?.length || 0;
-      return count > 1
-        ? `Tiêu chí bắt buộc (đạt đồng thời cả ${String(count).padStart(2, '0')} điều kiện sau):`
+    if (allRequired) {
+      return totalCount > 1
+        ? `Tiêu chí bắt buộc (đạt đồng thời cả ${String(totalCount).padStart(2, '0')} điều kiện sau):`
         : 'Tiêu chí bắt buộc:';
     }
     if (group.groupType === 'REPEATABLE_COLLECTION' || (group.groupType as string) === 'REPEATABLE') {
@@ -37,7 +41,6 @@ export const RequirementGroupHeader: React.FC<RequirementGroupHeaderProps> = ({
       return `${group.title} (không bắt buộc):`;
     }
     const minSel = group.minSelections || 1;
-    const totalCount = group.requirements?.length || 0;
     return totalCount > 0
       ? `Tiêu chí đạt thêm (đạt ít nhất ${String(minSel).padStart(2, '0')} trong ${String(totalCount).padStart(2, '0')} điều kiện sau):`
       : `Tiêu chí đạt thêm (đạt ít nhất ${String(minSel).padStart(2, '0')} trong các điều kiện sau):`;
@@ -48,32 +51,25 @@ export const RequirementGroupHeader: React.FC<RequirementGroupHeaderProps> = ({
   );
   const declaredCount = declaredRequirements.length;
 
-  const validDeclaredRequirements = group.requirements.filter((r) => {
-    if (!r.declarations || r.declarations.length === 0) return false;
-    const isPledge = r.id === 'ethics-law' || r.code === 'TC1.2';
-    if (isPledge) return true;
-    return r.declarations.some((d) => {
-      const files = (d.evidenceFiles || (d as any).evidence || []).filter(
-        (f: any) => f && typeof f.name === 'string' && f.name.trim().length > 0
-      );
-      return files.length > 0;
-    });
-  });
-  const validDeclaredCount = validDeclaredRequirements.length;
-  const totalCount = group.requirements?.length || 0;
+  const validDeclaredCount = volunteer
+    ? totalCount - volunteer.missing.length
+    : declaredRequirements.filter(r =>
+        r.id === 'ethics-law' || r.code === 'TC1.2' || r.declarations.some(hasNamedEvidence)
+      ).length;
   const minSel = group.minSelections || 1;
 
-  const isGroupSatisfiedByDeclaration =
-    group.groupType === 'ALL_REQUIRED'
-      ? totalCount > 0 && validDeclaredCount >= totalCount
-      : group.groupType === 'AT_LEAST_N'
+  const isGroupSatisfiedByDeclaration = allRequired
+    ? totalCount > 0 && validDeclaredCount >= totalCount
+    : group.groupType === 'AT_LEAST_N'
       ? validDeclaredCount >= minSel
       : true;
 
   let progressText = '';
   if (group.groupType === 'REPEATABLE_COLLECTION' || (group.groupType as string) === 'REPEATABLE') {
     progressText = `${group.requirements.reduce((sum, r) => sum + (r.declarations?.length || 0), 0)} hoạt động`;
-  } else if (group.groupType === 'ALL_REQUIRED') {
+  } else if (volunteer && !isGroupSatisfiedByDeclaration) {
+    progressText = `${validDeclaredCount}/2 điều kiện · Chưa đủ ${volunteer.missing.join(' và ')}`;
+  } else if (allRequired) {
     progressText = isGroupSatisfiedByDeclaration
       ? `Đã hoàn thiện ${validDeclaredCount}/${totalCount} điều kiện bắt buộc`
       : validDeclaredCount < declaredCount
@@ -94,7 +90,7 @@ export const RequirementGroupHeader: React.FC<RequirementGroupHeaderProps> = ({
   return (
     <div
       onClick={onToggleCollapse}
-      className={`px-4 py-2 bg-[#F8FAFC] border-b border-[#DFE5EC] flex items-center justify-between gap-3 cursor-pointer hover:bg-[#F1F5F9]/70 transition-colors select-none ${className}`}
+      className={`px-4 py-2 bg-[#F8FAFC] border-b border-[#DFE5EC] flex ${volunteer ? 'flex-wrap' : ''} items-center justify-between gap-3 cursor-pointer hover:bg-[#F1F5F9]/70 transition-colors select-none ${className}`}
     >
       <div className="flex items-center gap-2 min-w-0">
         {onToggleCollapse && (

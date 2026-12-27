@@ -68,7 +68,8 @@ const CRITERIA_REGULATION_SUMMARY = [
     name: 'Tiêu chí Tình nguyện tốt',
     accentColor: CRITERIA.volunteer.accentColor,
     mandatory: [
-      'Đạt ít nhất 01 trong 02 điều kiện: Tham gia ít nhất 05 ngày tình nguyện/năm học có xác nhận của Đoàn Thanh niên – Hội Sinh viên HOẶC được khen thưởng từ cấp Khoa/Trường trở lên về hoạt động tình nguyện.',
+      'TC4.1. Tham gia ít nhất 05 ngày tình nguyện trong năm học, có xác nhận của Đoàn Thanh niên – Hội Sinh viên.',
+      'TC4.2. Được khen thưởng về hoạt động tình nguyện từ cấp khoa trở lên.',
     ],
     supplementary:
       'Tính theo các chiến dịch Mùa hè xanh, Tiếp sức mùa thi, Xuân tình nguyện, Chủ nhật xanh và các hoạt động tình nguyện vì cộng đồng trong năm học.',

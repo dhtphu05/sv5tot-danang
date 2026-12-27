@@ -53,6 +53,11 @@ export interface RequirementGroupDefinition {
   requirements: RequirementDefinition[];
 }
 
+// The TC4 display rule also applies to old dossiers. Keep the review workflow's groupType intact.
+export function isMandatoryForDisplay(group: Pick<RequirementGroupDefinition, 'criterionId' | 'groupType'>) {
+  return group.criterionId === 'volunteer' || group.groupType === 'ALL_REQUIRED';
+}
+
 export interface CriterionDefinitionData {
   id: 'ethics' | 'academic' | 'physical' | 'volunteer' | 'integration';
   number: 1 | 2 | 3 | 4 | 5;
@@ -523,16 +528,15 @@ export const CRITERIA_DEFINITIONS: Record<string, CriterionDefinitionData> = {
 
   // =========================================================================
   // TIÊU CHÍ 04: TÌNH NGUYỆN TỐT
-  // Cấu trúc quy chuẩn thống nhất (Đạt ít nhất 1 trong 2 phương án):
   // TC4.1: Tham gia hoạt động tình nguyện tích lũy tối thiểu 05 ngày/năm (hiến máu quy đổi 01 ngày/lần)
-  // TC4.2: HOẶC được khen thưởng về hoạt động tình nguyện từ cấp khoa trở lên
+  // TC4.2: Được khen thưởng về hoạt động tình nguyện từ cấp khoa trở lên
   // =========================================================================
   volunteer: {
     id: 'volunteer',
     number: 4,
     name: 'Tình nguyện tốt',
     vietnameseTitle: 'Tiêu chí 4: Tình nguyện tốt',
-    shortSummary: 'Tích lũy tối thiểu 05 ngày tình nguyện/năm hoặc khen thưởng tình nguyện cấp khoa trở lên',
+    shortSummary: 'Tích lũy tối thiểu 05 ngày tình nguyện trong năm học và được khen thưởng về hoạt động tình nguyện từ cấp khoa trở lên.',
     accentColor: '#22A06B',
     accentSoft: 'rgba(34, 160, 107, 0.10)',
     bgTint: '#F0FAF5',
@@ -540,11 +544,11 @@ export const CRITERIA_DEFINITIONS: Record<string, CriterionDefinitionData> = {
       {
         id: 'volunteer-activities-group',
         criterionId: 'volunteer',
-        title: 'Hoạt động tình nguyện hoặc Khen thưởng tình nguyện (Đạt ít nhất 1 trong 2 hình thức)',
+        title: 'Hoạt động tình nguyện và khen thưởng tình nguyện',
         groupType: 'AT_LEAST_N',
-        ruleBadge: 'Cần ít nhất 1 trong 2 hình thức',
+        ruleBadge: 'Bắt buộc đạt cả 02 điều kiện',
         ruleHelper:
-          'Đạt ít nhất một trong hai hình thức: Tích lũy tối thiểu 05 ngày tình nguyện trong năm học HOẶC được khen thưởng về hoạt động tình nguyện từ cấp khoa trở lên',
+          'Cần đạt cả TC4.1 (tích lũy tối thiểu 05 ngày tình nguyện trong năm học) và TC4.2 (được khen thưởng về hoạt động tình nguyện từ cấp khoa trở lên).',
         minSelections: 1,
         minApplicable: 1,
         requirements: [

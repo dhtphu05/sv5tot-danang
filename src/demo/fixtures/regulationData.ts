@@ -6,7 +6,7 @@
  * Built directly from CRITERIA_DEFINITIONS so Table Workspace and Regulation Inspector never disagree.
  */
 
-import { CRITERIA_DEFINITIONS } from './criteriaDefinitions';
+import { CRITERIA_DEFINITIONS, isMandatoryForDisplay } from './criteriaDefinitions';
 
 export interface RegulationOption {
   id: string;
@@ -66,7 +66,7 @@ export const buildSectionsFromDefinition = (
     grp.requirements.map((req) => ({
       id: req.id,
       title: req.code ? `${req.code} · ${req.title}` : req.title,
-      ruleType: (grp.groupType === 'ALL_REQUIRED'
+      ruleType: (isMandatoryForDisplay(grp)
         ? 'mandatory'
         : grp.groupType === 'REPEATABLE_COLLECTION' || (grp.groupType as string) === 'REPEATABLE'
         ? 'repeatable'
@@ -240,7 +240,7 @@ Sinh viên cần đạt ít nhất 1 trong 2 hình thức sau (được phép k�
     criterionNumber: 4,
     season: 'Năm học 2025–2026',
     effectiveYear: '2025–2026',
-    summary: 'Cống hiến vì cộng đồng, tích lũy tối thiểu 05 ngày tình nguyện/năm hoặc đạt khen thưởng tình nguyện từ cấp khoa trở lên.',
+    summary: CRITERIA_DEFINITIONS.volunteer.shortSummary,
     sections: buildSectionsFromDefinition('volunteer'),
     evidencePreparation: {
       leadText: 'Các tài liệu minh chứng hợp lệ bao gồm:',
@@ -253,8 +253,8 @@ Sinh viên cần đạt ít nhất 1 trong 2 hình thức sau (được phép k�
       guidanceNote: 'Hệ thống hỗ trợ kê khai nhiều hoạt động với thông tin chi tiết số ngày tích lũy và minh chứng độc lập.',
     },
     importantNotes: [
-      'Đạt ít nhất 01 trong 02 hình thức: (1) Tham gia ít nhất 05 ngày tình nguyện trong năm học xét chọn (tính cộng dồn các hoạt động); (2) Được khen thưởng về hoạt động tình nguyện từ cấp khoa trở lên.',
-      'Ví dụ quy chuẩn văn bản: 3 ngày mái ấm + 1 lần hiến máu + 1 ngày Chủ nhật xanh = 5 ngày tình nguyện đạt chuẩn.',
+      CRITERIA_DEFINITIONS.volunteer.groups[0].ruleHelper!,
+      'Ví dụ, 3 ngày tại mái ấm, 1 lần hiến máu và 1 ngày Chủ nhật xanh được tính là 5 ngày cho TC4.1. TC4.2 cần minh chứng khen thưởng riêng.',
     ],
     source: {
       documentName: 'Quy định tiêu chuẩn xét chọn danh hiệu Sinh viên 5 tốt cấp Thành phố',
@@ -262,13 +262,9 @@ Sinh viên cần đạt ít nhất 1 trong 2 hình thức sau (được phép k�
       issuedDate: '15/09/2025',
       issuingAuthority: 'Ban Thư ký Hội Sinh viên Việt Nam TP. Đà Nẵng',
       isPrototypeNotice: 'Áp dụng cho niên khóa xét chọn 2025–2026',
-      fullExcerpt: `BAN THƯ KÝ HỘI SINH VIÊN VIỆT NAM TP. ĐÀ NẴNG
-Số: 14-HD/BTK-HSVTP — Tiêu chí 4: TÌNH NGUYỆN TỐT
-
-Đạt ít nhất 01 trong 02 tiêu chuẩn sau:
-- Tham gia ít nhất 05 ngày tình nguyện trong một năm học (được tính cộng dồn các hoạt động).
-Ví dụ: 3 ngày tình nguyện tại Trung tâm bảo trợ xã hội + 1 lần hiến máu tình nguyện + 1 ngày tình nguyện Ngày Chủ nhật xanh = 5 ngày tình nguyện.
-- Hoặc được khen thưởng về hoạt động tình nguyện từ cấp khoa trở lên.`,
+      fullExcerpt: `Bắt buộc đạt cả 02 điều kiện
+- TC4.1. Tham gia ít nhất 05 ngày tình nguyện trong năm học. Các hoạt động được cộng dồn, mỗi lần hiến máu được tính 01 ngày.
+- TC4.2. Được khen thưởng về hoạt động tình nguyện từ cấp khoa trở lên.`,
     },
   },
 

@@ -12,6 +12,8 @@ import {
 } from '../../demo/fixtures/studentApplication';
 import { RequirementRow } from './RequirementRow';
 import { RequirementGroupHeader } from './RequirementGroupHeader';
+import { isMandatoryForDisplay } from '../../demo/fixtures/criteriaDefinitions';
+import { volunteerProgress } from './declarationProgress';
 import { CRITERIA, RequirementStatus } from '../../tokens';
 import { StatusChip } from '../status/StatusChip';
 import { SupplementRequest, SupplementChangeRecord } from '../supplement/supplementTypes';
@@ -173,38 +175,8 @@ export const CriterionSection: React.FC<CriterionSectionProps> = ({
       return allDecls.length > 0 ? `${allDecls.length} thành tích` : 'Không bắt buộc';
     }
     if (criterion.id === 'volunteer') {
-      const volActReq = criterion.requirements.find(
-        (r) => r.id === 'volunteer-activities'
-      );
-      const volAwardReq = criterion.requirements.find((r) => r.id === 'volunteer-award');
-      const awardCount = volAwardReq?.declarations?.length || 0;
-      const actDecls = volActReq?.declarations || [];
-
-      if (awardCount > 0 && actDecls.length === 0) {
-        return `${awardCount} giấy khen`;
-      }
-
-      let totalDays = 0;
-      for (const d of actDecls) {
-        const text = `${d.value} ${d.detail || ''} ${d.metadata?.duration || ''}`.toLowerCase();
-        if (
-          d.metadata?.volActivityType === 'blood_donation' ||
-          text.includes('hiến máu') ||
-          text.includes('hien mau')
-        ) {
-          totalDays += 1;
-        } else if (d.metadata?.days || d.metadata?.volDaysCount) {
-          const parsed = parseInt(
-            d.metadata.days || d.metadata.volDaysCount || '1',
-            10
-          );
-          totalDays += isNaN(parsed) ? 1 : parsed;
-        } else {
-          const match = text.match(/(\d+)\s*ngày/);
-          totalDays += match ? parseInt(match[1], 10) : 1;
-        }
-      }
-      return `${totalDays}/5 ngày TN${awardCount > 0 ? ` + ${awardCount} GK` : ''}`;
+      const { days, awardCount } = volunteerProgress(criterion.groups?.[0]?.requirements ?? criterion.requirements);
+      return `${days}/5 ngày TN${awardCount > 0 ? ` + ${awardCount} GK` : ''}`;
     }
 
     const declaredCount = criterion.requirements.filter(
@@ -283,7 +255,7 @@ export const CriterionSection: React.FC<CriterionSectionProps> = ({
             {criterion.groups.map((group) => {
               const isGroupCollapsed = !!collapsedGroups[group.id];
               const isAtLeastNOrOptional =
-                group.groupType === 'AT_LEAST_N' || group.groupType === 'OPTIONAL';
+                !isMandatoryForDisplay(group) && (group.groupType === 'AT_LEAST_N' || group.groupType === 'OPTIONAL');
               const declaredCountInGroup = group.requirements.filter(
                 (r) => r.declarations && r.declarations.length > 0
               ).length;

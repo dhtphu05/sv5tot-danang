@@ -586,8 +586,10 @@ export const AddEditDeclarationModal: React.FC<AddEditDeclarationModalProps> = (
                 }
               }}
               placeholder={
-                (requirement as any).fieldConfig?.valuePlaceholder ||
-                'Nhập tên kê khai, danh hiệu, thành tích hoặc hoạt động...'
+                requirement.id === 'volunteer-activities'
+                  ? 'Ghi tên hoạt động và số ngày, ví dụ Mùa hè xanh (3 ngày)'
+                  : (requirement as any).fieldConfig?.valuePlaceholder ||
+                    'Nhập tên kê khai, danh hiệu, thành tích hoặc hoạt động...'
               }
               className="w-full px-3.5 py-2 bg-white border border-[#C8D8E3] focus:border-[#18A6E0] rounded-[9px] text-[13.5px] text-[#172A3A] placeholder-[#94A3B8] leading-relaxed outline-hidden transition-colors resize-none min-h-[68px] max-h-[180px]"
               autoFocus

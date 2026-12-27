@@ -60,8 +60,7 @@ export interface RequirementRowProps {
   className?: string;
 }
 
-function getEvidenceRequirementDescription(req: ApplicationRequirement): string {
-  const code = (req.code || '').toUpperCase();
+function getEvidenceRequirementDescription(req: ApplicationRequirement, code: string): string {
   if (code === 'TC1.1') {
     return 'Bảng điểm đánh giá kết quả rèn luyện năm học có xác nhận của nhà trường.';
   }
@@ -74,8 +73,11 @@ function getEvidenceRequirementDescription(req: ApplicationRequirement): string 
   if (code.startsWith('TC3')) {
     return 'Bản scan Giấy chứng nhận “Sinh viên khỏe” hoặc giấy chứng nhận huy chương/giải thưởng thể thao.';
   }
-  if (code.startsWith('TC4')) {
-    return 'Giấy chứng nhận tham gia hoạt động tình nguyện, hiến máu hoặc giấy khen công tác tình nguyện.';
+  if (code === 'TC4.1') {
+    return 'Giấy xác nhận số ngày tham gia hoạt động tình nguyện hoặc giấy chứng nhận hiến máu.';
+  }
+  if (code === 'TC4.2') {
+    return 'Giấy khen, bằng khen hoặc quyết định khen thưởng về hoạt động tình nguyện từ cấp khoa trở lên.';
   }
   if (code === 'TC5.1') {
     return 'Bản scan chứng chỉ ngoại ngữ hoặc bảng điểm học phần ngoại ngữ có xác nhận của trường.';
@@ -189,7 +191,9 @@ export const RequirementRow: React.FC<RequirementRowProps> = ({
   };
 
   const rowStatusConfig = getRowStatus();
-  const evidenceGuideText = getEvidenceRequirementDescription(requirement);
+  const displayCode = requirement.code ||
+    (requirement.id === 'volunteer-activities' ? 'TC4.1' : requirement.id === 'volunteer-award' ? 'TC4.2' : '');
+  const evidenceGuideText = getEvidenceRequirementDescription(requirement, displayCode.toUpperCase());
   const specificCriteriaDetail =
     requirement.regulationSnippet || requirement.ruleHelper || '';
 
@@ -218,8 +222,8 @@ export const RequirementRow: React.FC<RequirementRowProps> = ({
             </div>
             <div className="min-w-0">
               <span className="text-[13px] font-semibold text-[#0F172A] leading-relaxed block">
-                {requirement.code && (
-                  <span className="text-[#0066CC] font-bold mr-1.5">{requirement.code}.</span>
+                {displayCode && (
+                  <span className="text-[#0066CC] font-bold mr-1.5">{displayCode}.</span>
                 )}
                 {requirement.title}
               </span>
@@ -328,8 +332,8 @@ export const RequirementRow: React.FC<RequirementRowProps> = ({
           </span>
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="text-[12.5px] font-semibold text-[#0F172A] leading-relaxed break-words">
-              {requirement.code && (
-                <span className="text-[#0066CC] font-bold mr-1.5">{requirement.code}.</span>
+              {displayCode && (
+                <span className="text-[#0066CC] font-bold mr-1.5">{displayCode}.</span>
               )}
               {requirement.title}
             </div>

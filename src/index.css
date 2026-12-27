@@ -139,7 +139,6 @@
    Col 5 (Kết quả / Đánh giá): minmax(195px, 0.85fr)
 */
 .admin-dossier-row-grid {
-  display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr) minmax(195px, 0.85fr);
   width: 100%;
   min-width: 0;
@@ -147,7 +146,6 @@
 }
 
 .admin-dossier-header-grid {
-  display: grid;
   grid-template-columns: 48px 156px minmax(0, 1.45fr) minmax(0, 0.85fr) minmax(195px, 0.85fr);
   width: 100%;
   min-width: 0;
@@ -155,7 +153,6 @@
 }
 
 .admin-dossier-criterion-split {
-  display: grid;
   grid-template-columns: 48px 156px minmax(0, 1fr);
   width: 100%;
   min-width: 0;
