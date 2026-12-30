@@ -31,6 +31,7 @@ import {
   savePortalStateToDisk,
   appendPortalAuditLog,
   resolveSessionActor,
+  resolveSavedStudentProfileFromPortalState,
   requireAllowedRoles,
   isTestRuntime,
   isLegacyMockOrTestAppId,
@@ -43,7 +44,7 @@ import {
   isIndividualPortalDossierAtCity,
 } from './domainPortal.individual.sync';
 import { checkCityReviewCycle, hasCityDecision, isPendingCommittee, recallIndividualCityReview } from './individualCityRecall';
-import { projectIndividualCityQueueRow } from './domainPortal.individual.cityQueue';
+import { projectIndividualCityExportRow, projectIndividualCityQueueRow } from './domainPortal.individual.cityQueue';
 
 const LEGACY_UDN_UNIT_IDS = new Set([
   'unit-dut',
@@ -152,7 +153,80 @@ function cityOfficerReadOnlyFields(role: string, record: Record<string, any>) {
     : {};
 }
 
+// Project only the verdict. The compact queue must not include the review workspace.
+function reviewDisplayFields(record: IndividualRecord, role?: string) {
+  const atCity = isIndividualPortalDossierAtCity(record);
+  const readOnly = role === 'CITY_OFFICER' && !atCity ? { cityReviewReadOnly: true } : {};
+  const workspace = record.workspaceState;
+  if (!Array.isArray(record.criteriaReview)) return readOnly;
+
+  const stage = atCity || ['CITY', 'COMMITTEE', 'COMPLETED'].includes(record.currentReviewStage)
+    ? 'CITY' : 'SCHOOL';
+  const criteriaReview = record.criteriaReview.map((item: { criterionId: string; status: string }) => {
+    if (!['reviewed', 'needs_discussion', 'pass', 'fail'].includes(item.status)) return item;
+    const id = item.criterionId;
+    const decision = workspace?.criterionConclusions?.[id];
+    if ((decision?.stage && decision.stage !== stage) ||
+        (workspace?.reviewStage && workspace.reviewStage !== stage) ||
+        workspace?.criterionCompletedMap?.[id] === false || record.unitAmendmentNeedsRecheck?.includes(id)) {
+      return { ...item, status: 'not_reviewed', conclusion: undefined };
+    }
+    return decision?.conclusion === 'pass' || decision?.conclusion === 'fail'
+      ? { ...item, conclusion: decision.conclusion } : item;
+  });
+  return { ...readOnly, criteriaReview };
+}
+
+type IndividualRecord = typeof portalState.individualStaffRecords[number];
+
+function visibleInIndividualList(record: IndividualRecord, role: string) {
+  const application = portalState.studentApplications[record.applicationId];
+  return isReviewableIndividualRecord(record, application) &&
+    (role !== 'CITY_OFFICER' || canCityOfficerReadIndividualApplication(application, record)) &&
+    (isTestRuntime() || (!isLegacyMockOrTestAppId(record.applicationId) && !isNonUdnInstitutionRecord(record)));
+}
+
+// Some older dossiers only have achievements on the embedded staff snapshot.
+function withLegacyAchievements(application: IndividualRecord, record?: IndividualRecord) {
+  const legacy = record?.studentApplication?.otherAchievements;
+  return !application.submittedRevision && !isProtectedIndividualSnapshot(application) &&
+    !application.otherAchievements?.length && Array.isArray(legacy) && legacy.length
+    ? { ...application, otherAchievements: legacy } : application;
+}
+
 export function registerIndividualReviewPortalRoutes(router: Router): void {
+  router.get('/individual/city-export', requireAllowedRoles('CITY_OFFICER'), portalProgramHandler(async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    if (!resolveSessionActor(req).authenticated) {
+      res.status(401).json({ success: false, error: 'Vui lòng đăng nhập lại.' });
+      return;
+    }
+    await refreshIndividualSubmittedRevisions();
+    // A direct export must also include submissions awaiting queue repair, without persisting repairs.
+    const byId = new Map(portalState.individualStaffRecords.map(record => [record.applicationId, record]));
+    const missing: IndividualRecord[] = Object.keys(portalState.studentApplications)
+      .filter(id => !byId.has(id))
+      .map(applicationId => ({ applicationId }));
+    const rows = [...byId.values(), ...missing]
+      .filter(record => visibleInIndividualList(record, 'CITY_OFFICER'))
+      .map(record => {
+        const app = portalState.studentApplications[record.applicationId] ?? record.studentApplication ?? {};
+        const saved = app.submittedRevision || isProtectedIndividualSnapshot(app) ? null : resolveSavedStudentProfileFromPortalState({
+          studentCode: String(app.student?.studentId || app.student?.studentCode || record.student?.studentCode || ''),
+          email: String(app.student?.email || app.applicantProfileSnapshot?.email || ''),
+        });
+        const criteriaReview = Object.values(record.criteriaReview ?? {}).filter(
+          item => item && typeof item === 'object' && 'criterionId' in item
+        );
+        return projectIndividualCityExportRow(
+          { ...record, ...reviewDisplayFields({ ...record, criteriaReview }, 'CITY_OFFICER') },
+          withLegacyAchievements(app, record),
+          saved
+        );
+      });
+    res.status(200).json({ success: true, count: rows.length, data: rows });
+  }));
+
   router.get('/individual/applications', portalProgramHandler(async (req, res) => {
     await refreshIndividualSubmittedRevisions();
     ensureAllSubmittedApplicationsHaveStaffRecords();
@@ -167,12 +241,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       .filter(
         (r) =>
           (!enforceUnitId || resolveCanonicalRecordUnitId(r) === enforceUnitId) &&
-          isReviewableIndividualRecord(r, portalState.studentApplications[r.applicationId]) &&
-          (actor.role !== 'CITY_OFFICER' ||
-            canCityOfficerReadIndividualApplication(portalState.studentApplications[r.applicationId], r)) &&
-          (isTestRuntime() ||
-            (!isLegacyMockOrTestAppId(r?.applicationId) &&
-              !isNonUdnInstitutionRecord(r)))
+          visibleInIndividualList(r, actor.role)
       )
       .map((r) => {
         const row = {
@@ -353,19 +422,14 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       return;
     }
     const compact = role === 'CITY_OFFICER' && req.query.view === 'compact';
-    // Older dossiers can have achievements only on the embedded staff snapshot.
-    const legacyAchievements = record?.studentApplication?.otherAchievements;
-    const restoreAchievements = compact && studentApplication && !studentApplication.submittedRevision &&
-      !isProtectedIndividualSnapshot(studentApplication) && !studentApplication.otherAchievements?.length &&
-      Array.isArray(legacyAchievements) && legacyAchievements.length > 0;
     res.status(200).json({
       success: true,
       data: {
         applicationId: id,
         workspace: record?.workspaceState || null,
         workspaceState: compact ? undefined : record?.workspaceState || null,
-        studentApplication: restoreAchievements
-          ? { ...studentApplication, otherAchievements: legacyAchievements }
+        studentApplication: compact && studentApplication
+          ? withLegacyAchievements(studentApplication, record)
           : studentApplication || null,
         record: record ? {
           ...record, ...cityOfficerReadOnlyFields(role, record),

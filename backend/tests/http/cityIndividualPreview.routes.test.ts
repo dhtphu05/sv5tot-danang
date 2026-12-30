@@ -128,6 +128,171 @@ describe('City Officer individual dossier preview', () => {
   }
 
   const base = '/individual/applications';
+  const exportPath = '/individual/city-export';
+
+  it('exports the entire eligible list with official declarations but no drafts, evidence or photos', async (t) => {
+    const saved = portalState.studentApplications[forwardedId];
+    t.after(() => { portalState.studentApplications[forwardedId] = saved; });
+    const application = {
+      ...saved,
+      student: { ...saved.student, studentId: '000123', class: '23A', faculty: 'Khoa A' },
+      applicantProfileSnapshot: { fullName: 'Tên hồ sơ', phoneNumber: '0900123456', portraitUrl: 'photo-secret' },
+      otherAchievements: [{ value: 'Giải nhất', detail: 'Cấp trường', evidenceFiles: [{ url: documentUrl }] }],
+    };
+    portalState.studentApplications[forwardedId] = application;
+    const beforeExport = structuredClone(application);
+    const response = await call(exportPath);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    const body = await response.text();
+    assert.doesNotMatch(body, /raw-evidence|base64|evidenceFiles|workspaceState|photo-secret|not-listed|Bảng điểm.pdf/);
+    const { data: rows, count } = JSON.parse(body);
+    assert.equal(count, rows.length);
+    const data = [forwardedId, submittedId].map(id => rows.find((row: { applicationId: string }) => row.applicationId === id));
+    assert.equal(rows.some((row: { applicationId: string }) => row.applicationId === draftId), false);
+    assert.equal(data[1].cityReviewReadOnly, true);
+    assert.equal(data[0].profile.fullName, 'Tên hồ sơ');
+    assert.equal(data[0].profile.studentCode, '000123');
+    assert.equal(data[0].profile.phoneNumber, '0900123456');
+    assert.equal(data[0].profile.facultyName, 'Khoa A');
+    assert.equal(data[0].profile.className, '23A');
+    assert.deepEqual(data[0].criteria[0].requirements, [{
+      id: 'academic-gpa', code: 'TC2.1', declarations: [{ value: '3,80', detail: 'Kết quả cả năm' }],
+    }]);
+    assert.equal(data[0].criteria[1].requirements[0].id, 'volunteer-activities');
+    assert.deepEqual(data[0].criteria[1].requirements[0].declarations, [
+      { value: 'Đã kê khai minh chứng' }, {},
+    ]);
+    assert.deepEqual(data[0].otherAchievements, [{ value: 'Giải nhất', detail: 'Cấp trường' }]);
+    assert.equal(data[1].profile.fullName, 'Tên đã cập nhật');
+    assert.deepEqual(portalState.studentApplications[forwardedId], beforeExport);
+  });
+
+  it('uses legacy achievements only for old applications and honors a later removal', async (t) => {
+    const record = portalState.individualStaffRecords.find((item) => item.applicationId === submittedId)!;
+    const original = record.studentApplication;
+    const saved = portalState.studentApplications[submittedId];
+    t.after(() => {
+      record.studentApplication = original;
+      portalState.studentApplications[submittedId] = saved;
+    });
+    record.studentApplication = { ...original, otherAchievements: [{ value: 'Thành tích cũ' }] };
+    const load = async () => (await (await call(exportPath)).json()).data.find(
+      (row: { applicationId: string }) => row.applicationId === submittedId
+    );
+    const legacy = await load();
+    assert.deepEqual(legacy.otherAchievements, [{ value: 'Thành tích cũ' }]);
+    portalState.studentApplications[submittedId] = { ...saved, submittedRevision: 3, otherAchievements: [] };
+    const latest = await load();
+    assert.deepEqual(latest.otherAchievements, []);
+    assert.equal(latest.profile.fullName, 'Tên lúc nộp');
+  });
+
+  it('exports an official first submission before queue repair and ignores nested values', async (t) => {
+    const applicationId = 'preview-submitted-without-staff';
+    t.after(() => { delete portalState.studentApplications[applicationId]; });
+    portalState.studentApplications[applicationId] = {
+      applicationId, submittedRevision: 1, submittedAt,
+      student: { studentId: '0109', email: submittedId + '@example.test' },
+      applicantProfileSnapshot: { fullName: 'Tên đã nộp', faculty: { attachment: 'hidden' } },
+      otherAchievements: [{
+        value: 'Học bổng', detail: { attachment: 'hidden' }, metadata: { organizer: ['hidden'] },
+      }],
+    };
+    const response = await call(exportPath);
+    const { data } = await response.json();
+    const row = data.find((item: { applicationId: string }) => item.applicationId === applicationId);
+    assert.ok(row);
+    assert.equal(row.cityReviewReadOnly, true);
+    assert.equal(row.profile.fullName, 'Tên đã nộp');
+    assert.deepEqual(row.otherAchievements, [{ value: 'Học bổng' }]);
+    assert.doesNotMatch(JSON.stringify(row), /hidden/);
+    assert.equal(portalState.individualStaffRecords.some(r => r.applicationId === applicationId), false);
+  });
+
+  it('restricts detailed export to authenticated city officers', async () => {
+    const anonymous = await fetch(baseUrl + exportPath, { headers: { 'x-enforce-production-auth': '1' } });
+    assert.equal(anonymous.status, 401);
+    for (const activeRole of ['SCHOOL_OFFICER', 'CITY_MANAGER', 'STUDENT', 'CITY_COMMITTEE']) {
+      assert.equal((await call(exportPath, 'GET', undefined, { sub: 'other', activeRole })).status, 403);
+    }
+  });
+
+  it('projects only the current stage conclusions without changing the workspace or the notes', async () => {
+    const record = portalState.individualStaffRecords.find((item) => item.applicationId === submittedId)!;
+    const original = structuredClone(record);
+    const academic = { criterionId: 'academic', status: 'reviewed', noteSummary: 'Không đạt' };
+    const workspace = {
+      reviewStage: 'SCHOOL',
+      criterionConclusions: {
+        academic: { stage: 'SCHOOL', conclusion: 'pass', actorId: 'private-reviewer' },
+        physical: { stage: 'SCHOOL', conclusion: 'fail' },
+        volunteer: { stage: 'CITY', conclusion: 'pass' },
+        ethics: { stage: 'SCHOOL', conclusion: 'pass' },
+      },
+    };
+    Object.assign(record, {
+      workspaceState: workspace,
+      criteriaReview: [
+        academic, { criterionId: 'physical', status: 'needs_discussion' },
+        { criterionId: 'volunteer', status: 'not_reviewed' },
+        { criterionId: 'ethics', status: 'needs_supplement' },
+      ],
+    });
+    try {
+      const response = await call(exportPath);
+      assert.equal(response.status, 200);
+      const { data } = await response.json();
+      const row = data.find((item: { applicationId: string }) => item.applicationId === submittedId);
+      assert.deepEqual(row.criteriaReview.map((item: { conclusion?: string }) => item.conclusion),
+        ['pass', 'fail', undefined, undefined]);
+      assert.equal(JSON.stringify(row).includes('private-reviewer'), false);
+      assert.deepEqual(record.criteriaReview[0], { criterionId: 'academic', status: 'reviewed', noteSummary: 'Không đạt' });
+      assert.equal(record.workspaceState.criterionConclusions.academic.conclusion, 'pass');
+    } finally {
+      portalState.individualStaffRecords = portalState.individualStaffRecords.map(item =>
+        item.applicationId === submittedId ? original : item);
+    }
+  });
+
+  it('uses city conclusions after transfer and ignores reopened, stale school and invalidated results', async () => {
+    const original = portalState.individualStaffRecords;
+    const criteriaReview = ['ethics', 'academic', 'physical', 'volunteer', 'integration']
+      .map(criterionId => ({ criterionId, status: 'reviewed', noteSummary: 'Đạt' }));
+    const workspaceState = {
+      reviewStage: 'CITY',
+      criterionCompletedMap: { physical: false },
+      criterionConclusions: {
+        ethics: { stage: 'CITY', conclusion: 'pass' },
+        academic: { stage: 'CITY', conclusion: 'fail' },
+        physical: { stage: 'CITY', conclusion: 'pass' },
+        volunteer: { stage: 'SCHOOL', conclusion: 'pass' },
+        integration: { stage: 'CITY', conclusion: 'pass' },
+      },
+    };
+    portalState.individualStaffRecords = original.map(item => item.applicationId === forwardedId
+      ? { ...item, criteriaReview, workspaceState, unitAmendmentNeedsRecheck: ['integration'] } : item);
+    try {
+      const response = await call(exportPath);
+      assert.equal(response.status, 200);
+      const { data } = await response.json();
+      const row = data.find((item: { applicationId: string }) => item.applicationId === forwardedId);
+      assert.deepEqual(row.criteriaReview.map((item: { conclusion?: string }) => item.conclusion),
+        ['pass', 'fail', undefined, undefined, undefined]);
+      assert.ok(row.criteriaReview.slice(2).every((item: { status: string }) => item.status === 'not_reviewed'));
+      const record = portalState.individualStaffRecords.find(item => item.applicationId === forwardedId)!;
+      record.criteriaReview = Object.fromEntries(criteriaReview.map(item => [item.criterionId, item]));
+      const exported = (await (await call(exportPath)).json()).data.find(
+        (item: { applicationId: string }) => item.applicationId === forwardedId
+      );
+      assert.deepEqual(exported.criteriaReview.map((item: { conclusion?: string }) => item.conclusion),
+        ['pass', 'fail', undefined, undefined, undefined]);
+      assert.ok(exported.criteriaReview.slice(2).every((item: { status: string }) => item.status === 'not_reviewed'));
+      assert.ok(criteriaReview.every(item => item.status === 'reviewed'));
+    } finally {
+      portalState.individualStaffRecords = original;
+    }
+  });
 
   it('lists a submitted dossier as read-only and omits drafts even if staff metadata has a date', async () => {
     const response = await call(base);

@@ -25,6 +25,7 @@ import {
   Users,
   Building2,
 } from 'lucide-react';
+import { DetailedExportButton } from './DetailedExportButton';
 import { isBackendMode } from '../../shared/config/executionMode';
 import { canRecallProgramReview, isProgramAtCommittee, recallProgramReview } from '../../staff/programReviewRecall';
 import { RecallReviewDialog } from '../../staff/components/review/RecallReviewDialog';
@@ -890,6 +891,7 @@ export const StaffWhiteBirdReviewRoute: React.FC<StaffWhiteBirdReviewRouteProps>
           </h1>
         </div>
 
+        <DetailedExportButton user={currentUser} year={activeSeasonLabel} track="whiteBird" />
         <div className="flex items-center gap-2">
           <Button
             type="button"

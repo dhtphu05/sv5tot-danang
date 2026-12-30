@@ -44,6 +44,16 @@ export interface ApplicationCriteriaProgress {
   statusKicker: string;
 }
 
+export function criterionOutcome(crit?: Pick<StaffCriterionReviewSummary, 'status' | 'conclusion' | 'noteSummary'>): 'pass' | 'fail' | undefined {
+  if (!crit || (crit.status !== 'reviewed' && crit.status !== 'needs_discussion')) return;
+  if (crit.conclusion === 'pass' || crit.conclusion === 'fail') return crit.conclusion;
+  // Legacy summaries may predate explicit officer conclusions.
+  if (crit.status === 'needs_discussion') {
+    return crit.noteSummary?.startsWith('Không đạt') ? 'fail' : undefined;
+  }
+  return /không đạt|chưa đạt|không đủ điều kiện/i.test(crit.noteSummary || '') ? 'fail' : 'pass';
+}
+
 /**
  * Derives accurate human criteria review progress for an individual application record.
  */

@@ -4,6 +4,7 @@
 
 import React from 'react';
 import { ArrowRight, Download, Search, Users } from 'lucide-react';
+import { DetailedExportButton } from './DetailedExportButton';
 import { isBackendMode } from '../../shared/config/executionMode';
 import { isProgramAtCommittee } from '../../staff/programReviewRecall';
 import { StaffRouteId, StaffUser } from '../../staff/types';
@@ -202,6 +203,7 @@ export const StaffCollectiveReviewRoute: React.FC<
           </h1>
         </div>
 
+        <DetailedExportButton user={currentUser} year={activeSeasonLabel || CURRENT_STAFF_SEASON.schoolYear} track="collective" />
         <div className="flex items-center gap-2">
           <Button
             type="button"

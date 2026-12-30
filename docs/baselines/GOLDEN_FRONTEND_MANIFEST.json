@@ -1,8 +1,8 @@
 {
   "baselineName": "5TOT_DANANG_GOLDEN_FRONTEND_S487A_R3",
   "version": "2.0.0",
-  "createdAt": "2026-12-27T09:56:09.084Z",
-  "totalProtectedFiles": 613,
+  "createdAt": "2026-12-30T15:18:15.952Z",
+  "totalProtectedFiles": 620,
   "files": [
     {
       "path": "index.html",
@@ -2251,8 +2251,8 @@
     },
     {
       "path": "src/staff/components/review/relationalCollectiveCity.ts",
-      "sizeBytes": 14232,
-      "sha256": "3689fe0df6f6cd607cfc450dc8e64b28c8c5ccadaeefc0daa4af034051e14fbb"
+      "sizeBytes": 14488,
+      "sha256": "d29e95fa97f4319bc2a0121fc01eed7af60b8f26af44bd3e56e5ff5df4cf87d2"
     },
     {
       "path": "src/staff/components/review/reviewEvidenceLocation.ts",
@@ -2331,8 +2331,8 @@
     },
     {
       "path": "src/staff/components/school/programReviewData.ts",
-      "sizeBytes": 11168,
-      "sha256": "7b23fc2d56049ee7fb4349c837e1ff2c5752d2654fe4d9ee400d9398d490024d"
+      "sizeBytes": 11356,
+      "sha256": "e27b431d823dd19fc4bc68e09a7bf4a4e45c3ff4e188337970029d872cc16c60"
     },
     {
       "path": "src/staff/components/school/schoolCityExplanationApi.ts",
@@ -2381,8 +2381,8 @@
     },
     {
       "path": "src/staff/criteriaProgress.ts",
-      "sizeBytes": 6051,
-      "sha256": "90deb87d040acbd16e79c25d0f012362d09d2e56bc94e3add2fdf03be6b9be7f"
+      "sizeBytes": 6686,
+      "sha256": "c8e3f4e089604b5ce76228dd7f1831feb90d4b57738252dd6f5f994052cad616"
     },
     {
       "path": "src/staff/demoEvidenceStorage.ts",
@@ -2390,9 +2390,19 @@
       "sha256": "e03a4b52323d74ab45a9b645db250305ff7c850fbf1d7bbacb7e18d0619a1769"
     },
     {
+      "path": "src/staff/export/collectiveDetailedExport.ts",
+      "sizeBytes": 9129,
+      "sha256": "c4267eb61940da7918902ebc1382fa834bb9d14d7425f3337007b19a8b82e025"
+    },
+    {
       "path": "src/staff/export/collectiveListExport.ts",
       "sizeBytes": 7724,
       "sha256": "f16eb01e9f1192fdd76ec391ba198ee1c6abfbfe6ecacc507dd1764bd9053a13"
+    },
+    {
+      "path": "src/staff/export/detailedExport.ts",
+      "sizeBytes": 4706,
+      "sha256": "74897447ddf0e94193c6d6f15480e85e25cf350ce2d5c6c520b44b11216b419e"
     },
     {
       "path": "src/staff/export/exportDataTransform.ts",
@@ -2401,8 +2411,8 @@
     },
     {
       "path": "src/staff/export/exportGenerators.ts",
-      "sizeBytes": 17514,
-      "sha256": "686b87791134cf32cf473e4cf7a6017f899ebb92736721ab5cc4a27f7269484f"
+      "sizeBytes": 18106,
+      "sha256": "f5755d3f6b094fa38812fa6efc1de0a0c13f4d861faa351a9af647603468c757"
     },
     {
       "path": "src/staff/export/exportTypes.ts",
@@ -2410,9 +2420,19 @@
       "sha256": "a18d8bff921e154e298056ab7c9299e1d1b7b0ae1d8cc90499490d573db66d7f"
     },
     {
+      "path": "src/staff/export/individualDetailedExport.ts",
+      "sizeBytes": 4917,
+      "sha256": "0826dc9e6ce4b87b86c4c051e3004e504f0fe7ee1bd234fef7bff5cab654a9b6"
+    },
+    {
       "path": "src/staff/export/reportDefinitions.ts",
       "sizeBytes": 13991,
       "sha256": "05fef196b46d9718f6dd07105f2eeb57194893424ae1769efd558c8cd9c24df7"
+    },
+    {
+      "path": "src/staff/export/whiteBirdDetailedExport.ts",
+      "sizeBytes": 8314,
+      "sha256": "3ea691403ff2b4d69f8d8e15972774450f2870b507708db5060c9d2d89d4437f"
     },
     {
       "path": "src/staff/exportService.ts",
@@ -2556,8 +2576,8 @@
     },
     {
       "path": "src/staff/types.ts",
-      "sizeBytes": 11353,
-      "sha256": "fda90ce440ffd6d6fba38be9ff16f7ec26649cac609307a2563749b67616cd06"
+      "sizeBytes": 11448,
+      "sha256": "4ba59baa4bfea49799942628afd136afb01e4d60c1599327570de9e0a2676d21"
     },
     {
       "path": "src/test/adminSeasonSchedule.test.ts",
@@ -2645,6 +2665,11 @@
       "sha256": "1144f040e8e8c54099ecfd828d74dbdff78168f752f0b32eddd6ae2eb33616a9"
     },
     {
+      "path": "src/test/individualDetailedExcel.test.ts",
+      "sizeBytes": 6577,
+      "sha256": "46bfa1f45884bd717a0e71e209e13cd99a282bcc3831047271003aaeb02850d3"
+    },
+    {
       "path": "src/test/individualFirstSubmission.test.ts",
       "sizeBytes": 4067,
       "sha256": "7700657cf55a655363b686a935f7a352d0baada6afce4b8efc63543ce530a58b"
@@ -2723,6 +2748,11 @@
       "path": "src/test/programCityRecall.test.ts",
       "sizeBytes": 9582,
       "sha256": "e14f328a12e8e1da5232071805180df315d4f5b3b379196420aad31f3603795d"
+    },
+    {
+      "path": "src/test/programDetailedExcel.test.ts",
+      "sizeBytes": 11339,
+      "sha256": "fe103141724f83d4a5d09dc01610e074eacd45a10114f21f41da8a18c4d4a4f7"
     },
     {
       "path": "src/test/programDraftPersistence.test.ts",
@@ -2985,9 +3015,14 @@
       "sha256": "654d1e2588c584ca1bb1d29b061792a64913ccddd81a0da02c26d7c21d89198b"
     },
     {
+      "path": "src/widgets/staff-backoffice/DetailedExportButton.tsx",
+      "sizeBytes": 2212,
+      "sha256": "24c13ff94f0292122f7e6f7f445d171775349bc76654cbd7c88d416227a64bac"
+    },
+    {
       "path": "src/widgets/staff-backoffice/StaffCollectiveReviewRoute.tsx",
-      "sizeBytes": 13122,
-      "sha256": "c62f2f457b53ef654492baf85041feda6b23de70786c66ddb4f2889417dc16fc"
+      "sizeBytes": 13316,
+      "sha256": "e08f74c95b8b454314528da8beedda38e0258e3d83f93ae1888b2ece77fab9fc"
     },
     {
       "path": "src/widgets/staff-backoffice/StaffOverviewAndWorkload.tsx",
@@ -2996,8 +3031,8 @@
     },
     {
       "path": "src/widgets/staff-backoffice/StaffQueueAndUtilityViews.tsx",
-      "sizeBytes": 36533,
-      "sha256": "07a628ddd1e4d2cd809b7f10e1225d2cbc5bd57a8e00d7d936038c0798e7ec55"
+      "sizeBytes": 36736,
+      "sha256": "35dd7427dcdddb12ae3a40c03091d41a938c3a1502db1501d9d2d6d12a8bccbe"
     },
     {
       "path": "src/widgets/staff-backoffice/StaffReviewLink.tsx",
@@ -3006,8 +3041,8 @@
     },
     {
       "path": "src/widgets/staff-backoffice/StaffWhiteBirdReviewRoute.tsx",
-      "sizeBytes": 54266,
-      "sha256": "d42a455ab5c7652628980af82b2102435261f9e5bec84b7d1a03e4d2475cc4fb"
+      "sizeBytes": 54424,
+      "sha256": "4cf58dacfdfcde50cea5359c378b68f08b2272688bf348bb287f7e6824d71afe"
     },
     {
       "path": "src/widgets/staff-backoffice/staffTableColumns.tsx",

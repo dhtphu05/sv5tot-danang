@@ -37,7 +37,7 @@ import {
   mergeCollectiveCityRows,
   useWaitingProgramApplications,
 } from './useWaitingProgramApplications';
-import { isBackendMode } from '../../shared/config/executionMode';
+import { DetailedExportButton } from './DetailedExportButton';
 import { Button } from '../../components/buttons/Button';
 import { StaffReviewLink } from './StaffReviewLink';
 import { DecisionDocumentMetadata } from '../../staff/schoolReviewTypes';
@@ -492,6 +492,8 @@ export const StaffApplicationQueueRouteView: React.FC<
             {pageTitle}
           </h1>
         </div>
+        <DetailedExportButton user={currentUser} year={activeSeasonLabel || CURRENT_STAFF_SEASON.schoolYear}
+          key={applicationTypeFilter} track={showCollectiveList ? 'collective' : 'individual'} />
       </div>
 
       {/* Decision Document Preview Modal for City Intake (if opened from a batch record) */}

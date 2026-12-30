@@ -145,6 +145,8 @@ export interface StaffCriterionReviewSummary {
   criterionNumber: 1 | 2 | 3 | 4 | 5;
   criterionName: string;
   status: StaffCriterionReviewStatus;
+  /** Saved decision for this review stage, when available. */
+  conclusion?: 'pass' | 'fail';
   declaredCount: number;
   evidenceCount: number;
   noteSummary?: string;

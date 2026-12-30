@@ -82,6 +82,9 @@ export interface RelationalCollectiveReviewRecord {
   requirements: Array<{
     requirementCode: CollectiveRequirementId;
     applicantNotes?: string;
+    tt01RecognitionStatus?: 'RECOGNIZED' | 'NOT_RECOGNIZED' | 'CLARIFYING';
+    tt01RecognizedCollectiveName?: string;
+    tt01RecognizedAcademicYear?: string;
     tt01IssuingUnitName?: string;
     tt01DecisionNumber?: string;
     tt01DecisionDate?: string;
@@ -92,6 +95,7 @@ export interface RelationalCollectiveReviewRecord {
     tt04ConfirmingUnitName?: string;
     tt04ConfirmationDocNumber?: string;
     tt04ConfirmationDate?: string;
+    tt04ScopeYear?: string;
     evidenceLinks?: Array<{ evidenceObjectId: string; fileName: string; mimeType: string }>;
   }>;
 }

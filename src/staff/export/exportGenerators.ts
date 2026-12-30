@@ -3,6 +3,7 @@ import { StaffApplicationRecord, StaffUser } from "../types";
 
 function escapeXml(unsafe: string): string {
   return unsafe
+    .replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -132,12 +133,13 @@ function createStoreZipArchive(
 /**
  * Generates a standards-compliant OpenXML (.xlsx) workbook with:
  * - Sheet 1: "Danh sách" (Frozen row 1, AutoFilter, column widths, sequential STT 1..N)
- * - Sheet 2: "Thông tin xuất" (Report metadata, scope, filters, exporter, timestamp)
+ * - Optional groups with the same columns, followed by "Thông tin xuất".
  */
 export function generateXlsxBinary(params: {
   report: Pick<ReportDefinition, 'label'> & Partial<ReportDefinition>;
   columns: ReadonlyArray<{ key: string; label: string; excelWidth: number }>;
   rows: readonly object[];
+  groupSheets?: ReadonlyArray<{ name: string; rows: readonly object[] }>;
   scopeLabel: string;
   filterSummaryLabel: string;
   exporter: StaffUser;
@@ -156,7 +158,7 @@ export function generateXlsxBinary(params: {
   } = params;
 
   const lastColLetter = getExcelColumnLetter(Math.max(0, columns.length - 1));
-  const totalSheetRows = rows.length + 1;
+  const grouped = Boolean(params.groupSheets);
 
   // Build <cols> width definitions
   const colsXml = `<cols>${columns
@@ -177,7 +179,7 @@ export function generateXlsxBinary(params: {
     .join('');
 
   // Data rows: STT is sequential 1, 2, 3... (Section 68)
-  const dataRowsXml = rows
+  const dataRowsXml = (items: readonly object[]) => items
     .map((row, rowIdx) => {
       const excelRowNum = rowIdx + 2;
       const cellsXml = columns
@@ -198,26 +200,30 @@ export function generateXlsxBinary(params: {
           )}</t></is></c>`;
         })
         .join('');
-      return `<row r="${excelRowNum}" ht="22" customHeight="1">${cellsXml}</row>`;
+      const height = grouped ? '' : ' ht="22" customHeight="1"';
+      return `<row r="${excelRowNum}"${height}>${cellsXml}</row>`;
     })
     .join('');
 
-  const sheet1Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  const pane = grouped
+    ? 'xSplit="3" ySplit="1" topLeftCell="D2" activePane="bottomRight"'
+    : 'ySplit="1" topLeftCell="A2" activePane="bottomLeft"';
+  const listXml = (items: readonly object[], selected: boolean) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetViews>
-    <sheetView tabSelected="1" workbookViewId="0">
-      <pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>
+    <sheetView tabSelected="${selected ? 1 : 0}" workbookViewId="0">
+      <pane ${pane} state="frozen"/>
     </sheetView>
   </sheetViews>
   ${colsXml}
   <sheetData>
     <row r="1" ht="26" customHeight="1">${headerCellsXml}</row>
-    ${dataRowsXml}
+    ${dataRowsXml(items)}
   </sheetData>
-  <autoFilter ref="A1:${lastColLetter}${totalSheetRows}"/>
+  <autoFilter ref="A1:${lastColLetter}${items.length + 1}"/>
 </worksheet>`;
 
-  // Sheet 2: "Thông tin xuất" (Section 66)
+  // "Thông tin xuất" (Section 66)
   const cleanYear = (schoolYear || '2025–2026').replace(/^Năm học\s+/i, '').trim() || '2025–2026';
   const metaPairs: [string, string][] = [
     ['Tên báo cáo', report.label],
@@ -282,24 +288,28 @@ export function generateXlsxBinary(params: {
       <alignment vertical="center" wrapText="1"/>
     </xf>
     <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">
-      <alignment vertical="center" wrapText="1"/>
+      <alignment vertical="${grouped ? 'top' : 'center'}" wrapText="1"/>
     </xf>
   </cellXfs>
+  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
 
+  const sheets = [
+    { name: grouped ? 'Tất cả' : 'Danh sách', content: listXml(rows, true) },
+    ...(params.groupSheets ?? []).map(group => ({ name: group.name, content: listXml(group.rows, false) })),
+    { name: 'Thông tin xuất', content: sheet2Xml },
+  ];
   const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets>
-    <sheet name="Danh sách" sheetId="1" r:id="rId1"/>
-    <sheet name="Thông tin xuất" sheetId="2" r:id="rId2"/>
+    ${sheets.map(({ name }, i) => `<sheet name="${escapeXml(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('\n')}
   </sheets>
 </workbook>`;
 
   const workbookRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
-  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  ${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('\n')}
+  <Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`;
 
   const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -312,8 +322,7 @@ export function generateXlsxBinary(params: {
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  ${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('\n')}
   <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
 </Types>`;
 
@@ -323,8 +332,7 @@ export function generateXlsxBinary(params: {
     { path: 'xl/workbook.xml', content: workbookXml },
     { path: 'xl/_rels/workbook.xml.rels', content: workbookRelsXml },
     { path: 'xl/styles.xml', content: stylesXml },
-    { path: 'xl/worksheets/sheet1.xml', content: sheet1Xml },
-    { path: 'xl/worksheets/sheet2.xml', content: sheet2Xml },
+    ...sheets.map(({ content }, i) => ({ path: `xl/worksheets/sheet${i + 1}.xml`, content })),
   ]);
 }
 
