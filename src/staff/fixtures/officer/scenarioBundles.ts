@@ -14,6 +14,7 @@ import {
 } from '../../reviewTypes';
 import { StaffApplicationRecord, StaffApplicationStatus } from '../../types';
 import { getScopeKey } from '../../reviewSelectors';
+import { criterionOutcome } from '../../criteriaProgress';
 import { buildHeroStudentApplicationForOfficer } from './heroApplication';
 
 /**
@@ -1037,26 +1038,20 @@ export function buildFallbackBundleForStaffRecord(
       : [];
 
     for (const cr of criteriaList) {
-      if (
-        cr.status === 'reviewed' ||
-        (cr.status as string) === 'pass' ||
-        (cr.status as string) === 'fail'
-      ) {
+      const status = cr.status as string;
+      const outcome = status === 'pass' || status === 'fail' ? status : criterionOutcome(cr);
+      if (outcome) {
         const cid = cr.criterionId as
           | 'ethics'
           | 'academic'
           | 'physical'
           | 'volunteer'
           | 'integration';
-        const isFail =
-          (cr.status as string) === 'fail' ||
-          cr.noteSummary?.toLowerCase().includes('không đạt') ||
-          cr.noteSummary?.toLowerCase().includes('chưa đạt');
         criterionCompletedMap[cid] = true;
         criterionConclusions[cid] = {
           criterionId: cid,
           stage,
-          conclusion: isFail ? 'fail' : 'pass',
+          conclusion: outcome,
           reason: cr.noteSummary,
           actorId:
             record.assignment?.officerId ||
@@ -1085,7 +1080,7 @@ export function buildFallbackBundleForStaffRecord(
         (record.workflowStatus as string) === 'published');
     const isCompleted = isSchoolCompleted || isCityCompleted;
 
-    if (isCompleted) {
+    if (isCompleted && !isBackendMode()) {
       const allIds: Array<
         'ethics' | 'academic' | 'physical' | 'volunteer' | 'integration'
       > = ['ethics', 'academic', 'physical', 'volunteer', 'integration'];

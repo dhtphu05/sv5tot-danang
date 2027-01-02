@@ -221,6 +221,7 @@ describe('City Officer individual dossier preview', () => {
   it('projects only the current stage conclusions without changing the workspace or the notes', async () => {
     const record = portalState.individualStaffRecords.find((item) => item.applicationId === submittedId)!;
     const original = structuredClone(record);
+    const school = { sub: 'preview-school', activeRole: 'SCHOOL_OFFICER', schoolReviewUnitId: 'unit-udn' };
     const academic = { criterionId: 'academic', status: 'reviewed', noteSummary: 'Không đạt' };
     const workspace = {
       reviewStage: 'SCHOOL',
@@ -240,13 +241,21 @@ describe('City Officer individual dossier preview', () => {
       ],
     });
     try {
-      const response = await call(exportPath);
-      assert.equal(response.status, 200);
-      const { data } = await response.json();
-      const row = data.find((item: { applicationId: string }) => item.applicationId === submittedId);
-      assert.deepEqual(row.criteriaReview.map((item: { conclusion?: string }) => item.conclusion),
-        ['pass', 'fail', undefined, undefined]);
-      assert.equal(JSON.stringify(row).includes('private-reviewer'), false);
+      for (const [path, actor] of [
+        [base + '?view=city-queue', officer], [exportPath, officer], [base, school], ['/school-review/applications', school],
+        [base + '/' + submittedId, officer], [base + '/' + submittedId + '/review-workspace?view=compact', officer],
+      ] as const) {
+        const response = await call(path, 'GET', undefined, actor);
+        assert.equal(response.status, 200);
+        const { data } = await response.json();
+        const row = Array.isArray(data) ? data.find(item => item.applicationId === submittedId) : data.record ?? data;
+        assert.deepEqual(row.criteriaReview.map((item: { conclusion?: string }) => item.conclusion),
+          ['pass', 'fail', undefined, undefined], path);
+        if (path.includes('?view=')) {
+          assert.equal(row.workspaceState, undefined);
+          assert.equal(JSON.stringify(row).includes('private-reviewer'), false);
+        }
+      }
       assert.deepEqual(record.criteriaReview[0], { criterionId: 'academic', status: 'reviewed', noteSummary: 'Không đạt' });
       assert.equal(record.workspaceState.criterionConclusions.academic.conclusion, 'pass');
     } finally {
@@ -273,7 +282,7 @@ describe('City Officer individual dossier preview', () => {
     portalState.individualStaffRecords = original.map(item => item.applicationId === forwardedId
       ? { ...item, criteriaReview, workspaceState, unitAmendmentNeedsRecheck: ['integration'] } : item);
     try {
-      const response = await call(exportPath);
+      const response = await call(base + '?view=city-queue');
       assert.equal(response.status, 200);
       const { data } = await response.json();
       const row = data.find((item: { applicationId: string }) => item.applicationId === forwardedId);

@@ -165,6 +165,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
   const isSchoolStage = effectiveStage === 'SCHOOL' || isSchoolUser;
   const awaitingCityTransfer = currentUser.primaryRole === 'CITY_OFFICER' &&
     Boolean(applicationRecord && !isIndividualAtCityForReview(applicationRecord));
+  const displayStage = awaitingCityTransfer ? 'SCHOOL' : effectiveStage;
   const showCityAi = !isSchoolStage && !awaitingCityTransfer;
 
   const effectiveStudentApp = useMemo(() => {
@@ -392,7 +393,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
 
   const humanReviewSummary = useMemo(() => {
     if (dossierReview.concludedCriteriaCount === 0) {
-      return isSchoolStage ? 'Chưa xét sơ tuyển' : 'Chưa thẩm định';
+      return displayStage === 'SCHOOL' ? 'Chưa xét sơ tuyển' : 'Chưa thẩm định';
     }
     const parts: string[] = [];
     if (dossierReview.passedCriteriaCount > 0)
@@ -405,8 +406,8 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     if (unreviewed > 0)
       parts.push(`${unreviewed} Chưa kết luận`);
 
-    return parts.length > 0 ? parts.join(', ') : isSchoolStage ? 'Chưa xét sơ tuyển' : 'Chưa thẩm định';
-  }, [dossierReview, isSchoolStage]);
+    return parts.length > 0 ? parts.join(', ') : displayStage === 'SCHOOL' ? 'Chưa xét sơ tuyển' : 'Chưa thẩm định';
+  }, [dossierReview, displayStage]);
 
   const unitRecheckCriteria = isSchoolStage ? applicationRecord?.unitAmendmentNeedsRecheck : undefined;
   const hasUnitRecheck = Boolean(unitRecheckCriteria?.length);
@@ -630,7 +631,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
     );
   }
 
-  const isApplicationCompleted = isSchoolStage
+  const isApplicationCompleted = isSchoolStage || awaitingCityTransfer
     ? Boolean(workspaceState.completedAt) ||
       applicationRecord.schoolPreliminaryStatus === 'preliminary_completed' ||
       applicationRecord.schoolPreliminaryStatus === 'recommended_forwarding' ||
@@ -694,8 +695,10 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
         }
         hasStartedReview={workspaceState.hasStartedReview}
         onStartReview={effectiveCanMutate ? handleStartReview : undefined}
-        reviewStage={effectiveStage}
-        schoolReviewUnitName={schoolReviewUnitName}
+        reviewStage={displayStage}
+        schoolReviewUnitName={awaitingCityTransfer
+          ? applicationRecord.schoolReviewSummary?.schoolReviewUnitName || applicationRecord.schoolReviewUnitName
+          : schoolReviewUnitName}
         isReadOnly={effectiveIsReadOnly}
       />
 
@@ -822,7 +825,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
             <div className="flex items-center gap-2">
               <span className="h-[32px] px-3 rounded-[5px] bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] font-bold text-[12px] inline-flex items-center gap-1.5">
                 <CheckCircle2 size={13.5} />
-                <span>{isSchoolStage ? 'Đã hoàn tất xét sơ tuyển' : 'Đã hoàn tất thẩm định'}</span>
+                <span>{displayStage === 'SCHOOL' ? 'Đã hoàn tất xét sơ tuyển' : 'Đã hoàn tất thẩm định'}</span>
               </span>
               {canReopen && (
                 <button
@@ -955,7 +958,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
             )}
           {dossierReview.concludedCriteriaCount === 0 ? (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[12px] font-medium bg-[#F1F5F9] text-[#64748B] border border-[#E2E8F0]">
-              <span>{isSchoolStage ? 'Đang xét sơ tuyển' : 'Đang thẩm định'} (chưa có tiêu chí kết luận)</span>
+              <span>{displayStage === 'SCHOOL' ? 'Đang xét sơ tuyển' : 'Đang thẩm định'} (chưa có tiêu chí kết luận)</span>
             </span>
           ) : dossierReview.concludedCriteriaCount === 5 ? (
             dossierReview.passedCriteriaCount === 5 ? (
@@ -976,7 +979,7 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[12px] font-medium bg-[#F1F5F9] text-[#64748B] border border-[#E2E8F0]">
-              <span>{isSchoolStage ? 'Đang xét sơ tuyển' : 'Đang thẩm định'} (còn {5 - dossierReview.concludedCriteriaCount} tiêu chí cần kết luận)</span>
+              <span>{displayStage === 'SCHOOL' ? 'Đang xét sơ tuyển' : 'Đang thẩm định'} (còn {5 - dossierReview.concludedCriteriaCount} tiêu chí cần kết luận)</span>
             </span>
           )}
         </div>
@@ -1209,8 +1212,8 @@ export const OfficerReviewWorkspace: React.FC<OfficerReviewWorkspaceProps> = ({
                 aiPreliminaryAssessment={applicationAiVerdict?.criteriaAssessments[critId as CriterionDefinition['id']]}
                 workspaceState={workspaceState}
                 canMutate={effectiveCanMutate}
-                stage={effectiveStage}
-                isSchoolStage={isSchoolStage}
+                stage={displayStage}
+                isSchoolStage={displayStage === 'SCHOOL'}
                 schoolReviewSummary={
                   applicationRecord?.schoolReviewSummary
                     ? {

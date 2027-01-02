@@ -128,6 +128,7 @@ function normalizeCriteriaReviewArray(
   return CANONICAL_CRITERIA_META.map((meta) => {
     const existing = arr.find((c: any) => c?.criterionId === meta.criterionId);
     const rawStatus = existing?.status;
+    const conclusion = existing?.conclusion ?? rawStatus;
     const validStatus =
       rawStatus === 'reviewed' ||
       rawStatus === 'needs_supplement' ||
@@ -144,6 +145,7 @@ function normalizeCriteriaReviewArray(
       criterionNumber: existing?.criterionNumber || meta.criterionNumber,
       criterionName: existing?.criterionName || meta.criterionName,
       status: validStatus,
+      conclusion: conclusion === 'pass' || conclusion === 'fail' ? conclusion : undefined,
       noteSummary: existing?.noteSummary,
       declaredCount:
         typeof existing?.declaredCount === 'number'
@@ -1216,7 +1218,7 @@ export function useStaffWorkflowCoordination({
           const baseCriteriaReview = normalizeCriteriaReviewArray(
             app.criteriaReview
           );
-          const nextCriteriaReview = baseCriteriaReview.map((cr) => {
+          const nextCriteriaReview = baseCriteriaReview.map(({ conclusion: _previous, ...cr }) => {
             const cid = cr.criterionId;
             const cConc = result.nextWorkspace.criterionConclusions?.[cid];
             const hasWaiting = (
@@ -1256,6 +1258,7 @@ export function useStaffWorkflowCoordination({
             if (cConc) {
               return {
                 ...cr,
+                conclusion: cConc.conclusion,
                 status:
                   cConc.conclusion === 'fail'
                     ? ('needs_discussion' as const)

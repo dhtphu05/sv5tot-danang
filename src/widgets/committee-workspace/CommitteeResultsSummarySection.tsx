@@ -18,7 +18,7 @@ import {
 import { CRITERIA_LIST, CriterionDefinition } from '../../tokens';
 import { StaffApplicationRecord } from '../../staff/types';
 import { CriterionKey } from '../../staff/committeeTypes';
-import { deriveApplicationCriteriaReviewProgress } from '../../staff/criteriaProgress';
+import { criterionOutcome, deriveApplicationCriteriaReviewProgress } from '../../staff/criteriaProgress';
 
 export interface CommitteeResultsSummarySectionProps {
   application: StaffApplicationRecord;
@@ -104,10 +104,9 @@ export const CommitteeResultsSummarySection: React.FC<
             (c) => c.criterionId === critDef.id
           );
 
-          const isReviewed = critSummary?.status === 'reviewed';
-          const isExplicitlyNotMet =
-            (critSummary?.noteSummary || '').toLowerCase().includes('không đạt') ||
-            (critSummary?.noteSummary || '').toLowerCase().includes('chưa đạt');
+          const outcome = criterionOutcome(critSummary);
+          const isReviewed = Boolean(outcome);
+          const isExplicitlyNotMet = outcome === 'fail';
           const cityStatusLabel = isReviewed
             ? isExplicitlyNotMet
               ? 'Không đạt'

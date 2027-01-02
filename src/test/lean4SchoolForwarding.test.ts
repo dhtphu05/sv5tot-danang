@@ -35,6 +35,7 @@ import {
 import { StaffApplicationRecord, StaffUser } from '../staff/types';
 import { resolveDomainServices } from '../entities/services/modeResolver';
 import { resetDemoBatchState } from '../entities/services/demoAdapter';
+import { CRITERIA_LIST } from '../tokens';
 
 // Helper to create synthetic StaffApplicationRecord with strictly valid TypeScript typing
 function createMockSchoolApp(overrides: Partial<StaffApplicationRecord> = {}): StaffApplicationRecord {
@@ -241,10 +242,14 @@ describe('5TOT Đà Nẵng — LEAN-4 Production Lean School Review Suite (SF01�
       assert.deepEqual(codes, ['ĐĐ', 'HT', 'TL', 'TN', 'HN']);
     });
 
-    test('SF10: Fully completed application returns 5/5 passed and allPassed=true', () => {
+    test('SF10: Five confirmed passes return 5/5 passed and allPassed=true', () => {
       const app = createMockSchoolApp({
         schoolPreliminaryStatus: 'preliminary_completed',
         reviewedCriteriaCount: 5,
+        criteriaReview: CRITERIA_LIST.map(criterion => ({
+          criterionId: criterion.id, criterionNumber: criterion.number, criterionName: criterion.name,
+          status: 'reviewed', conclusion: 'pass', declaredCount: 1, evidenceCount: 1,
+        })),
       });
       const summary = getApplicationCriteriaSummary(app);
       assert.equal(summary.passedCount, 5);

@@ -454,6 +454,7 @@ export function applyForwardSchoolApplicationsToCity(
       criteriaReview: baseCriteriaList.map((cr) => ({
         ...cr,
         status: 'not_reviewed' as const,
+        conclusion: undefined,
         noteSummary: undefined,
       })),
       schoolReviewSummary: nextSummary,

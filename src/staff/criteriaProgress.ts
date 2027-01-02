@@ -54,9 +54,6 @@ export function criterionOutcome(crit?: Pick<StaffCriterionReviewSummary, 'statu
   return /không đạt|chưa đạt|không đủ điều kiện/i.test(crit.noteSummary || '') ? 'fail' : 'pass';
 }
 
-/**
- * Derives accurate human criteria review progress for an individual application record.
- */
 export function deriveApplicationCriteriaReviewProgress(
   app: StaffApplicationRecord
 ): ApplicationCriteriaProgress {
@@ -70,18 +67,10 @@ export function deriveApplicationCriteriaReviewProgress(
   let needsSupplementCount = 0;
 
   for (const crit of criteria) {
-    if (crit.status === 'reviewed' ||
-        (crit.status === 'needs_discussion' && crit.noteSummary?.startsWith('Không đạt'))) {
+    const outcome = criterionOutcome(crit);
+    if (outcome) {
       reviewedCount += 1;
-      // In canonical dataset, 'reviewed' indicates the criterion has been evaluated by staff.
-      // If noteSummary explicitly denotes not meeting standards, it's counted as not met.
-      const note = (crit.noteSummary || '').toLowerCase();
-      const isExplicitlyNotMet =
-        note.includes('không đạt') ||
-        note.includes('chưa đạt') ||
-        note.includes('không đủ điều kiện');
-
-      if (isExplicitlyNotMet) {
+      if (outcome === 'fail') {
         criteriaNotMetCount += 1;
       } else {
         criteriaMetCount += 1;
@@ -95,12 +84,10 @@ export function deriveApplicationCriteriaReviewProgress(
     }
   }
 
-  // Ensure reviewedCount matches top-level reviewedCriteriaCount if available
-  if (app.reviewedCriteriaCount !== undefined && app.reviewedCriteriaCount > reviewedCount) {
+  // A legacy total describes progress only. It cannot establish any passes.
+  if ((!criteria.length || (app.workflowStatus === 'review_completed' && !criteria.some(c => c.conclusion))) &&
+      app.reviewedCriteriaCount > reviewedCount) {
     reviewedCount = app.reviewedCriteriaCount;
-    if (criteriaMetCount < reviewedCount) {
-      criteriaMetCount = reviewedCount - criteriaNotMetCount;
-    }
   }
 
   const isFullyReviewed = reviewedCount === 5;

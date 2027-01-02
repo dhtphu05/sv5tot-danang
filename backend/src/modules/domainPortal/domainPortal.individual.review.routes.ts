@@ -147,12 +147,6 @@ function isPendingPortalSchoolReview(record: Record<string, any>): boolean {
     ['pending_intake', 'school_pending'].includes(record.schoolPreliminaryStatus);
 }
 
-function cityOfficerReadOnlyFields(role: string, record: Record<string, any>) {
-  return role === 'CITY_OFFICER' && !isIndividualPortalDossierAtCity(record)
-    ? { cityReviewReadOnly: true }
-    : {};
-}
-
 // Project only the verdict. The compact queue must not include the review workspace.
 function reviewDisplayFields(record: IndividualRecord, role?: string) {
   const atCity = isIndividualPortalDossierAtCity(record);
@@ -246,7 +240,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       .map((r) => {
         const row = {
           ...r,
-          ...cityOfficerReadOnlyFields(actor.role, r),
+          ...reviewDisplayFields(r, actor.role),
           schoolReviewUnitId: resolveCanonicalRecordUnitId(r) || r.schoolReviewUnitId,
         };
         const studentApplication = portalState.studentApplications[r.applicationId] || undefined;
@@ -299,7 +293,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       success: true,
       data: {
         ...record,
-        ...cityOfficerReadOnlyFields(actor.role, record),
+        ...reviewDisplayFields(record, actor.role),
         schoolReviewUnitId: recordUnitId || record.schoolReviewUnitId,
         studentApplication,
       },
@@ -333,7 +327,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
       )
       .map((r) => ({
         ...r,
-        ...cityOfficerReadOnlyFields(actor.role, r),
+        ...reviewDisplayFields(r, actor.role),
         schoolReviewUnitId: resolveCanonicalRecordUnitId(r) || r.schoolReviewUnitId,
         studentApplication: portalState.studentApplications[r.applicationId] || undefined,
       }));
@@ -432,7 +426,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
           ? withLegacyAchievements(studentApplication, record)
           : studentApplication || null,
         record: record ? {
-          ...record, ...cityOfficerReadOnlyFields(role, record),
+          ...record, ...reviewDisplayFields(record, role),
           ...(compact && { workspaceState: undefined, studentApplication: undefined }),
         } : null,
       },
@@ -444,7 +438,7 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
     requireAllowedRoles('CITY_OFFICER'),
     portalProgramHandler(async (req, res) => {
       const data = await recallIndividualCityReview(req.params.id, resolveSessionActor(req), req.body);
-      res.status(200).json({ success: true, data });
+      res.status(200).json({ success: true, data: { ...data, ...reviewDisplayFields(data) } });
     })
   );
 
@@ -914,7 +908,8 @@ export function registerIndividualReviewPortalRoutes(router: Router): void {
           `Cập nhật tiến độ xét duyệt hồ sơ (${completedCount}/5 tiêu chí)`,
       });
 
-      res.status(200).json({ success: true, data: committed?.staff ?? updated });
+      const saved = committed?.staff ?? updated;
+      res.status(200).json({ success: true, data: { ...saved, ...reviewDisplayFields(saved) } });
     })
   );
 

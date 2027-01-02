@@ -12,6 +12,7 @@
  */
 
 import { StaffApplicationRecord, StaffUser } from './types';
+import { criterionOutcome } from './criteriaProgress';
 import {
   AUTHORITATIVE_SCHOOL_REVIEW_UNITS,
   normalizeLegacySchoolReviewUnitId,
@@ -717,6 +718,7 @@ export function getApplicationCriteriaSummary(
   const items: CompactCriterionOutcome[] = CRITERIA_LIST.map((crit) => {
     const cid = crit.id;
     const shortCode = CRITERION_SHORT_CODES[cid] || `C${crit.number}`;
+    const reviewItem = application.criteriaReview?.find((r) => r.criterionId === cid);
 
     // 1. Check workspace if available
     if (workspace) {
@@ -741,8 +743,9 @@ export function getApplicationCriteriaSummary(
         };
       }
 
-      if (humanConc) {
-        const isFail = humanConc.conclusion === 'fail';
+      const conclusion = humanConc?.conclusion ?? (reviewItem?.conclusion && criterionOutcome(reviewItem));
+      if (conclusion) {
+        const isFail = conclusion === 'fail';
         return {
           criterionId: cid,
           criterionNumber: crit.number,
@@ -798,7 +801,6 @@ export function getApplicationCriteriaSummary(
     }
 
     // 2. Check application's criteriaReview summaries
-    const reviewItem = application.criteriaReview?.find((r) => r.criterionId === cid);
     if (reviewItem) {
       if (
         reviewItem.status === 'needs_supplement' ||
@@ -814,18 +816,17 @@ export function getApplicationCriteriaSummary(
           dotColor: '#D97706',
         };
       }
-      if (reviewItem.status === 'reviewed') {
-        const isFailNote =
-          reviewItem.noteSummary?.toLowerCase().includes('không đạt') ||
-          reviewItem.noteSummary?.toLowerCase().includes('chưa đạt');
+      const outcome = criterionOutcome(reviewItem);
+      if (outcome) {
+        const failed = outcome === 'fail';
         return {
           criterionId: cid,
           criterionNumber: crit.number,
           shortCode,
           name: crit.name,
-          status: isFailNote ? 'failed' : 'passed',
-          statusLabel: isFailNote ? 'Không đạt' : 'Đạt',
-          dotColor: isFailNote ? '#DC2626' : '#16A34A',
+          status: failed ? 'failed' : 'passed',
+          statusLabel: failed ? 'Không đạt' : 'Đạt',
+          dotColor: failed ? '#DC2626' : '#16A34A',
         };
       }
       if (
@@ -842,24 +843,6 @@ export function getApplicationCriteriaSummary(
           dotColor: '#0284C7',
         };
       }
-    }
-
-    // 3. Fallbacks based on application-level status
-    if (
-      application.schoolPreliminaryStatus === 'forwarded_to_city' ||
-      application.schoolReviewSummary?.status === 'preliminary_completed' ||
-      application.schoolPreliminaryStatus === 'preliminary_completed' ||
-      application.reviewedCriteriaCount >= 5
-    ) {
-      return {
-        criterionId: cid,
-        criterionNumber: crit.number,
-        shortCode,
-        name: crit.name,
-        status: 'passed',
-        statusLabel: 'Đạt',
-        dotColor: '#16A34A',
-      };
     }
 
     return {

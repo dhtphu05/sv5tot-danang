@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OfficerReviewWorkspace } from '../staff/components/review/OfficerReviewWorkspace';
+import { CommitteeResultsSummarySection } from '../widgets/committee-workspace/CommitteeResultsSummarySection';
 import { getCommitteeQueue } from '../staff/committeeSelectors';
 import { buildDefaultCommitteeCase } from '../staff/fixtures/committeeFixtures';
 import { canOfficerReviewApplication } from '../staff/reviewSelectors';
@@ -12,7 +13,10 @@ import {
   canCityOfficerListIndividual,
   isIndividualAtCityForReview,
 } from '../staff/individualCityEligibility';
-import { matchesCriteriaMetFilter } from '../staff/criteriaProgress';
+import { deriveApplicationCriteriaReviewProgress, matchesCriteriaMetFilter } from '../staff/criteriaProgress';
+import { getApplicationCriteriaSummary } from '../staff/schoolSelectors';
+import { getReportRows } from '../staff/export/exportDataTransform';
+import { DEFAULT_ANALYTICS_FILTERS } from '../staff/analyticsSelectors';
 import { getRoleAwareStatusProjection, resolveUserFacingStatus } from '../staff/statusMap';
 import type { StaffApplicationRecord } from '../staff/types';
 
@@ -98,11 +102,92 @@ test('one fail on regrade moves a 5/5 dossier to the 4/5 filter while the office
   assert.equal(matchesCriteriaMetFilter(app, 'met_4'), true);
 });
 
+function reviewedApplication(): StaffApplicationRecord {
+  return {
+    ...waiting,
+    reviewedCriteriaCount: 5,
+    criteriaReview: waiting.criteriaReview.map(item => ({
+      ...item, status: 'reviewed', conclusion: 'pass',
+      noteSummary: item.criterionId === 'academic' ? 'Không đạt' : 'Đạt',
+    })),
+  };
+}
+
+test('uses the confirmed TC2 pass for chips, progress, bulk selection, filters and export', () => {
+  const app = reviewedApplication();
+  const summary = getApplicationCriteriaSummary(app);
+  assert.equal(summary.items[1].status, 'passed');
+  assert.equal(summary.allPassed, true);
+  assert.equal(deriveApplicationCriteriaReviewProgress(app).criteriaMetCount, 5);
+  assert.equal(matchesCriteriaMetFilter(app, 'met_5'), true);
+  assert.equal(matchesCriteriaMetFilter(app, 'met_4'), false);
+  const [row] = getReportRows({
+    applications: [app], presetId: 'ALL_SUBMITTED_APPLICATIONS', committeeCases: {},
+    filters: DEFAULT_ANALYTICS_FILTERS, ignoreActiveFilters: true, user: STAFF_DEMO_USERS.CITY_OFFICER,
+  });
+  assert.equal(row.reviewProgressLabel, '5/5 tiêu chí Đạt');
+  assert.equal(isIndividualAtCityForReview(app), false);
+});
+
+test('uses an explicit city failure despite a positive note, even when another pass mentions a rejected item', () => {
+  const app = reviewedApplication();
+  app.currentReviewStage = 'CITY';
+  app.cityReviewReadOnly = false;
+  app.schoolPreliminaryStatus = 'forwarded_to_city';
+  app.criteriaReview[1] = { ...app.criteriaReview[1], noteSummary: 'TC2.2 không đạt, TC2.7 đạt' };
+  app.criteriaReview[3] = { ...app.criteriaReview[3], status: 'needs_discussion', conclusion: 'fail', noteSummary: 'Đạt' };
+  const summary = getApplicationCriteriaSummary(app);
+  assert.equal(summary.items[1].status, 'passed');
+  assert.equal(summary.items[3].status, 'failed');
+  assert.equal(summary.allPassed, false);
+  assert.equal(getRoleAwareStatusProjection(app, 'CITY_OFFICER').criteriaOutcome.metCount, 4);
+  assert.equal(matchesCriteriaMetFilter(app, 'met_4'), true);
+  const markup = renderToStaticMarkup(createElement(CommitteeResultsSummarySection, {
+    application: app, activeCriterionId: 'academic', onSelectCriterion: () => {}, onOpenSchoolDecision: () => {},
+  }));
+  assert.match(markup, /5\/5 tiêu chí đã xét · 4 đạt/);
+  assert.deepEqual(Array.from(markup.matchAll(/Cán bộ TP:<\/span><span[^>]*>([^<]*)/g), item => item[1]),
+    ['Đạt', 'Đạt', 'Đạt', 'Không đạt', 'Đạt']);
+});
+
+test('reopened, in-progress and pending items are not turned into passes by old totals or transfer', () => {
+  for (const status of ['not_reviewed', 'reviewing', 'needs_supplement'] as const) {
+    const app = reviewedApplication();
+    app.currentReviewStage = 'CITY';
+    app.schoolPreliminaryStatus = 'forwarded_to_city';
+    app.cityReviewReadOnly = false;
+    app.criteriaReview[1] = { ...app.criteriaReview[1], status, conclusion: undefined, noteSummary: undefined };
+    assert.equal(getApplicationCriteriaSummary(app).allPassed, false, status);
+    assert.equal(deriveApplicationCriteriaReviewProgress(app).reviewedCount, 4, status);
+    assert.equal(matchesCriteriaMetFilter(app, 'met_5'), false, status);
+  }
+});
+
+test('a legacy completed count alone does not establish any individual passes', () => {
+  const app = { ...reviewedApplication(), criteriaReview: [] };
+  const progress = deriveApplicationCriteriaReviewProgress(app);
+  assert.equal(progress.reviewedCount, 5);
+  assert.equal(progress.criteriaMetCount, 0);
+  assert.equal(getApplicationCriteriaSummary(app).allPassed, false);
+  assert.equal(matchesCriteriaMetFilter(app, 'met_5'), false);
+});
+
+test('detail reconstructed from a summary honors explicit outcomes in both directions', () => {
+  const app = { ...reviewedApplication(), applicationId: 'preview-fallback' };
+  const { workspaceState } = buildFallbackBundleForStaffRecord({
+    ...app, criteriaReview: app.criteriaReview.map(item => item.criterionId === 'physical'
+      ? { ...item, status: 'needs_discussion', conclusion: 'fail' } : item),
+  });
+  assert.equal(workspaceState.criterionConclusions?.academic?.conclusion, 'pass');
+  assert.equal(workspaceState.criterionConclusions?.physical?.conclusion, 'fail');
+});
+
 test('renders the waiting individual dossier without start, completion or AI actions', () => {
   const { studentApp, workspaceState } = buildFallbackBundleForStaffRecord(waiting);
   const markup = renderToStaticMarkup(createElement(OfficerReviewWorkspace, {
     currentUser: STAFF_DEMO_USERS.CITY_OFFICER,
-    applicationRecord: waiting,
+    applicationRecord: { ...waiting, schoolReviewUnitName: 'Đơn vị sơ tuyển mẫu' },
+    schoolReviewUnitName: 'Tài khoản thẩm định Thành phố',
     studentApp,
     workspaceState,
     activeOfficerScenarioId: DEFAULT_OFFICER_SCENARIO_ID,
@@ -112,5 +197,8 @@ test('renders the waiting individual dossier without start, completion or AI act
   }));
   assert.match(markup, /Chờ Trường chuyển giao/);
   assert.match(markup, /Hồ sơ đang ở chế độ chỉ xem/);
+  assert.doesNotMatch(markup, /Hồ sơ này đã được chuyển giao lên cấp Thành phố/);
+  assert.match(markup, /Tiến độ sơ tuyển/);
+  assert.match(markup, /Đơn vị xét sơ: Đơn vị sơ tuyển mẫu/);
   assert.doesNotMatch(markup, /Bắt đầu xét hồ sơ|Hoàn tất thẩm định|Quét lại minh chứng/);
 });

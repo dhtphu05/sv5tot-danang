@@ -609,9 +609,11 @@ export function buildIndividualApplicationTableColumns(params: {
                 <CheckCircle2 size={12} className="text-[#0D78AE]" />
                 <span>Đề xuất trình Thành phố</span>
               </span>
-              <div className="text-[11px] text-[#607483] tabular-nums mt-0.5">
-                {docNumber ? `Theo ${docNumber}` : 'Đã kèm văn bản PDF'}
-              </div>
+              {(docNumber || app.schoolReviewSummary?.decisionDocumentMetadata?.fileId) && (
+                <div className="text-[11px] text-[#607483] tabular-nums mt-0.5">
+                  {docNumber ? `Theo ${docNumber}` : 'Đã kèm văn bản PDF'}
+                </div>
+              )}
             </div>
           );
         }

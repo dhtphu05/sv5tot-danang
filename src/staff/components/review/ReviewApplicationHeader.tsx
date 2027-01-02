@@ -101,7 +101,8 @@ export const ReviewApplicationHeader: React.FC<ReviewApplicationHeaderProps> = (
   return (
     <div className="w-full space-y-2.5">
       {/* Read-Only Historical Notice */}
-      {isReadOnly && (
+      {isReadOnly && isSchoolStage && (applicationRecord.schoolPreliminaryStatus === 'forwarded_to_city' ||
+        applicationRecord.schoolReviewSummary?.isForwardedToCity) && (
         <div className="p-2.5 px-3.5 rounded-[5px] bg-[#EFF6FF] border border-[#BFDBFE] text-[#1E40AF] text-[12.5px] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="font-bold">Lưu ý:</span>
